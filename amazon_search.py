@@ -8,21 +8,25 @@ import pa_api  # Official PA-API (used when credentials set)
 
 logger = get_logger(__name__)
 
-# Product types — always combined with "anime" keyword to avoid generic ads
-# Note: clothing items (like hoodies) removed to prevent Amazon from returning generic plain clothes
+# High-ticket product types — prioritizes $25–$150+ anime items (figures, statues, box sets, lamps, desk mats)
+# Low-ticket items (stickers/keychains) are excluded from default search rotation.
 _PRODUCT_TYPES = [
-    "anime poster",
-    "anime wall art poster",
-    "anime action figure",
-    "anime merchandise",
-    "anime collectible figure",
-    "anime plush toy",
-    "anime artbook",
-    "anime sticker pack",
-    "anime keychain",
+    "anime scale figure",
+    "anime nendoroid figure",
+    "anime collectible statue",
+    "anime manga box set",
+    "anime led acrylic lamp",
+    "anime rgb desk mat",
     "anime wall scroll",
-    "anime aesthetic poster",
+    "anime artbook",
+    "anime wall art poster",
 ]
+
+_HIGH_TICKET_KEYWORDS = (
+    "scale figure", "nendoroid", "figma", "statue", "box set",
+    "collectible", "artbook", "led lamp", "desk mat", "wall scroll",
+    "action figure", "acrylic stand", "hoodie",
+)
 
 # Known dead or delisted ASINs that return Amazon 404 "Looking for something?" error.
 # These must NEVER be served to Pinterest users.
@@ -204,43 +208,62 @@ def _build_deep_link(asin: str) -> str:
     )
 
 
+def _extract_price_usd(block: str) -> float:
+    """Extracts numeric price from an Amazon search result HTML block (returns 0.0 if absent)."""
+    if not block:
+        return 0.0
+    whole_m = re.search(r'<span[^>]*class="[^"]*a-price-whole[^"]*"[^>]*>([\d,]+)', block)
+    if not whole_m:
+        return 0.0
+    try:
+        whole = float(whole_m.group(1).replace(",", ""))
+        frac_m = re.search(r'<span[^>]*class="[^"]*a-price-fraction[^"]*"[^>]*>(\d+)', block)
+        frac = float(f"0.{frac_m.group(1)}") if frac_m else 0.0
+        return whole + frac
+    except ValueError:
+        return 0.0
+
+
+def _score_product_candidate(title: str, price: float, min_price: float) -> tuple:
+    """Scores a relevant Amazon product candidate to prefer high-ticket ($min_price+) items."""
+    t_lower = (title or "").lower()
+    meets_min = 1 if price >= min_price else 0
+    is_high_ticket_kw = 1 if any(kw in t_lower for kw in _HIGH_TICKET_KEYWORDS) else 0
+    return (meets_min, is_high_ticket_kw, price)
+
+
 def _fetch_first_asin(search_query: str, anime_name: str = "", character_name: str = "") -> str | None:
     """
-    Gets the first relevant, verified live ASIN for a search query.
-
-    Priority:
-      1. Amazon PA-API (official, verified live listing — used when credentials set in .env)
-      2. HTML scraper fallback with strict relevance and dead ASIN validation
-      3. Hardcoded ASIN map fallback (only if verified not in _DEAD_ASINS)
-
-    Returns ASIN string (e.g. 'B08XYZ1234') or None if not found.
+    Gets the best relevant, verified live ASIN for a search query, preferring
+    high-ticket listings (>= AMAZON_MIN_PRICE_USD) over cheap stickers/keychains.
     """
+    try:
+        import config as _cfg
+        min_price = float(getattr(_cfg, "AMAZON_MIN_PRICE_USD", 25.0))
+    except Exception:
+        min_price = 25.0
+
     # ── Priority 1: PA-API (official, never gets blocked by Amazon) ──────────
     if pa_api.is_available():
         query = search_query or f"{character_name} {anime_name}".strip()
-        asin = pa_api.get_best_asin(query)
-        if asin and asin not in _DEAD_ASINS:
-            # Verify the ASIN is anime-relevant by checking title from PA-API results
-            results = pa_api.search_items(query, search_index="Toys", item_count=3)
-            relevant_asin = None
-            for r in results:
-                if r["asin"] == asin and _is_product_relevant(r.get("title", ""), anime_name=anime_name, search_query=search_query):
-                    relevant_asin = asin
-                    break
-            if not relevant_asin:
-                # Try All category results too
-                results_all = pa_api.search_items(query, search_index="All", item_count=3)
-                for r in results_all:
-                    if _is_product_relevant(r.get("title", ""), anime_name=anime_name, search_query=search_query):
-                        relevant_asin = r["asin"]
-                        break
-            if relevant_asin and relevant_asin not in _DEAD_ASINS:
-                logger.info(f"[Amazon] PA-API verified relevant ASIN: {relevant_asin}")
-                return relevant_asin
+        candidates = []
+        for idx in ("Toys", "All"):
+            for r in pa_api.search_items(query, search_index=idx, item_count=5):
+                r_asin = r.get("asin", "")
+                r_title = r.get("title", "")
+                if r_asin and r_asin not in _DEAD_ASINS and _is_product_relevant(r_title, anime_name=anime_name, search_query=search_query):
+                    r_price = float(r.get("price", 0) or 0)
+                    candidates.append((_score_product_candidate(r_title, r_price, min_price), r_asin))
+            if candidates:
+                break
+        if candidates:
+            candidates.sort(key=lambda x: x[0], reverse=True)
+            best_asin = candidates[0][1]
+            logger.info(f"[Amazon] PA-API selected best relevant ASIN: {best_asin}")
+            return best_asin
         logger.warning(f"[Amazon] PA-API returned no relevant results for: '{query}'")
-        # Fall through to HTML scraper as backup even with PA-API
 
-    # ── Priority 2: HTML scraper with relevance & dead ASIN validation ───────
+    # ── Priority 2: HTML scraper with relevance, price scoring & dead ASIN validation
     if search_query:
         encoded_query = urllib.parse.quote(search_query)
         search_url = f"https://www.amazon.com/s?k={encoded_query}&i=toys"
@@ -257,26 +280,31 @@ def _fetch_first_asin(search_query: str, anime_name: str = "", character_name: s
             response = requests.get(search_url, headers=headers, timeout=10)
             response.raise_for_status()
 
-            # Extract all product blocks with data-asin
             blocks = re.findall(r'data-asin="([A-Z0-9]{10})"(.*?)(?=(?:data-asin=|$))', response.text, re.DOTALL)
+            candidates = []
 
             for asin, block in blocks:
                 if not asin or len(asin) != 10 or asin in _DEAD_ASINS:
                     continue
 
-                # Extract title if possible
                 title_match = re.search(r'<span[^>]*class="[^"]*a-text-normal[^"]*"[^>]*>(.*?)</span>', block, re.DOTALL)
                 if not title_match:
                     title_match = re.search(r'<h2[^>]*>(?:(?!</h2>).)*?<span[^>]*>(.*?)</span>', block, re.DOTALL)
                 title = re.sub(r'<[^>]+>', '', title_match.group(1)).strip() if title_match else ""
 
-                # Check relevance
                 if _is_product_relevant(title, anime_name=anime_name, search_query=search_query):
-                    logger.info(f"[Amazon Scraper] Found verified relevant ASIN: {asin} ('{title[:50]}...') for: '{search_query}'")
-                    return asin
-                else:
-                    if title:
-                        logger.debug(f"[Amazon Scraper] Skipped irrelevant ASIN {asin}: '{title[:50]}'")
+                    price = _extract_price_usd(block)
+                    candidates.append((_score_product_candidate(title, price, min_price), asin, title, price))
+                elif title:
+                    logger.debug(f"[Amazon Scraper] Skipped irrelevant ASIN {asin}: '{title[:50]}'")
+
+            if candidates:
+                candidates.sort(key=lambda x: x[0], reverse=True)
+                _, best_asin, best_title, best_price = candidates[0]
+                logger.info(
+                    f"[Amazon Scraper] Selected ASIN {best_asin} (${best_price:.2f} - '{best_title[:45]}...') for: '{search_query}'"
+                )
+                return best_asin
 
             logger.warning(f"[Amazon Scraper] No relevant ASIN found for: '{search_query}'")
 

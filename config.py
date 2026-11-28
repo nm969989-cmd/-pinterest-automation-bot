@@ -56,6 +56,16 @@ CLICK_NOTIFICATION = os.getenv('CLICK_NOTIFICATION', 'true').lower() in ('true',
 # Pinterest Profile URL (for direct buttons in Telegram)
 PINTEREST_PROFILE_URL = os.getenv('PINTEREST_PROFILE_URL', 'https://in.pinterest.com/muthelyrics/')
 
+# Bridge Page & Monetization Config
+BRIDGE_MODE_ENABLED         = os.getenv('BRIDGE_MODE_ENABLED', 'true').lower() in ('true', '1', 'yes')
+BRIDGE_AD_HTML              = os.getenv('BRIDGE_AD_HTML', '').strip()
+BRIDGE_DOWNLOAD_WAIT_SEC    = int(os.getenv('BRIDGE_DOWNLOAD_WAIT_SEC', '3'))
+TELEGRAM_PUBLIC_CHANNEL_URL = os.getenv('TELEGRAM_PUBLIC_CHANNEL_URL', '').strip()
+KOFI_PACK_URL               = os.getenv('KOFI_PACK_URL', '').strip()
+
+# High-Ticket Amazon Targeting
+AMAZON_MIN_PRICE_USD        = float(os.getenv('AMAZON_MIN_PRICE_USD', '25'))
+
 
 
 # Gemini AI Config (optional — enables AI-powered captions)

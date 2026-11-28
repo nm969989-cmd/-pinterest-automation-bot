@@ -105,7 +105,20 @@ def redirect_link(code):
       - 🇺🇸 US/Global visitors -> Amazon US with tag animeasthet-20 ($ USD)
     """
     from flask import redirect, request
-    merchant   = request.args.get('m', 'amazon').strip().lower()
+    explicit_merchant = request.args.get('m', '').strip().lower()
+    direct_mode = request.args.get('direct', '').strip() == '1'
+    try:
+        from config import BRIDGE_MODE_ENABLED
+    except Exception:
+        BRIDGE_MODE_ENABLED = False
+
+    if BRIDGE_MODE_ENABLED and not direct_mode:
+        if not explicit_merchant:
+            return bridge_page(code)
+        if explicit_merchant == "wallpaper":
+            return wallpaper_download_page(code)
+
+    merchant   = explicit_merchant or 'amazon'
     user_agent = request.headers.get('User-Agent', '')
     referrer   = request.referrer or ''
     country    = get_visitor_country(request)
@@ -276,10 +289,15 @@ def bridge_page(code):
         pass
 
     # Dynamic URLs through tracker (logs merchant click)
+    import html as _html
     from config import APP_BASE_URL
     base = (APP_BASE_URL or "").rstrip("/")
     country = get_visitor_country(request)
     is_india = (country == "IN")
+
+    safe_anime = _html.escape(anime_name or "Anime", quote=True)
+    safe_title = _html.escape(title or "Anime Merchandise", quote=True)
+    safe_img_url = _html.escape(image_url, quote=True) if image_url and image_url.startswith(("http://", "https://")) else ""
 
     if is_india:
         amazon_cta = f"{base}/r/{code}?m=amazon_in" if base else target_amazon_url
@@ -294,14 +312,45 @@ def bridge_page(code):
     raw_displate = build_displate_url(anime_name=anime_name, title=title)
     displate_cta = f"{base}/r/{code}?m=displate" if base else raw_displate
 
-    wallpaper_cta = f"{base}/r/{code}?m=wallpaper" if (base and image_url) else (image_url or target_amazon_url)
+    wallpaper_cta = f"{base}/dl/{code}" if base else f"/dl/{code}"
+
+    # Optional Monetization Slots (Ad / Telegram Channel / Ko-fi Pack)
+    import config as _cfg
+    ad_raw = getattr(_cfg, "BRIDGE_AD_HTML", "")
+    ad_slot_html = f'<div class="ad-slot">{ad_raw}</div>' if ad_raw else ""
+
+    tg_ch_url = getattr(_cfg, "TELEGRAM_PUBLIC_CHANNEL_URL", "")
+    tg_btn_html = ""
+    if tg_ch_url and tg_ch_url.startswith(("http://", "https://")):
+        safe_tg = _html.escape(tg_ch_url, quote=True)
+        tg_btn_html = f"""
+        <a class="btn-option btn-telegram" href="{safe_tg}" rel="noopener" target="_blank">
+          <span class="icon">✈️</span>
+          <span class="btn-text">
+            <span class="btn-title">Join Daily 4K Wallpaper Channel</span>
+            <span class="btn-sub">Free HD Anime Drops on Telegram</span>
+          </span>
+        </a>"""
+
+    kofi_url = getattr(_cfg, "KOFI_PACK_URL", "")
+    kofi_btn_html = ""
+    if kofi_url and kofi_url.startswith(("http://", "https://")):
+        safe_kofi = _html.escape(kofi_url, quote=True)
+        kofi_btn_html = f"""
+        <a class="btn-option btn-kofi" href="{safe_kofi}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🎁</span>
+          <span class="btn-text">
+            <span class="btn-title">Get Full 4K/8K Wallpaper Pack</span>
+            <span class="btn-sub">Instant ZIP · Desktop + Phone Lockscreens</span>
+          </span>
+        </a>"""
 
     # Optional image preview banner
     preview_img_html = ""
-    if image_url:
+    if safe_img_url:
         preview_img_html = f"""
         <div class="art-preview">
-          <img src="{image_url}" alt="{title}" loading="lazy" />
+          <img src="{safe_img_url}" alt="{safe_title}" loading="lazy" />
         </div>
         """
 
@@ -310,10 +359,10 @@ def bridge_page(code):
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{title} | Anime Merch &amp; Art Hub</title>
-  <meta name="description" content="Explore official {anime_name} merchandise, steel posters, and 4K wallpaper." />
-  <meta property="og:title" content="{title}" />
-  <meta property="og:description" content="Shop official {anime_name} figures, metal posters &amp; download 4K wallpaper." />
+  <title>{safe_title} | Anime Merch &amp; Art Hub</title>
+  <meta name="description" content="Explore official {safe_anime} merchandise, steel posters, and 4K wallpaper." />
+  <meta property="og:title" content="{safe_title}" />
+  <meta property="og:description" content="Shop official {safe_anime} figures, metal posters &amp; download 4K wallpaper." />
   <meta property="og:type" content="product" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
@@ -469,6 +518,24 @@ def bridge_page(code):
       background: linear-gradient(135deg, #10b981, #059669);
       box-shadow: 0 8px 24px rgba(16,185,129,.25);
     }}
+    .btn-telegram {{
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      box-shadow: 0 8px 24px rgba(37,99,235,.25);
+    }}
+    .btn-kofi {{
+      background: linear-gradient(135deg, #ec4899, #8b5cf6);
+      box-shadow: 0 8px 24px rgba(236,72,153,.25);
+    }}
+    .ad-slot {{
+      margin: 16px 0;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.03);
+      border: 1px dashed rgba(255,255,255,0.12);
+      text-align: center;
+      min-height: 60px;
+      overflow: hidden;
+    }}
     .disclosure {{
       margin-top: 18px;
       font-size: .72rem;
@@ -488,16 +555,16 @@ def bridge_page(code):
   <div class="badge">✨ Verified Anime Merch &amp; Art</div>
   <div class="card">
     <div class="anime-tag">
-      <span>🎌 {anime_name}</span>
+      <span>🎌 {safe_anime}</span>
       <span>4K UHD</span>
     </div>
     {preview_img_html}
     <div class="card-body">
-      <h1 class="pin-title">{title}</h1>
+      <h1 class="pin-title">{safe_title}</h1>
       <p class="pin-desc">
-        Curated merchandise and artwork for {anime_name} fans. Choose an option below:
+        Curated merchandise and artwork for {safe_anime} fans. Choose an option below:
       </p>
-      
+      {ad_slot_html}
       <div class="options-grid">
         <!-- Option 1: Amazon Merch -->
         <a class="btn-option btn-amazon" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
@@ -518,13 +585,15 @@ def bridge_page(code):
         </a>
 
         <!-- Option 3: Free 4K Wallpaper -->
-        <a class="btn-option btn-wallpaper" href="{wallpaper_cta}" target="_blank">
+        <a class="btn-option btn-wallpaper" href="{wallpaper_cta}">
           <span class="icon">📱</span>
           <span class="btn-text">
             <span class="btn-title">Download 4K Wallpaper (Free)</span>
             <span class="btn-sub">Ultra-HD Phone &amp; Desktop Background</span>
           </span>
         </a>
+        {tg_btn_html}
+        {kofi_btn_html}
       </div>
 
       <p class="disclosure">
@@ -536,6 +605,155 @@ def bridge_page(code):
 </body>
 </html>"""
     return html, 200, {"Content-Type": "text/html; charset=utf-8"}
+
+
+@app.route('/dl/<code>')
+def wallpaper_download_page(code):
+    """
+    4K Wallpaper Download Interstitial with ad slot, short countdown, and merch CTA.
+    Monetizes wallpaper-only traffic that previously bounced or bypassed ads.
+    """
+    import html as _html
+    from flask import request
+    import config as _cfg
+
+    try:
+        from database import get_tracked_link_data
+        link_data = get_tracked_link_data(code)
+        target_amazon_url = link_data.get("target_url", "")
+        anime_name = link_data.get("anime_name", "Anime")
+        title = link_data.get("title", "4K Anime Wallpaper")
+        image_url = link_data.get("image_url", "")
+    except Exception:
+        target_amazon_url = ""
+        anime_name = "Anime"
+        title = "4K Anime Wallpaper"
+        image_url = ""
+
+    safe_anime = _html.escape(anime_name or "Anime", quote=True)
+    safe_title = _html.escape(title or "4K Anime Wallpaper", quote=True)
+    safe_img_url = _html.escape(image_url, quote=True) if image_url and image_url.startswith(("http://", "https://")) else ""
+    wait_sec = max(0, min(15, int(getattr(_cfg, "BRIDGE_DOWNLOAD_WAIT_SEC", 3))))
+
+    base = (getattr(_cfg, "APP_BASE_URL", "") or "").rstrip("/")
+    country = get_visitor_country(request)
+    is_india = (country == "IN")
+    amazon_cta = (
+        f"{base}/r/{code}?m=amazon_in" if (base and is_india)
+        else (f"{base}/r/{code}?m=amazon_us" if base else (target_amazon_url or "https://www.amazon.com"))
+    )
+    ad_raw = getattr(_cfg, "BRIDGE_AD_HTML", "")
+    ad_slot_html = f'<div class="ad-slot">{ad_raw}</div>' if ad_raw else ""
+
+    dl_href = safe_img_url or amazon_cta
+    preview_html = (
+        f'<div class="art-preview"><img src="{safe_img_url}" alt="{safe_title}" /></div>'
+        if safe_img_url else ""
+    )
+
+    page_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download {safe_title} | 4K Anime Wallpaper</title>
+  <style>
+    *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      font-family: 'Inter', -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 0%, #1f1435 0%, #0b0b12 60%);
+      color: #f8f8fc;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px 48px;
+    }}
+    .card {{
+      background: #151522;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 20px;
+      max-width: 480px;
+      width: 100%;
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(0,0,0,.65);
+    }}
+    .hdr {{
+      background: linear-gradient(90deg, #10b981, #059669);
+      padding: 10px 20px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      display: flex;
+      justify-content: space-between;
+    }}
+    .art-preview {{ width: 100%; max-height: 280px; overflow: hidden; background: #000; }}
+    .art-preview img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+    .body {{ padding: 22px 20px 26px; text-align: center; }}
+    h1 {{ font-size: 1.25rem; font-weight: 800; margin-bottom: 8px; }}
+    .sub {{ font-size: .85rem; color: #9d9db5; margin-bottom: 16px; }}
+    .ad-slot {{
+      margin: 14px 0;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.03);
+      border: 1px dashed rgba(255,255,255,0.12);
+      min-height: 60px;
+      overflow: hidden;
+    }}
+    .btn {{
+      display: block;
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 14px;
+      font-weight: 800;
+      font-size: .96rem;
+      text-decoration: none;
+      color: #fff;
+      margin-top: 12px;
+    }}
+    .btn-dl {{ background: linear-gradient(135deg, #10b981, #059669); }}
+    .btn-dl.disabled {{ opacity: 0.6; pointer-events: none; }}
+    .btn-merch {{ background: linear-gradient(135deg, #f59e0b, #ea580c); }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="hdr"><span>🎌 {safe_anime}</span><span>4K WALLPAPER</span></div>
+    {preview_html}
+    <div class="body">
+      <h1>{safe_title}</h1>
+      <p class="sub">Preparing your full-resolution wallpaper…</p>
+      {ad_slot_html}
+      <a id="dl-btn" class="btn btn-dl {'disabled' if wait_sec > 0 else ''}" href="{dl_href}" download rel="noopener">
+        {'⏳ Unlocking 4K Download in ' + str(wait_sec) + 's…' if wait_sec > 0 else '⬇️ Download 4K Wallpaper Now'}
+      </a>
+      <a class="btn btn-merch" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
+        🛒 Shop {safe_anime} Figures &amp; Merch
+      </a>
+    </div>
+  </div>
+  <script>
+    (function() {{
+      var sec = {wait_sec};
+      var btn = document.getElementById('dl-btn');
+      if (!btn || sec <= 0) return;
+      var t = setInterval(function() {{
+        sec -= 1;
+        if (sec <= 0) {{
+          clearInterval(t);
+          btn.classList.remove('disabled');
+          btn.textContent = '⬇️ Download 4K Wallpaper Now';
+        }} else {{
+          btn.textContent = '⏳ Unlocking 4K Download in ' + sec + 's…';
+        }}
+      }}, 1000);
+    }})();
+  </script>
+</body>
+</html>"""
+    return page_html, 200, {"Content-Type": "text/html; charset=utf-8"}
 
 
 @app.route('/verify_public/<pin_id>')
