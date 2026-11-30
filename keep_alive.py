@@ -239,6 +239,56 @@ def redirect_link(code):
         )
 
 
+def _extract_traffic_source(referrer: str) -> str:
+    """Derives human-readable traffic source from HTTP referrer."""
+    ref_lower = (referrer or "").lower()
+    if "pinterest" in ref_lower:
+        return "Pinterest"
+    if "t.me" in ref_lower or "telegram" in ref_lower:
+        return "Telegram"
+    if "bsky" in ref_lower or "bluesky" in ref_lower:
+        return "Bluesky"
+    if "mastodon" in ref_lower:
+        return "Mastodon"
+    if ref_lower:
+        return ref_lower.split("/")[2] if "://" in ref_lower else ref_lower[:25]
+    return "Direct"
+
+
+def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_label: str = "Bridge + Ad") -> None:
+    """Sends a rate-limited Telegram alert when a real human views the bridge or 4K download ad page."""
+    try:
+        from pinterest_analytics import is_bot_user_agent
+        from config import CLICK_NOTIFICATION
+        if not CLICK_NOTIFICATION:
+            return
+        user_agent = req.headers.get("User-Agent", "")
+        if is_bot_user_agent(user_agent):
+            return
+        client_ip = (
+            req.headers.get("CF-Connecting-IP")
+            or req.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            or req.remote_addr
+            or ""
+        )
+        if _is_ip_rate_limited(client_ip, f"view_{code}_{page_label}", window_seconds=60.0):
+            return
+        from database import count_clicks_today
+        from telegram_bot import notify_link_clicked
+        country = get_visitor_country(req)
+        source = _extract_traffic_source(req.referrer or "")
+        today_total = count_clicks_today()
+        notify_link_clicked(
+            anime_name=f"{anime_name} ({page_label})",
+            title=title,
+            today_count=today_total,
+            source=source,
+            country=country,
+        )
+    except Exception:
+        pass
+
+
 @app.route('/p/<code>')
 def bridge_page(code):
     """
@@ -285,6 +335,7 @@ def bridge_page(code):
             # Debounced check if this visit crossed a viral surge threshold (max once per 5 min)
             from viral_radar import trigger_debounced_radar_check
             trigger_debounced_radar_check()
+            _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="Bridge + Ad")
     except Exception:
         pass
 
@@ -634,6 +685,8 @@ def wallpaper_download_page(code):
     safe_title = _html.escape(title or "4K Anime Wallpaper", quote=True)
     safe_img_url = _html.escape(image_url, quote=True) if image_url and image_url.startswith(("http://", "https://")) else ""
     wait_sec = max(0, min(15, int(getattr(_cfg, "BRIDGE_DOWNLOAD_WAIT_SEC", 3))))
+
+    _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="4K Download + Ad")
 
     base = (getattr(_cfg, "APP_BASE_URL", "") or "").rstrip("/")
     country = get_visitor_country(request)
