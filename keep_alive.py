@@ -615,7 +615,6 @@ def bridge_page(code):
       <p class="pin-desc">
         Curated merchandise and artwork for {safe_anime} fans. Choose an option below:
       </p>
-      {ad_slot_html}
       <div class="options-grid">
         <!-- Option 1: Amazon Merch -->
         <a class="btn-option btn-amazon" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
@@ -646,6 +645,8 @@ def bridge_page(code):
         {tg_btn_html}
         {kofi_btn_html}
       </div>
+
+      {ad_slot_html}
 
       <p class="disclosure">
         #ad — As an Amazon Associate &amp; affiliate partner, we may earn commissions from qualifying purchases. Artwork curated for anime fans worldwide.
