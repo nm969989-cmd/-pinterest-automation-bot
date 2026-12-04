@@ -20,6 +20,20 @@ services:
         sync: false
       - key: AMAZON_AFFILIATE_TAG
         sync: false
+      - key: AMAZON_AFFILIATE_TAG_US
+        sync: false
+      - key: AMAZON_AFFILIATE_TAG_IN
+        sync: false
+      - key: AMAZON_AFFILIATE_TAG_DE
+        sync: false
+      - key: AMAZON_AFFILIATE_TAG_UK
+        sync: false
+      - key: AMAZON_AFFILIATE_TAG_CA
+        sync: false
+      - key: AMAZON_AFFILIATE_TAG_JP
+        sync: false
+      - key: AMAZON_AFFILIATE_TAG_FR
+        sync: false
       - key: MAKE_WEBHOOK_URL
         sync: false
       - key: APP_BASE_URL
