@@ -233,9 +233,9 @@ def redirect_link(code):
         else: # Amazon (Geo-Targeted)
             if amz_domain != "www.amazon.com":
                 # Regional storefront (IN, DE, UK, CA, JP, FR) with local tag
-                clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime merchandise")
+                clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime collectible")
                 import urllib.parse
-                encoded = urllib.parse.quote_plus(f"{clean_anime} merchandise poster figure".strip())
+                encoded = urllib.parse.quote_plus(f"{clean_anime} scale figure collectible poster".strip())
                 regional_url = f"https://{amz_domain}/s?k={encoded}&tag={amz_tag}&sort=review-rank"
                 return redirect(regional_url, code=302)
             else:

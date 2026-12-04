@@ -345,18 +345,18 @@ def build_multi_intent_description(
     clean_char = (character_name or "").strip().title()
     subject = f"{clean_anime} ({clean_char})" if clean_char else clean_anime
 
-    # High-converting opening hooks (<150 characters)
+    # High-converting buyer-intent opening hooks (<150 characters)
     hooks = [
-        f"✨ Free 4K {subject} wallpaper, official figures & metal wall art prints.",
-        f"🔥 High-definition 4K {subject} anime wallpaper & room decor collection.",
-        f"🎨 Ultra-HD {subject} aesthetic wallpaper, manga posters & collectible merch.",
+        f"🛍️ Shop official {subject} collectible figures, wall posters & anime merch on Amazon.",
+        f"🔥 {subject} scale figures, LED room decor & metal wall art — shop the collection.",
+        f"✨ {subject} anime collectibles, artbooks & aesthetic room posters on Amazon.",
     ]
     opening_hook = random.choice(hooks)
 
-    # Intent call to action
+    # Buyer-aligned call to action (matches direct Amazon destination)
     cta = (
-        f"\n\nLooking for official {clean_anime} figures, metal poster prints, or free 4K wallpaper downloads? "
-        f"Explore the full anime showcase below!"
+        f"\n\nLooking for {clean_anime} figures, wall scrolls, or anime room decor? "
+        f"Tap below to shop top-rated {clean_anime} merch on Amazon!"
     )
 
     clean_base = re.sub(r"#\w+", "", base_description or "").strip()
