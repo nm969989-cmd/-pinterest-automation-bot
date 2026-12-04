@@ -154,7 +154,7 @@ def build_state_payload() -> tuple[dict, int]:
             }
             for r in conn.execute(
                 "SELECT code, target_url, anime_name, title, created_at, is_healed, heal_count, image_url "
-                "FROM tracked_links ORDER BY created_at DESC LIMIT 60"
+                "FROM tracked_links ORDER BY created_at DESC LIMIT 200"
             ).fetchall()
         ]
         # Secondary platforms (keep last 25 items each for lightweight deduplication)
@@ -378,7 +378,7 @@ def build_state_payload() -> tuple[dict, int]:
                 u_item["title"] = ""
                 u_item["anime_name"] = ""
         payload["uploaded_files"] = payload["uploaded_files"][:150]
-        payload["tracked_links"]  = payload["tracked_links"][:30]
+        payload["tracked_links"]  = payload["tracked_links"][:100]
         raw_json = json.dumps(payload, separators=(',', ':'))
         payload_bytes = len(raw_json.encode('utf-8'))
 

@@ -2606,6 +2606,49 @@ def record_tracked_link(code: str, target_url: str, anime_name: str = "", title:
             return False
 
 
+def _lookup_asin_metadata(conn, asin: str) -> tuple[str, str, str]:
+    """
+    Recovers (anime_name, title, image_url) for a stateless dp_<ASIN> or ASIN code
+    from tracked_links, pin_queue, or bridge_visits when exact code row is missing.
+    """
+    try:
+        r = conn.execute(
+            "SELECT anime_name, title, image_url FROM tracked_links "
+            "WHERE target_url LIKE ? AND anime_name != '' AND anime_name != 'Anime' "
+            "ORDER BY created_at DESC LIMIT 1",
+            (f"%/dp/{asin}%",),
+        ).fetchone()
+        if r:
+            return r[0] or "Anime", r[1] or "Anime Merchandise", r[2] or ""
+    except Exception:
+        pass
+
+    try:
+        r = conn.execute(
+            "SELECT anime_name, title, image_url FROM pin_queue "
+            "WHERE amazon_link LIKE ? ORDER BY id DESC LIMIT 1",
+            (f"%{asin}%",),
+        ).fetchone()
+        if r and (r[0] or r[1]):
+            return r[0] or "Anime", r[1] or "Anime Merchandise", r[2] or ""
+    except Exception:
+        pass
+
+    try:
+        r = conn.execute(
+            "SELECT anime_name, title FROM bridge_visits "
+            "WHERE code = ? AND anime_name != '' AND anime_name != 'Anime' "
+            "ORDER BY id DESC LIMIT 1",
+            (f"dp_{asin}",),
+        ).fetchone()
+        if r:
+            return r[0] or "Anime", r[1] or "Anime Merchandise", ""
+    except Exception:
+        pass
+
+    return "Anime", "Anime Product", ""
+
+
 def get_tracked_link_data(code: str) -> dict:
     """
     Returns full tracked link data (target_url, anime_name, title, image_url).
@@ -2635,11 +2678,13 @@ def get_tracked_link_data(code: str) -> dict:
 
     if asin:
         direct_product_url = f"https://www.amazon.com/dp/{asin}?tag={tag}&linkCode=ogi&th=1&psc=1"
+        with _get_conn() as conn:
+            rec_anime, rec_title, rec_img = _lookup_asin_metadata(conn, asin)
         return {
             "target_url": direct_product_url,
-            "anime_name": "Anime",
-            "title":      "Anime Merchandise",
-            "image_url":  "",
+            "anime_name": rec_anime,
+            "title":      rec_title,
+            "image_url":  rec_img,
         }
 
     fallback_url = f"https://www.amazon.com/s?k=anime+merchandise+poster+figure&tag={tag}&sort=review-rank"
@@ -2692,21 +2737,24 @@ def record_link_click(code: str, user_agent: str = "", referrer: str = "", merch
                 f"https://www.amazon.com/dp/{asin}"
                 f"?tag={tag}&linkCode=ogi&th=1&psc=1"
             )
-            logger.info(f"[DB] Reconstructed stateless product link for ASIN: {asin}")
+            rec_anime, rec_title, rec_img = _lookup_asin_metadata(conn, asin)
+            rec_img_fn = os.path.basename(rec_img.rstrip("/")) if rec_img else ""
+            logger.info(f"[DB] Reconstructed stateless product link for ASIN: {asin} ({rec_anime})")
             try:
                 conn.execute("""
                     INSERT OR REPLACE INTO tracked_links (code, target_url, anime_name, title, image_url)
-                    VALUES (?, ?, ?, ?, '')
-                """, (code, direct_product_url, "Anime", "Anime Product"))
+                    VALUES (?, ?, ?, ?, ?)
+                """, (code, direct_product_url, rec_anime, rec_title, rec_img[:500]))
                 conn.execute("""
                     INSERT INTO link_clicks
                         (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, '', '')
-                """, (code, "Anime", "Anime Product", user_agent[:255], referrer[:255], merchant[:50], country_code))
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (code, rec_anime, rec_title, user_agent[:255], referrer[:255], merchant[:50],
+                      country_code, rec_img[:500], rec_img_fn[:200]))
                 conn.commit()
             except Exception:
                 pass
-            return direct_product_url, "Anime", "Anime Product"
+            return direct_product_url, rec_anime, rec_title
 
         # Best-in-class fallback: clean anime merchandise search (NO broken category node)
         fallback_url = (

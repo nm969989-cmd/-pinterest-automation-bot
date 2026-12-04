@@ -3475,8 +3475,14 @@ def notify_link_clicked(anime_name: str, title: str, today_count: int, source: s
     now = time.time()
     last_time = _last_click_alerts.get(pin_key, 0)
 
-    MAJOR_MILESTONES = {1, 5, 10, 20, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000}
+    MAJOR_MILESTONES = {1, 5, 10, 20, 25, 50, 75, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000}
     is_milestone = today_count in MAJOR_MILESTONES
+    TIER1_COUNTRIES = {"US", "GB", "UK", "CA", "DE", "AU", "JP", "FR", "IN"}
+    alert_mode = getattr(config, "CLICK_ALERT_MODE", "smart").lower()
+    if alert_mode == "smart" and not is_milestone:
+        cc = (country or "").strip().upper()
+        if cc and cc not in TIER1_COUNTRIES:
+            return
 
     # 1. Global flood guard: max 1 notification per 60s
     if (now - _last_global_click_alert) < 60:

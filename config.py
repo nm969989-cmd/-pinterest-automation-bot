@@ -35,10 +35,16 @@ MAKE_WEBHOOK_URL = os.getenv('MAKE_WEBHOOK_URL', '')
 # Auto-post mode: true = fully automatic, false = Telegram approval button required
 AUTO_POST_MODE = os.getenv('AUTO_POST_MODE', 'true').lower() in ('true', '1', 'yes')
 
-# Amazon Config (Dual-Routing: India vs US/Global)
+# Amazon Config (Multi-Country Geo-Routing)
 AMAZON_AFFILIATE_TAG = os.getenv('AMAZON_AFFILIATE_TAG', 'animeasthet-20')
 AMAZON_AFFILIATE_TAG_US = os.getenv('AMAZON_AFFILIATE_TAG_US', AMAZON_AFFILIATE_TAG or 'animeasthet-20')
 AMAZON_AFFILIATE_TAG_IN = os.getenv('AMAZON_AFFILIATE_TAG_IN', 'animeasthet06-21')
+AMAZON_AFFILIATE_TAG_DE = os.getenv('AMAZON_AFFILIATE_TAG_DE', '').strip()
+AMAZON_AFFILIATE_TAG_UK = os.getenv('AMAZON_AFFILIATE_TAG_UK', '').strip()
+AMAZON_AFFILIATE_TAG_CA = os.getenv('AMAZON_AFFILIATE_TAG_CA', '').strip()
+AMAZON_AFFILIATE_TAG_JP = os.getenv('AMAZON_AFFILIATE_TAG_JP', '').strip()
+AMAZON_AFFILIATE_TAG_FR = os.getenv('AMAZON_AFFILIATE_TAG_FR', '').strip()
+CLICK_ALERT_MODE       = os.getenv('CLICK_ALERT_MODE', 'smart').strip().lower()
 
 # Displate Affiliate Config (Metal Art Wall Posters — 15-25% commission)
 DISPLATE_AFFILIATE_TAG = os.getenv('DISPLATE_AFFILIATE_TAG', '').strip()

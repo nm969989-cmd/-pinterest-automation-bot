@@ -95,6 +95,40 @@ def get_visitor_country(req) -> str:
     return country[:2]
 
 
+def _resolve_amazon_storefront(country: str, explicit_merchant: str = "") -> tuple[str, str, str, str]:
+    """
+    Resolves visitor country / explicit merchant to (merchant_key, domain, tag, display_name).
+    Supports IN, DE, GB/UK, CA, JP, FR when their regional tag is configured,
+    falling back to Amazon US (amazon.com) for OneLink / global traffic.
+    """
+    import config as _cfg
+    tag_us = getattr(_cfg, "AMAZON_AFFILIATE_TAG_US", "") or getattr(_cfg, "AMAZON_AFFILIATE_TAG", "") or "animeasthet-20"
+    tag_in = getattr(_cfg, "AMAZON_AFFILIATE_TAG_IN", "") or "animeasthet06-21"
+
+    cc = (country or "").strip().upper()
+    if explicit_merchant.startswith("amazon_") and len(explicit_merchant) == 9:
+        cc = explicit_merchant[7:].upper()
+    elif explicit_merchant == "amazon_uk":
+        cc = "GB"
+
+    regional_map = {
+        "IN": ("amazon_in", "www.amazon.in",    tag_in, "Amazon India"),
+        "DE": ("amazon_de", "www.amazon.de",    getattr(_cfg, "AMAZON_AFFILIATE_TAG_DE", ""), "Amazon DE"),
+        "GB": ("amazon_uk", "www.amazon.co.uk", getattr(_cfg, "AMAZON_AFFILIATE_TAG_UK", ""), "Amazon UK"),
+        "UK": ("amazon_uk", "www.amazon.co.uk", getattr(_cfg, "AMAZON_AFFILIATE_TAG_UK", ""), "Amazon UK"),
+        "CA": ("amazon_ca", "www.amazon.ca",    getattr(_cfg, "AMAZON_AFFILIATE_TAG_CA", ""), "Amazon CA"),
+        "JP": ("amazon_jp", "www.amazon.co.jp", getattr(_cfg, "AMAZON_AFFILIATE_TAG_JP", ""), "Amazon JP"),
+        "FR": ("amazon_fr", "www.amazon.fr",    getattr(_cfg, "AMAZON_AFFILIATE_TAG_FR", ""), "Amazon FR"),
+    }
+
+    if cc in regional_map and explicit_merchant != "amazon_us":
+        m_key, domain, r_tag, disp = regional_map[cc]
+        if r_tag:
+            return m_key, domain, r_tag, disp
+
+    return "amazon_us", "www.amazon.com", tag_us, "Amazon US"
+
+
 @app.route('/r/<code>')
 def redirect_link(code):
     """
@@ -112,11 +146,11 @@ def redirect_link(code):
     except Exception:
         BRIDGE_MODE_ENABLED = False
 
-    if BRIDGE_MODE_ENABLED and not direct_mode:
-        if not explicit_merchant:
-            return bridge_page(code)
+    if not direct_mode:
         if explicit_merchant == "wallpaper":
             return wallpaper_download_page(code)
+        if BRIDGE_MODE_ENABLED and not explicit_merchant:
+            return bridge_page(code)
 
     merchant   = explicit_merchant or 'amazon'
     user_agent = request.headers.get('User-Agent', '')
@@ -151,11 +185,11 @@ def redirect_link(code):
         except Exception:
             pass
 
-        # Determine if visitor should be routed to Amazon India
-        is_india_dest = (country == "IN" and merchant != "amazon_us") or (merchant == "amazon_in")
+        # Resolve geo-targeted Amazon storefront (IN, DE, UK, CA, JP, FR -> local tag, else US)
+        m_key, amz_domain, amz_tag, display_amz = _resolve_amazon_storefront(country, explicit_merchant)
         effective_merchant = merchant
-        if merchant in ("amazon", "amazon_in", "amazon_us"):
-            effective_merchant = "amazon_in" if is_india_dest else "amazon_us"
+        if merchant == "amazon" or merchant.startswith("amazon_"):
+            effective_merchant = m_key
 
         # Bot and crawler filtering: prevent social preview bots (Pinterest, Bluesky, Mastodon, Telegram)
         from pinterest_analytics import is_bot_user_agent
@@ -166,27 +200,14 @@ def redirect_link(code):
             record_link_click(code, user_agent, referrer, merchant=effective_merchant, country=country)
             today_total = count_clicks_today()
 
-            # Determine traffic source from referrer
-            ref_lower = (referrer or "").lower()
-            if "pinterest" in ref_lower:
-                source = "Pinterest"
-            elif "t.me" in ref_lower or "telegram" in ref_lower:
-                source = "Telegram"
-            elif "bsky" in ref_lower or "bluesky" in ref_lower:
-                source = "Bluesky"
-            elif "mastodon" in ref_lower:
-                source = "Mastodon"
-            elif ref_lower:
-                source = ref_lower.split("/")[2] if "://" in ref_lower else ref_lower[:25]
-            else:
-                source = "Direct"
+            source = _extract_traffic_source(referrer)
 
             # Notify admin via Telegram if enabled
             from config import CLICK_NOTIFICATION
             if CLICK_NOTIFICATION:
                 try:
                     from telegram_bot import notify_link_clicked
-                    display_merchant = "Amazon India" if effective_merchant == "amazon_in" else ("Amazon US" if effective_merchant == "amazon_us" else effective_merchant.capitalize())
+                    display_merchant = display_amz if effective_merchant.startswith("amazon") else effective_merchant.capitalize()
                     notify_link_clicked(
                         anime_name=f"{anime_name} ({display_merchant})",
                         title=title,
@@ -210,16 +231,16 @@ def redirect_link(code):
             return redirect(target_amazon_url, code=302)
 
         else: # Amazon (Geo-Targeted)
-            if is_india_dest:
-                # Guaranteed 0-error Amazon India destination in ₹ INR with Fast Delivery
+            if amz_domain != "www.amazon.com":
+                # Regional storefront (IN, DE, UK, CA, JP, FR) with local tag
                 clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime merchandise")
                 import urllib.parse
                 encoded = urllib.parse.quote_plus(f"{clean_anime} merchandise poster figure".strip())
-                india_url = f"https://www.amazon.in/s?k={encoded}&tag={tag_in}&sort=review-rank"
-                return redirect(india_url, code=302)
+                regional_url = f"https://{amz_domain}/s?k={encoded}&tag={amz_tag}&sort=review-rank"
+                return redirect(regional_url, code=302)
             else:
-                # Amazon US / Global in $ USD
-                dest = target_amazon_url or f"https://www.amazon.com/s?k=anime+merchandise+poster+figure&tag={tag_us}&sort=review-rank"
+                # Amazon US / Global in $ USD (OneLink-compatible)
+                dest = target_amazon_url or f"https://www.amazon.com/s?k=anime+merchandise+poster+figure&tag={amz_tag}&sort=review-rank"
                 if "/r/" in dest or "/p/" in dest or code in dest or "onrender.com" in dest:
                     from database import get_tracked_target_url
                     dest = get_tracked_target_url(dest)
@@ -227,7 +248,7 @@ def redirect_link(code):
                     clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime merchandise")
                     import urllib.parse
                     encoded = urllib.parse.quote_plus(f"{clean_anime} merchandise poster figure".strip())
-                    dest = f"https://www.amazon.com/s?k={encoded}&tag={tag_us}&sort=review-rank"
+                    dest = f"https://www.amazon.com/s?k={encoded}&tag={amz_tag}&sort=review-rank"
                 return redirect(dest, code=302)
 
     except Exception as e:
