@@ -3199,14 +3199,15 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                 "genre": genre,
             })
 
+            import html as _html
             char_label = f" ({character_name})" if character_name and character_name.lower() not in anime_name.lower() else ""
             new_caption = (
-                f"✨ *Studio Quick-Post Draft (Re-Rolled)*\n"
+                f"✨ <b>Studio Quick-Post Draft (Re-Rolled)</b>\n"
                 f"{'─' * 28}\n"
-                f"📝 *Title:* {title}\n"
-                f"🎌 *Anime:* {anime_name}{char_label} • *Board:* {genre.title()}\n"
-                f"🔗 *Affiliate:* Amazon & Displate Bridge\n\n"
-                f"{description[:220]}..."
+                f"📝 <b>Title:</b> {_html.escape(title)}\n"
+                f"🎌 <b>Anime:</b> {_html.escape(anime_name + char_label)} • <b>Board:</b> {_html.escape(genre.title())}\n"
+                f"🔗 <b>Affiliate:</b> Amazon &amp; Displate Bridge\n\n"
+                f"{_html.escape(description[:220])}..."
             )
             keyboard = InlineKeyboardMarkup([
                 [
@@ -3221,7 +3222,7 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                     InlineKeyboardButton("❌ Discard", callback_data=f"drop_discard:{drop_id}"),
                 ]
             ])
-            await query.edit_message_caption(caption=new_caption, reply_markup=keyboard, parse_mode="Markdown")
+            await query.edit_message_caption(caption=new_caption[:1024], reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.error(f"[TG BOT] drop_reroll error: {e}", exc_info=True)
             await query.message.reply_text(f"❌ Error during re-roll: {e}")
@@ -3679,14 +3680,15 @@ async def handle_admin_photo_upload(update: "Update", context: "ContextTypes.DEF
             "caption_hint": caption_hint,
         }
 
+        import html as _html
         char_label = f" ({character_name})" if character_name and character_name.lower() not in anime_name.lower() else ""
         draft_caption = (
-            f"✨ *Studio Quick-Post Draft Ready!*\n"
+            f"✨ <b>Studio Quick-Post Draft Ready!</b>\n"
             f"{'─' * 28}\n"
-            f"📝 *Title:* {title}\n"
-            f"🎌 *Anime:* {anime_name}{char_label} • *Board:* {genre.title()}\n"
-            f"🔗 *Affiliate:* Amazon & Displate Bridge{dup_warning}\n"
-            f"{description[:220]}..."
+            f"📝 <b>Title:</b> {_html.escape(title)}\n"
+            f"🎌 <b>Anime:</b> {_html.escape(anime_name + char_label)} • <b>Board:</b> {_html.escape(genre.title())}\n"
+            f"🔗 <b>Affiliate:</b> Amazon &amp; Displate Bridge{_html.escape(dup_warning)}\n"
+            f"{_html.escape(description[:220])}..."
         )
 
         keyboard = InlineKeyboardMarkup([
@@ -3710,11 +3712,11 @@ async def handle_admin_photo_upload(update: "Update", context: "ContextTypes.DEF
 
         if processed_path and os.path.exists(processed_path):
             with open(processed_path, "rb") as img:
-                await msg.reply_photo(photo=img, caption=draft_caption[:1024], reply_markup=keyboard, parse_mode="Markdown")
+                await msg.reply_photo(photo=img, caption=draft_caption[:1024], reply_markup=keyboard, parse_mode="HTML")
         elif permanent_url:
-            await msg.reply_photo(photo=permanent_url, caption=draft_caption[:1024], reply_markup=keyboard, parse_mode="Markdown")
+            await msg.reply_photo(photo=permanent_url, caption=draft_caption[:1024], reply_markup=keyboard, parse_mode="HTML")
         else:
-            await msg.reply_text(draft_caption, reply_markup=keyboard, parse_mode="Markdown")
+            await msg.reply_text(draft_caption, reply_markup=keyboard, parse_mode="HTML")
 
     except Exception as e:
         logger.error(f"[TG BOT] Studio Quick-Drop upload error: {e}", exc_info=True)
