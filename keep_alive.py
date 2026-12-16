@@ -225,6 +225,23 @@ def redirect_link(code):
             displate_url = build_displate_url(anime_name=anime_name, title=title)
             return redirect(displate_url, code=302)
 
+        elif merchant == "aliexpress":
+            from amazon_search import build_aliexpress_involve_url
+            ali_url = build_aliexpress_involve_url(anime_name=anime_name, title=title)
+            if ali_url:
+                return redirect(ali_url, code=302)
+            # Fall back to Amazon if Involve Asia link is not configured yet
+
+        elif merchant == "ad":
+            import config as _cfg
+            ad_url = getattr(_cfg, "BRIDGE_AD_DIRECT_URL", "").strip()
+            if not ad_url:
+                raw_ad = getattr(_cfg, "BRIDGE_AD_HTML", "").strip()
+                if raw_ad.startswith(("http://", "https://")) and "<" not in raw_ad:
+                    ad_url = raw_ad
+            if ad_url and ad_url.startswith(("http://", "https://")):
+                return redirect(ad_url, code=302)
+
         elif merchant == "wallpaper":
             if image_url:
                 return redirect(image_url, code=302)
@@ -310,6 +327,44 @@ def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_
         pass
 
 
+def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
+    """
+    Build the ad slot HTML for /p/<code> and /dl/<code>.
+    Supports both raw HTML/JS embed codes (BRIDGE_AD_HTML) and plain Direct Link
+    URLs (BRIDGE_AD_DIRECT_URL, or a bare URL pasted into BRIDGE_AD_HTML).
+    """
+    import html as _html
+
+    parts = []
+    direct_url = (getattr(cfg, "BRIDGE_AD_DIRECT_URL", "") or "").strip()
+    ad_raw = (getattr(cfg, "BRIDGE_AD_HTML", "") or "").strip()
+    ad_label = (getattr(cfg, "BRIDGE_AD_LABEL", "") or "Sponsored Anime Deals & Drops").strip()
+
+    # If user pasted a plain URL into BRIDGE_AD_HTML, treat it as a clickable direct ad link
+    if ad_raw and ad_raw.startswith(("http://", "https://")) and "<" not in ad_raw:
+        if not direct_url:
+            direct_url = ad_raw
+        ad_raw = ""
+
+    if direct_url and direct_url.startswith(("http://", "https://")):
+        cta_href = f"{base}/r/{code}?m=ad" if (base and code) else direct_url
+        safe_href = _html.escape(cta_href, quote=True)
+        safe_label = _html.escape(ad_label)
+        parts.append(f"""
+        <a class="btn-option btn-ad-direct" href="{safe_href}" rel="sponsored noopener" target="_blank">
+          <span class="icon">⚡</span>
+          <span class="btn-text">
+            <span class="btn-title">{safe_label}</span>
+            <span class="btn-sub">Sponsored Partner Offer · Opens in New Tab</span>
+          </span>
+        </a>""")
+
+    if ad_raw:
+        parts.append(f'<div class="ad-slot">{ad_raw}</div>')
+
+    return "\n".join(parts)
+
+
 @app.route('/p/<code>')
 def bridge_page(code):
     """
@@ -380,16 +435,30 @@ def bridge_page(code):
         amazon_btn_title = "Shop on Amazon ($)"
         amazon_btn_sub = "Figures, Nendoroids, Manga & Collectibles"
 
-    from amazon_search import build_displate_url
+    from amazon_search import build_displate_url, build_aliexpress_involve_url
     raw_displate = build_displate_url(anime_name=anime_name, title=title)
     displate_cta = f"{base}/r/{code}?m=displate" if base else raw_displate
+
+    raw_aliexpress = build_aliexpress_involve_url(anime_name=anime_name, title=title)
+    aliexpress_btn_html = ""
+    if raw_aliexpress:
+        aliexpress_cta = f"{base}/r/{code}?m=aliexpress" if base else raw_aliexpress
+        safe_ali_cta = _html.escape(aliexpress_cta, quote=True)
+        aliexpress_btn_html = f"""
+        <!-- Involve Asia: AliExpress Global -->
+        <a class="btn-option btn-aliexpress" href="{safe_ali_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🛍️</span>
+          <span class="btn-text">
+            <span class="btn-title">Shop on AliExpress (Global)</span>
+            <span class="btn-sub">Worldwide Shipping · Figures, Lamps &amp; Decor</span>
+          </span>
+        </a>"""
 
     wallpaper_cta = f"{base}/dl/{code}" if base else f"/dl/{code}"
 
     # Optional Monetization Slots (Ad / Telegram Channel / Ko-fi Pack)
     import config as _cfg
-    ad_raw = getattr(_cfg, "BRIDGE_AD_HTML", "")
-    ad_slot_html = f'<div class="ad-slot">{ad_raw}</div>' if ad_raw else ""
+    ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=code)
 
     tg_ch_url = getattr(_cfg, "TELEGRAM_PUBLIC_CHANNEL_URL", "")
     tg_btn_html = ""
@@ -585,6 +654,11 @@ def bridge_page(code):
       background: linear-gradient(135deg, #06b6d4, #4f46e5);
       box-shadow: 0 8px 24px rgba(79,70,229,.3);
     }}
+    /* Merchant 3: AliExpress (Involve Asia) */
+    .btn-aliexpress {{
+      background: linear-gradient(135deg, #ff4747, #e62e04);
+      box-shadow: 0 8px 24px rgba(255,71,71,.28);
+    }}
     /* Option 3: Wallpaper */
     .btn-wallpaper {{
       background: linear-gradient(135deg, #10b981, #059669);
@@ -597,6 +671,10 @@ def bridge_page(code):
     .btn-kofi {{
       background: linear-gradient(135deg, #ec4899, #8b5cf6);
       box-shadow: 0 8px 24px rgba(236,72,153,.25);
+    }}
+    .btn-ad-direct {{
+      background: linear-gradient(135deg, #eab308, #ca8a04);
+      box-shadow: 0 8px 24px rgba(234,179,8,.25);
     }}
     .ad-slot {{
       margin: 16px 0;
@@ -654,6 +732,7 @@ def bridge_page(code):
             <span class="btn-sub">20-Year Steel Canvas · Magnetic Wall Mount</span>
           </span>
         </a>
+        {aliexpress_btn_html}
 
         <!-- Option 3: Free 4K Wallpaper -->
         <a class="btn-option btn-wallpaper" href="{wallpaper_cta}">
@@ -717,8 +796,20 @@ def wallpaper_download_page(code):
         f"{base}/r/{code}?m=amazon_in" if (base and is_india)
         else (f"{base}/r/{code}?m=amazon_us" if base else (target_amazon_url or "https://www.amazon.com"))
     )
-    ad_raw = getattr(_cfg, "BRIDGE_AD_HTML", "")
-    ad_slot_html = f'<div class="ad-slot">{ad_raw}</div>' if ad_raw else ""
+    from amazon_search import build_displate_url, build_aliexpress_involve_url
+    raw_displate = build_displate_url(anime_name=anime_name, title=title)
+    displate_cta = f"{base}/r/{code}?m=displate" if base else raw_displate
+
+    raw_aliexpress = build_aliexpress_involve_url(anime_name=anime_name, title=title)
+    aliexpress_btn_html = ""
+    if raw_aliexpress:
+        ali_href = _html.escape(f"{base}/r/{code}?m=aliexpress" if base else raw_aliexpress, quote=True)
+        aliexpress_btn_html = (
+            f'<a class="btn btn-aliexpress" href="{ali_href}" rel="sponsored noopener" target="_blank">'
+            f'🛍️ Shop {safe_anime} on AliExpress (Global)</a>'
+        )
+
+    ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=code)
 
     dl_href = safe_img_url or amazon_cta
     preview_html = (
@@ -791,6 +882,24 @@ def wallpaper_download_page(code):
     .btn-dl {{ background: linear-gradient(135deg, #10b981, #059669); }}
     .btn-dl.disabled {{ opacity: 0.6; pointer-events: none; }}
     .btn-merch {{ background: linear-gradient(135deg, #f59e0b, #ea580c); }}
+    .btn-displate {{ background: linear-gradient(135deg, #06b6d4, #4f46e5); }}
+    .btn-aliexpress {{ background: linear-gradient(135deg, #ff4747, #e62e04); }}
+    .btn-ad-direct {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 13px 16px;
+      border-radius: 14px;
+      text-decoration: none;
+      color: #fff;
+      text-align: left;
+      margin-top: 12px;
+      background: linear-gradient(135deg, #eab308, #ca8a04);
+    }}
+    .btn-ad-direct .icon {{ font-size: 22px; }}
+    .btn-ad-direct .btn-text {{ display: flex; flex-direction: column; }}
+    .btn-ad-direct .btn-title {{ font-weight: 800; font-size: .95rem; }}
+    .btn-ad-direct .btn-sub {{ font-size: .75rem; opacity: 0.88; }}
   </style>
 </head>
 <body>
@@ -806,6 +915,10 @@ def wallpaper_download_page(code):
       </a>
       <a class="btn btn-merch" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
         🛒 Shop {safe_anime} Figures &amp; Merch
+      </a>
+      {aliexpress_btn_html}
+      <a class="btn btn-displate" href="{displate_cta}" rel="sponsored noopener" target="_blank">
+        🖼️ Metal Wall Poster (Displate)
       </a>
     </div>
   </div>

@@ -50,6 +50,12 @@ CLICK_ALERT_MODE       = os.getenv('CLICK_ALERT_MODE', 'smart').strip().lower()
 DISPLATE_AFFILIATE_TAG = os.getenv('DISPLATE_AFFILIATE_TAG', '').strip()
 DISPLATE_ENABLED       = os.getenv('DISPLATE_ENABLED', 'true').lower() in ('true', '1', 'yes')
 
+# Involve Asia Affiliate Config (AliExpress Global CPS & SEA offers)
+INVOLVE_ASIA_ENABLED        = os.getenv('INVOLVE_ASIA_ENABLED', 'true').lower() in ('true', '1', 'yes')
+INVOLVE_ASIA_PUBLISHER_ID   = os.getenv('INVOLVE_ASIA_PUBLISHER_ID', '1110508').strip()
+INVOLVE_ASIA_PROPERTY_ID    = os.getenv('INVOLVE_ASIA_PROPERTY_ID', '1569904').strip()
+INVOLVE_ASIA_ALIEXPRESS_URL = os.getenv('INVOLVE_ASIA_ALIEXPRESS_URL', '').strip()
+
 # Click Tracking & Redirect Config (active Render URL enables sub-15ms self-healing redirects & click tracking)
 DEFAULT_RENDER_URL = 'https://pinterest-automation-bot.onrender.com'
 APP_BASE_URL = (
@@ -62,9 +68,11 @@ CLICK_NOTIFICATION = os.getenv('CLICK_NOTIFICATION', 'true').lower() in ('true',
 # Pinterest Profile URL (for direct buttons in Telegram)
 PINTEREST_PROFILE_URL = os.getenv('PINTEREST_PROFILE_URL', 'https://in.pinterest.com/muthelyrics/')
 
-# Bridge Page & Monetization Config (false = /r/<code> redirects straight to Amazon)
+# Bridge Page & Monetization Config (true = /r/<code> shows multi-merchant showcase + ad slot)
 BRIDGE_MODE_ENABLED         = os.getenv('BRIDGE_MODE_ENABLED', 'false').lower() in ('true', '1', 'yes')
 BRIDGE_AD_HTML              = os.getenv('BRIDGE_AD_HTML', '').strip()
+BRIDGE_AD_DIRECT_URL        = os.getenv('BRIDGE_AD_DIRECT_URL', '').strip()
+BRIDGE_AD_LABEL             = os.getenv('BRIDGE_AD_LABEL', 'Sponsored Anime Deals & Drops').strip()
 BRIDGE_DOWNLOAD_WAIT_SEC    = int(os.getenv('BRIDGE_DOWNLOAD_WAIT_SEC', '3'))
 TELEGRAM_PUBLIC_CHANNEL_URL = os.getenv('TELEGRAM_PUBLIC_CHANNEL_URL', '').strip()
 KOFI_PACK_URL               = os.getenv('KOFI_PACK_URL', '').strip()

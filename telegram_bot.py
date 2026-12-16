@@ -376,6 +376,209 @@ async def cmd_ping(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     await update.message.reply_text("Pong! Bot is alive and responding.")
 
 
+def _build_accounts_message(
+    bot_username: str = "",
+    bot_id: str = "",
+    chat_id: str = "",
+    elapsed_s: float = 0.0,
+) -> str:
+    """Build the HTML-formatted Connected Accounts & Quick Links summary."""
+    import html as _html
+
+    def _esc(val: object) -> str:
+        return _html.escape(str(val or ""))
+
+    def _flag_icon(enabled: bool, has_cred: bool = True) -> str:
+        if enabled and has_cred:
+            return "🟢"
+        if enabled:
+            return "🟡"
+        return "⚪"
+
+    app_base_url = (
+        os.getenv("APP_BASE_URL")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or "https://pinterest-automation-bot.onrender.com"
+    ).strip().rstrip("/")
+
+    dry_run = os.getenv("DRY_RUN", "false").lower() == "true"
+    auto_post = os.getenv("AUTO_POST_MODE", "true").lower() == "true"
+    mode_str = "DRY-RUN" if dry_run else ("LIVE (Auto-Post)" if auto_post else "LIVE (Approval)")
+
+    # Telegram
+    tg_bot_handle = f"@{bot_username}" if bot_username else "@AnimanoizingBot"
+    tg_bot_id_str = f" (ID: <code>{_esc(bot_id)}</code>)" if bot_id else ""
+    admin_id_str = chat_id or os.getenv("TELEGRAM_ADMIN_CHAT_ID") or _state.get("admin_chat_id") or "Not Set"
+    raw_channels = os.getenv("TELEGRAM_CHANNELS") or os.getenv("TELEGRAM_CHANNEL") or ""
+    ch_links = []
+    for ch in [c.strip() for c in raw_channels.split(",") if c.strip()]:
+        if ch.startswith("@"):
+            ch_links.append(f'<a href="https://t.me/{_esc(ch.lstrip("@"))}">{_esc(ch)}</a>')
+        else:
+            ch_links.append(_esc(ch))
+    ch_display = " · ".join(ch_links) if ch_links else "None configured"
+
+    # Pinterest & Make.com
+    make_ok = bool(os.getenv("MAKE_WEBHOOK_URL", "").strip())
+    pin_token_ok = bool(os.getenv("PINTEREST_ACCESS_TOKEN", "").strip())
+    board_id = os.getenv("PINTEREST_BOARD_ID", "").strip()
+
+    # Render
+    render_svc_id = os.getenv("RENDER_SERVICE_ID", "").strip()
+    render_svc_name = os.getenv("RENDER_SERVICE_NAME", "pinterest-automation-bot").strip()
+
+    # GitHub
+    github_repo = os.getenv("GITHUB_REPO", "nm969989-cmd/-pinterest-automation-bot").strip()
+    github_owner = github_repo.split("/")[0] if "/" in github_repo else github_repo
+
+    # JSONBin & Cloudinary
+    jsonbin_id = os.getenv("JSONBIN_BIN_ID", "").strip()
+    jsonbin_ok = bool(os.getenv("JSONBIN_API_KEY", "").strip()) and bool(jsonbin_id)
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    cloud_ok = bool(cloud_name and os.getenv("CLOUDINARY_API_KEY", "").strip())
+
+    # Amazon Associates & AI
+    amz_tags = []
+    for region, key in [("US", "AMAZON_AFFILIATE_TAG_US"), ("IN", "AMAZON_AFFILIATE_TAG_IN")]:
+        val = os.getenv(key, "").strip()
+        if val:
+            amz_tags.append(f"{region}: <code>{_esc(val)}</code>")
+    if not amz_tags and os.getenv("AMAZON_AFFILIATE_TAG", "").strip():
+        amz_tags.append(f"<code>{_esc(os.getenv('AMAZON_AFFILIATE_TAG', '').strip())}</code>")
+    amz_display = " | ".join(amz_tags) if amz_tags else "Not Set"
+
+    ai_providers = []
+    if os.getenv("OPENROUTER_API_KEY", "").strip():
+        ai_providers.append("OpenRouter")
+    if os.getenv("GEMINI_API_KEY", "").strip():
+        ai_providers.append("Gemini")
+    ai_display = ", ".join(ai_providers) if ai_providers else "Not Set"
+
+    # Involve Asia & Bridge/Ad Linker
+    ia_en = os.getenv("INVOLVE_ASIA_ENABLED", "true").lower() == "true"
+    ia_pub = os.getenv("INVOLVE_ASIA_PUBLISHER_ID", "1110508").strip()
+    ia_prop = os.getenv("INVOLVE_ASIA_PROPERTY_ID", "1569904").strip()
+    ia_ali = bool(os.getenv("INVOLVE_ASIA_ALIEXPRESS_URL", "").strip())
+    ia_icon = _flag_icon(ia_en, ia_ali)
+    bridge_on = os.getenv("BRIDGE_MODE_ENABLED", "false").lower() in ("true", "1", "yes")
+    ad_slot_on = bool(os.getenv("BRIDGE_AD_HTML", "").strip() or os.getenv("BRIDGE_AD_DIRECT_URL", "").strip())
+
+    # Cross-post & image platforms
+    bsky_en = os.getenv("BLUESKY_ENABLED", "false").lower() == "true"
+    bsky_handle = os.getenv("BLUESKY_HANDLE", "").strip()
+    bsky_ok = bool(bsky_handle and os.getenv("BLUESKY_APP_PASSWORD", "").strip())
+
+    masto_en = os.getenv("MASTODON_ENABLED", "false").lower() == "true"
+    masto_url = (os.getenv("MASTODON_INSTANCE_URL") or "https://mastodon.social").strip().rstrip("/")
+    masto_ok = bool(os.getenv("MASTODON_ACCESS_TOKEN", "").strip())
+
+    rain_en = os.getenv("RAINDROP_ENABLED", "false").lower() == "true"
+    rain_cid = os.getenv("RAINDROP_COLLECTION_ID", "").strip()
+    rain_ok = bool(os.getenv("RAINDROP_ACCESS_TOKEN", "").strip())
+
+    wall_en = os.getenv("WALLHAVEN_ENABLED", "false").lower() == "true"
+    wall_user = os.getenv("WALLHAVEN_USERNAME", "animizing").strip()
+    wall_ok = bool(os.getenv("WALLHAVEN_API_KEY", "").strip())
+
+    da_en = os.getenv("DEVIANTART_ENABLED", "false").lower() == "true"
+    da_cid = os.getenv("DEVIANTART_CLIENT_ID", "").strip()
+    da_ok = bool(da_cid and os.getenv("DEVIANTART_ACCESS_TOKEN", "").strip())
+
+    ik_en = os.getenv("IMAGEKIT_ENABLED", "false").lower() == "true"
+    ik_url = os.getenv("IMAGEKIT_URL_ENDPOINT", "").strip()
+    ik_ok = bool(ik_url and os.getenv("IMAGEKIT_PRIVATE_KEY", "").strip())
+
+    arena_en = os.getenv("ARENA_ENABLED", "false").lower() == "true"
+    arena_slug = os.getenv("ARENA_CHANNEL_SLUG", "").strip()
+    arena_ok = bool(os.getenv("ARENA_ACCESS_TOKEN", "").strip())
+
+    pix_en = os.getenv("PIXELFED_ENABLED", "false").lower() == "true"
+    pix_url = (os.getenv("PIXELFED_INSTANCE_URL") or "https://pixelfed.social").strip().rstrip("/")
+    pix_ok = bool(os.getenv("PIXELFED_ACCESS_TOKEN", "").strip())
+
+    freeimg_en = os.getenv("FREEIMAGE_ENABLED", "false").lower() == "true" and bool(os.getenv("FREEIMAGE_API_KEY", "").strip())
+    hippo_en = os.getenv("IMGHIPPO_ENABLED", "false").lower() == "true" and bool(os.getenv("IMGHIPPO_API_KEY", "").strip())
+    imgbb_en = os.getenv("IMGBB_ENABLED", "false").lower() == "true" and bool(os.getenv("IMGBB_API_KEY", "").strip())
+    imgpile_en = os.getenv("IMGPILE_ENABLED", "false").lower() == "true" and bool(os.getenv("IMGPILE_API_KEY", "").strip())
+
+    lines = [
+        "🪪 <b>Connected Accounts &amp; Quick Links</b>",
+        f"<i>Checked in {elapsed_s:.1f}s · Mode: {_esc(mode_str)}</i>",
+        "",
+        "🤖 <b>Telegram Bot</b> <i>(Your control center)</i>",
+        f"• Bot: {_esc(tg_bot_handle)}{tg_bot_id_str}",
+        f"• Your ID: <code>{_esc(admin_id_str)}</code>",
+        f"• Source: {ch_display}",
+        "",
+        "📌 <b>Pinterest &amp; Make.com</b> <i>(Pin publishing)</i>",
+        f"• Make Webhook: {'🟢 Configured' if make_ok else '🔴 Not Set'} · Pinterest API: {'🟢 Set' if pin_token_ok else '⚪ Via Make'}",
+        f"• Board ID: <code>{_esc(board_id or 'Default (Make)')}</code>",
+        '• Open: <a href="https://www.pinterest.com">Pinterest</a> · <a href="https://www.make.com/en/login">Make.com</a>',
+        "",
+        "☁️ <b>Render</b> <i>(24/7 Bot &amp; Redirect Server)</i>",
+        f"• Service: <code>{_esc(render_svc_name)}</code>" + (f" (ID: <code>{_esc(render_svc_id)}</code>)" if render_svc_id else ""),
+        f'• Open: <a href="{_esc(app_base_url)}/health">Live Health</a> · <a href="{_esc(app_base_url)}/ping">Ping</a> · <a href="https://dashboard.render.com">Render Dashboard</a>',
+        "",
+        "🐙 <b>GitHub</b> <i>(Stores your source code)</i>",
+        f"• Account: <code>{_esc(github_owner)}</code>",
+        f'• Open: <a href="https://github.com/{_esc(github_repo)}">Your Repo</a>',
+        "",
+        "⏰ <b>Cron-job.org</b> <i>(Keeps Render awake 24/7)</i>",
+        f"• Keep-Alive URL: <code>{_esc(app_base_url)}/health</code>",
+        '• Open: <a href="https://console.cron-job.org/jobs">Open Cron Console</a>',
+        "",
+        "🗄️ <b>Cloud State &amp; CDN</b>",
+        f"• JSONBin: {'🟢' if jsonbin_ok else '🔴'} <code>{_esc(jsonbin_id or 'Not Set')}</code> · <a href=\"https://jsonbin.io/app/bins\">Console</a>",
+        f"• Cloudinary: {'🟢' if cloud_ok else '🔴'} <code>{_esc(cloud_name or 'Not Set')}</code> · <a href=\"https://console.cloudinary.com\">Console</a>",
+        "",
+        "🛒 <b>Affiliate &amp; AI</b>",
+        f"• Amazon Tags: {amz_display} · <a href=\"https://affiliate-program.amazon.com\">Associates</a>",
+        f"• {ia_icon} Involve Asia: Pub <code>{_esc(ia_pub)}</code> · Prop <code>{_esc(ia_prop)}</code> · AliExpress: {'🟢 Ready' if ia_ali else '🟡 Set Link'} · <a href=\"https://app.involve.asia/v2/publisher/dashboard\">Dashboard</a> · <a href=\"https://app.involve.asia/v2/publisher/deeplink-generator\">Deeplinks</a>",
+        f"• Bridge &amp; Ad Linker: {'🟢 Showcase ON (/p/)' if bridge_on else '⚪ Direct (/r/)'} · Ad Slot: {'🟢 Active' if ad_slot_on else '⚪ Optional'}",
+        f"• AI Captions: <code>{_esc(ai_display)}</code> · <a href=\"https://openrouter.ai/activity\">OpenRouter</a>",
+        "",
+        "🌐 <b>Cross-Post &amp; Image Platforms</b>",
+        f'• {_flag_icon(bsky_en, bsky_ok)} Bluesky: <code>{_esc(bsky_handle or "Not Set")}</code>' + (f' · <a href="https://bsky.app/profile/{_esc(bsky_handle)}">Profile</a>' if bsky_handle else ""),
+        f'• {_flag_icon(masto_en, masto_ok)} Mastodon: <a href="{_esc(masto_url)}">{_esc(masto_url.replace("https://", ""))}</a>',
+        f'• {_flag_icon(rain_en, rain_ok)} Raindrop: <code>{_esc(rain_cid or "Not Set")}</code>' + (f' · <a href="https://app.raindrop.io/my/{_esc(rain_cid)}">Collection</a>' if rain_cid else ""),
+        f'• {_flag_icon(wall_en, wall_ok)} Wallhaven: <code>@{_esc(wall_user)}</code> · <a href="https://wallhaven.cc/user/{_esc(wall_user)}">Profile</a>',
+        f'• {_flag_icon(da_en, da_ok)} DeviantArt: Client <code>{_esc(da_cid or "Not Set")}</code> · <a href="https://www.deviantart.com">Open</a>',
+        f'• {_flag_icon(ik_en, ik_ok)} ImageKit: <a href="https://imagekit.io/dashboard">Dashboard</a>' + (f" (<code>{_esc(ik_url.replace('https://', ''))}</code>)" if ik_url else ""),
+        f'• {_flag_icon(arena_en, arena_ok)} Are.na: ' + (f'<a href="https://www.are.na/channel/{_esc(arena_slug)}">{_esc(arena_slug)}</a>' if arena_slug else "Not Set"),
+        f'• {_flag_icon(pix_en, pix_ok)} Pixelfed: <a href="{_esc(pix_url)}">{_esc(pix_url.replace("https://", ""))}</a>',
+        f'• Hosts: {"🟢" if freeimg_en else "⚪"} Freeimage · {"🟢" if hippo_en else "⚪"} Imghippo · {"🟢" if imgbb_en else "⚪"} ImgBB · {"🟢" if imgpile_en else "⚪"} Imgpile',
+    ]
+    return "\n".join(lines)
+
+
+async def cmd_accounts(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
+    if not _is_admin(update):
+        return
+    t0 = time.monotonic()
+    bot_username = ""
+    bot_id = ""
+    try:
+        me = await context.bot.get_me()
+        bot_username = getattr(me, "username", "") or ""
+        bot_id = str(getattr(me, "id", "") or "")
+    except Exception:
+        pass
+
+    chat_id = str(update.effective_chat.id) if update.effective_chat else ""
+    elapsed = time.monotonic() - t0
+    msg = _build_accounts_message(
+        bot_username=bot_username,
+        bot_id=bot_id,
+        chat_id=chat_id,
+        elapsed_s=elapsed,
+    )
+    await update.message.reply_text(
+        msg,
+        parse_mode="HTML",
+        disable_web_page_preview=True,
+    )
+
+
 async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     if not _is_admin(update): return
     make_status = "CONFIGURED" if os.getenv("MAKE_WEBHOOK_URL") else "NOT SET"
@@ -383,6 +586,7 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "Animanoizing Bot - All Commands\n\n"
         "--- INFO ---\n"
         "/status         - Bot status and uptime\n"
+        "/accounts       - Connected accounts, IDs & quick links\n"
         "/organic        - 80/20 Organic Trust Ratio & anti-spam status\n"
         "/doctor         - System health report (Auto: runs every 3 days)\n"
         "/repairlinks    - Audit & repair dead Amazon links (Auto: 1st of month)\n"
@@ -463,6 +667,9 @@ async def cmd_status(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     make_url = os.getenv("MAKE_WEBHOOK_URL", "")
     post_method = "Make.com Webhook" if make_url else "Pinterest API"
     auto_label  = "AUTO-PILOT" if _state.get("auto_post", True) else "APPROVAL MODE (tap button)"
+    bridge_on   = os.getenv("BRIDGE_MODE_ENABLED", "false").lower() in ("true", "1", "yes")
+    ia_ready    = bool(os.getenv("INVOLVE_ASIA_ALIEXPRESS_URL", "").strip())
+    bridge_line = f"Bridge   : {'ON (/p/ Showcase)' if bridge_on else 'OFF (Direct)'} | AliExpress: {'Ready' if ia_ready else 'Not Set'}\n"
     try:
         from database import get_organic_trust_stats
         t_stats = get_organic_trust_stats()
@@ -477,6 +684,7 @@ async def cmd_status(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         f"Mode     : {mode}\n"
         f"Method   : {post_method}\n"
         f"Posting  : {auto_label}\n"
+        f"{bridge_line}"
         f"Uptime   : {h}h {m}m\n"
         f"Channels : {len(_state['channels'])} monitored\n"
         f"Delay    : {_state['post_delay']} min between pins\n"
@@ -920,11 +1128,15 @@ async def cmd_bridge_url(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
     if args:
         code = args[0].strip()
         bridge = f"{APP_BASE_URL}/p/{code}"
+        dl_url = f"{APP_BASE_URL}/dl/{code}"
+        ali_url = f"{APP_BASE_URL}/r/{code}?m=aliexpress"
         await update.message.reply_text(
             f"🌉 *Bridge Landing Page*\n\n"
             f"Code: `{code}`\n"
-            f"URL: {bridge}\n\n"
-            f"Put this URL in your Pinterest pin instead of the direct Amazon link.\n"
+            f"Showcase: {bridge}\n"
+            f"4K + Ads: {dl_url}\n"
+            f"AliExpress: {ali_url}\n\n"
+            f"Put the Showcase URL in your Pinterest pin instead of the direct Amazon link.\n"
             f"Pinterest sees your own domain \u2014 no affiliate flag!",
             parse_mode="Markdown",
         )
@@ -5440,6 +5652,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
         handlers = [
             ("start",         cmd_start),
             ("ping",          cmd_ping),
+            ("accounts",      cmd_accounts),
             ("help",          cmd_help),
             ("status",        cmd_status),
             ("stats",         cmd_stats),
@@ -5570,6 +5783,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
         async def _set_menu(application):
             await application.bot.set_my_commands([
                 BotCommand("ping",          "Check if bot is alive"),
+                BotCommand("accounts",      "Connected accounts, IDs & quick links"),
                 BotCommand("status",        "Bot status, mode and uptime"),
                 BotCommand("organic",       "80/20 Organic Trust Ratio & account health"),
                 BotCommand("summary",       "Today's multi-platform report (Auto: 10 PM)"),

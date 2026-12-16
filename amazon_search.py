@@ -391,6 +391,41 @@ def build_displate_url(anime_name: str, character_name: str = "", title: str = "
     return f"https://displate.com/sr-artworks/{encoded}"
 
 
+def build_aliexpress_involve_url(anime_name: str = "", character_name: str = "", title: str = "") -> str:
+    """
+    Constructs an AliExpress affiliate link via Involve Asia.
+    If INVOLVE_ASIA_ALIEXPRESS_URL contains `{url}` or `url=`, injects the
+    anime-specific AliExpress search URL; otherwise returns the configured
+    Involve Asia tracking link (e.g., https://invol.co/...).
+    """
+    import urllib.parse
+    import config
+
+    if not getattr(config, "INVOLVE_ASIA_ENABLED", True):
+        return ""
+
+    base_link = getattr(config, "INVOLVE_ASIA_ALIEXPRESS_URL", "").strip()
+    if not base_link:
+        return ""
+
+    clean_anime = _sanitize_anime_name(anime_name) if anime_name else "Anime"
+    clean_char = clean_character_name(character_name) if character_name else ""
+    query = f"{clean_char} {clean_anime} figure poster".strip() if clean_char else f"{clean_anime} merch figure"
+    target_search = f"https://www.aliexpress.com/wholesale?SearchText={urllib.parse.quote_plus(query)}"
+    encoded_target = urllib.parse.quote(target_search, safe="")
+
+    if "{url}" in base_link:
+        return base_link.replace("{url}", encoded_target)
+    if "url=" in base_link:
+        parsed = urllib.parse.urlsplit(base_link)
+        params = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+        params["url"] = [target_search]
+        new_query = urllib.parse.urlencode(params, doseq=True)
+        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
+
+    return base_link
+
+
 def wrap_with_tracker(raw_amazon_url: str, anime_name: str = "", title: str = "", image_url: str = "") -> str:
     """
     If APP_BASE_URL is configured (e.g. https://your-bot.onrender.com),

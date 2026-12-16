@@ -119,6 +119,22 @@ services:
       - key: WALLHAVEN_ENABLED
         value: "true"
 
+      # Bridge Showcase & Involve Asia Ad Linker
+      - key: BRIDGE_MODE_ENABLED
+        value: "true"
+      - key: BRIDGE_AD_HTML
+        sync: false
+      - key: BRIDGE_AD_DIRECT_URL
+        sync: false
+      - key: INVOLVE_ASIA_ENABLED
+        value: "true"
+      - key: INVOLVE_ASIA_PUBLISHER_ID
+        value: "1110508"
+      - key: INVOLVE_ASIA_PROPERTY_ID
+        value: "1569904"
+      - key: INVOLVE_ASIA_ALIEXPRESS_URL
+        value: "https://invl.me/clocy9a"
+
 
 
 
