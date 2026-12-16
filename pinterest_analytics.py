@@ -86,14 +86,17 @@ BOT_USER_AGENT_KEYWORDS = (
     "aiohttp", "httpx", "curl", "wget", "headless", "petalbot",
     "semrush", "ahrefs", "bytespider", "googlebot",
     "mastodon", "http.rb", "urllib", "discordbot", "meta-externalagent",
-    "preview", "fetcher", "scraper", "scanner", "uptimerobot", "render"
+    "preview", "fetcher", "scraper", "scanner", "uptimerobot", "render",
+    "playwright", "puppeteer", "selenium", "phantomjs", "okhttp",
+    "go-http-client", "node-fetch", "undici", "zgrab", "censys",
+    "monitoring", "uptime", "check_http",
 )
 
 
 def is_bot_user_agent(user_agent: str) -> bool:
-    """Return True if user agent matches known crawlers, spiders, or link unfurlers."""
-    if not user_agent:
-        return False
+    """Return True if user agent is empty/missing or matches known crawlers, spiders, or headless probes."""
+    if not user_agent or not user_agent.strip():
+        return True
     ua = user_agent.lower()
     return any(k in ua for k in BOT_USER_AGENT_KEYWORDS)
 

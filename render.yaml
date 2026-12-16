@@ -132,8 +132,20 @@ services:
         value: "1110508"
       - key: INVOLVE_ASIA_PROPERTY_ID
         value: "1569904"
+      - key: INVOLVE_ASIA_API_KEY
+        sync: false
+      - key: INVOLVE_ASIA_API_SECRET
+        sync: false
       - key: INVOLVE_ASIA_ALIEXPRESS_URL
         value: "https://invl.me/clocy9a"
+      - key: INVOLVE_ASIA_SHOPEE_MY_URL
+        sync: false
+      - key: INVOLVE_ASIA_SHOPEE_SG_URL
+        sync: false
+      - key: INVOLVE_ASIA_SHOPEE_PH_URL
+        sync: false
+      - key: INVOLVE_ASIA_SHOPEE_ID_URL
+        sync: false
 
 
 

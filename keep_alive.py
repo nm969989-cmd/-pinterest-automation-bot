@@ -190,10 +190,16 @@ def redirect_link(code):
         effective_merchant = merchant
         if merchant == "amazon" or merchant.startswith("amazon_"):
             effective_merchant = m_key
+        elif merchant == "shopee" or merchant.startswith("shopee_"):
+            from involve_asia import get_shopee_country_offer
+            s_key, _, _ = get_shopee_country_offer(country, explicit_merchant=merchant)
+            if s_key:
+                effective_merchant = s_key
 
         # Bot and crawler filtering: prevent social preview bots (Pinterest, Bluesky, Mastodon, Telegram)
         from pinterest_analytics import is_bot_user_agent
         is_bot = is_bot_user_agent(user_agent)
+        is_fallback_code = (anime_name == "Anime" and title == "Anime Merchandise" and not image_url)
 
         if not is_bot and not is_flood:
             # Record click with merchant and country code for real human visitors (throttled)
@@ -202,9 +208,9 @@ def redirect_link(code):
 
             source = _extract_traffic_source(referrer)
 
-            # Notify admin via Telegram if enabled
+            # Notify admin via Telegram if enabled (suppress noisy generic fallback alerts for unknown codes)
             from config import CLICK_NOTIFICATION
-            if CLICK_NOTIFICATION:
+            if CLICK_NOTIFICATION and not is_fallback_code:
                 try:
                     from telegram_bot import notify_link_clicked
                     display_merchant = display_amz if effective_merchant.startswith("amazon") else effective_merchant.capitalize()
@@ -231,6 +237,12 @@ def redirect_link(code):
             if ali_url:
                 return redirect(ali_url, code=302)
             # Fall back to Amazon if Involve Asia link is not configured yet
+
+        elif merchant == "shopee" or merchant.startswith("shopee_"):
+            from involve_asia import get_shopee_country_offer
+            _, _, shopee_url = get_shopee_country_offer(country, explicit_merchant=merchant)
+            if shopee_url:
+                return redirect(shopee_url, code=302)
 
         elif merchant == "ad":
             import config as _cfg
@@ -454,6 +466,22 @@ def bridge_page(code):
           </span>
         </a>"""
 
+    from involve_asia import get_shopee_country_offer
+    shopee_key, shopee_label, raw_shopee = get_shopee_country_offer(country)
+    shopee_btn_html = ""
+    if raw_shopee:
+        shopee_cta = f"{base}/r/{code}?m={shopee_key}" if base else raw_shopee
+        safe_shopee_cta = _html.escape(shopee_cta, quote=True)
+        shopee_btn_html = f"""
+        <!-- Involve Asia: Geo-Targeted Shopee SEA -->
+        <a class="btn-option btn-shopee" href="{safe_shopee_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🧡</span>
+          <span class="btn-text">
+            <span class="btn-title">Shop on {_html.escape(shopee_label)}</span>
+            <span class="btn-sub">Local SEA Shipping · Vouchers &amp; Cash on Delivery</span>
+          </span>
+        </a>"""
+
     wallpaper_cta = f"{base}/dl/{code}" if base else f"/dl/{code}"
 
     # Optional Monetization Slots (Ad / Telegram Channel / Ko-fi Pack)
@@ -659,6 +687,11 @@ def bridge_page(code):
       background: linear-gradient(135deg, #ff4747, #e62e04);
       box-shadow: 0 8px 24px rgba(255,71,71,.28);
     }}
+    /* Merchant 4: Shopee SEA (Involve Asia) */
+    .btn-shopee {{
+      background: linear-gradient(135deg, #fb5533, #ee4d2d);
+      box-shadow: 0 8px 24px rgba(238,77,45,.30);
+    }}
     /* Option 3: Wallpaper */
     .btn-wallpaper {{
       background: linear-gradient(135deg, #10b981, #059669);
@@ -715,6 +748,7 @@ def bridge_page(code):
         Curated merchandise and artwork for {safe_anime} fans. Choose an option below:
       </p>
       <div class="options-grid">
+        {shopee_btn_html}
         <!-- Option 1: Amazon Merch -->
         <a class="btn-option btn-amazon" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
           <span class="icon">🛒</span>
@@ -809,6 +843,16 @@ def wallpaper_download_page(code):
             f'🛍️ Shop {safe_anime} on AliExpress (Global)</a>'
         )
 
+    from involve_asia import get_shopee_country_offer
+    shopee_key, shopee_label, raw_shopee = get_shopee_country_offer(country)
+    shopee_btn_html = ""
+    if raw_shopee:
+        sh_href = _html.escape(f"{base}/r/{code}?m={shopee_key}" if base else raw_shopee, quote=True)
+        shopee_btn_html = (
+            f'<a class="btn btn-shopee" href="{sh_href}" rel="sponsored noopener" target="_blank">'
+            f'🧡 Shop on {_html.escape(shopee_label)}</a>'
+        )
+
     ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=code)
 
     dl_href = safe_img_url or amazon_cta
@@ -884,6 +928,7 @@ def wallpaper_download_page(code):
     .btn-merch {{ background: linear-gradient(135deg, #f59e0b, #ea580c); }}
     .btn-displate {{ background: linear-gradient(135deg, #06b6d4, #4f46e5); }}
     .btn-aliexpress {{ background: linear-gradient(135deg, #ff4747, #e62e04); }}
+    .btn-shopee {{ background: linear-gradient(135deg, #fb5533, #ee4d2d); }}
     .btn-ad-direct {{
       display: flex;
       align-items: center;
@@ -913,6 +958,7 @@ def wallpaper_download_page(code):
       <a id="dl-btn" class="btn btn-dl {'disabled' if wait_sec > 0 else ''}" href="{dl_href}" download rel="noopener">
         {'⏳ Unlocking 4K Download in ' + str(wait_sec) + 's…' if wait_sec > 0 else '⬇️ Download 4K Wallpaper Now'}
       </a>
+      {shopee_btn_html}
       <a class="btn btn-merch" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
         🛒 Shop {safe_anime} Figures &amp; Merch
       </a>

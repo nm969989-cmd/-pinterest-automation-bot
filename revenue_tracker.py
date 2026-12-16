@@ -125,6 +125,24 @@ def build_revenue_dashboard(days: int = 30) -> str:
     else:
         lines.append("  _No anime clicks recorded yet._")
 
+    try:
+        from involve_asia import has_api_credentials, fetch_conversions
+        if has_api_credentials():
+            ia = fetch_conversions(days=days)
+            lines.append("")
+            lines.append(f"🌏 *Involve Asia Live Commissions ({days}d)*")
+            if ia.get("ok"):
+                cur = ia.get("currency", "USD")
+                lines.append(
+                    f"  • Conversions: *{ia['conversions']}* | "
+                    f"Approved: *{ia['approved_commission']} {cur}* | "
+                    f"Pending: *{ia['pending_commission']} {cur}*"
+                )
+            else:
+                lines.append(f"  • Status: _{ia.get('error', 'Unavailable')}_")
+    except Exception:
+        pass
+
     lines.extend([
         "",
         f"_Rate: ₹{REVENUE_PER_CLICK}/click (estimated commission)._",

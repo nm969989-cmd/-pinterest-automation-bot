@@ -50,11 +50,17 @@ CLICK_ALERT_MODE       = os.getenv('CLICK_ALERT_MODE', 'smart').strip().lower()
 DISPLATE_AFFILIATE_TAG = os.getenv('DISPLATE_AFFILIATE_TAG', '').strip()
 DISPLATE_ENABLED       = os.getenv('DISPLATE_ENABLED', 'true').lower() in ('true', '1', 'yes')
 
-# Involve Asia Affiliate Config (AliExpress Global CPS & SEA offers)
+# Involve Asia Affiliate Config (AliExpress Global CPS & SEA Shopee offers)
 INVOLVE_ASIA_ENABLED        = os.getenv('INVOLVE_ASIA_ENABLED', 'true').lower() in ('true', '1', 'yes')
 INVOLVE_ASIA_PUBLISHER_ID   = os.getenv('INVOLVE_ASIA_PUBLISHER_ID', '1110508').strip()
 INVOLVE_ASIA_PROPERTY_ID    = os.getenv('INVOLVE_ASIA_PROPERTY_ID', '1569904').strip()
+INVOLVE_ASIA_API_KEY        = os.getenv('INVOLVE_ASIA_API_KEY', '').strip()
+INVOLVE_ASIA_API_SECRET     = os.getenv('INVOLVE_ASIA_API_SECRET', '').strip()
 INVOLVE_ASIA_ALIEXPRESS_URL = os.getenv('INVOLVE_ASIA_ALIEXPRESS_URL', '').strip()
+INVOLVE_ASIA_SHOPEE_MY_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_MY_URL', '').strip()
+INVOLVE_ASIA_SHOPEE_SG_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_SG_URL', '').strip()
+INVOLVE_ASIA_SHOPEE_PH_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_PH_URL', '').strip()
+INVOLVE_ASIA_SHOPEE_ID_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_ID_URL', '').strip()
 
 # Click Tracking & Redirect Config (active Render URL enables sub-15ms self-healing redirects & click tracking)
 DEFAULT_RENDER_URL = 'https://pinterest-automation-bot.onrender.com'

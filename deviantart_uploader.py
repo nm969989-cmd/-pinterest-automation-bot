@@ -170,12 +170,8 @@ def post_to_deviantart(
 
     access_token = _get_access_token()
     if not access_token:
-        logger.error("[DeviantArt] No valid access token available — re-authorize via get_deviantart_token.py.")
-        try:
-            from circuit_breaker import trip_breaker
-            trip_breaker("deviantart", "HTTP 401 No valid OAuth token — re-run get_deviantart_token.py", cooldown_hours=24.0)
-        except Exception:
-            pass
+        logger.error("[DeviantArt] No valid access token available — tap /da_auth in Telegram to re-authorize.")
+        _trip_deviantart_auth_breaker("HTTP 401 No valid OAuth token — tap /da_auth in Telegram")
         return False, ""
 
     # Prepare local image file
@@ -248,12 +244,8 @@ def post_to_deviantart(
                 logger.info("[DeviantArt] Access token expired on Sta.sh upload. Refreshing token...")
                 new_token = _refresh_token(DEVIANTART_CLIENT_ID, DEVIANTART_CLIENT_SECRET, stale_token=access_token)
                 if not new_token:
-                    logger.error("[DeviantArt] OAuth refresh token expired/invalid — re-authorize via get_deviantart_token.py.")
-                    try:
-                        from circuit_breaker import trip_breaker
-                        trip_breaker("deviantart", "HTTP 401 OAuth token expired — re-run get_deviantart_token.py", cooldown_hours=24.0)
-                    except Exception:
-                        pass
+                    logger.error("[DeviantArt] OAuth refresh token expired/invalid — tap /da_auth in Telegram to re-authorize.")
+                    _trip_deviantart_auth_breaker("HTTP 401 OAuth token expired — tap /da_auth in Telegram")
                     break
                 access_token = new_token
                 headers["Authorization"] = f"Bearer {access_token}"
@@ -289,12 +281,8 @@ def post_to_deviantart(
                 logger.info("[DeviantArt] 401 Unauthorized on publish. Refreshing token...")
                 new_token = _refresh_token(DEVIANTART_CLIENT_ID, DEVIANTART_CLIENT_SECRET, stale_token=access_token)
                 if not new_token:
-                    logger.error("[DeviantArt] OAuth refresh token expired/invalid on publish — re-authorize via get_deviantart_token.py.")
-                    try:
-                        from circuit_breaker import trip_breaker
-                        trip_breaker("deviantart", "HTTP 401 OAuth token expired — re-run get_deviantart_token.py", cooldown_hours=24.0)
-                    except Exception:
-                        pass
+                    logger.error("[DeviantArt] OAuth refresh token expired/invalid on publish — tap /da_auth in Telegram.")
+                    _trip_deviantart_auth_breaker("HTTP 401 OAuth token expired — tap /da_auth in Telegram")
                     break
                 access_token = new_token
                 headers["Authorization"] = f"Bearer {access_token}"
@@ -393,6 +381,24 @@ def refresh_deviantart_startup_token() -> bool:
     except Exception as e:
         logger.warning(f"[DeviantArt] Startup token check failed with exception: {e}")
         return False
+
+
+def _trip_deviantart_auth_breaker(reason: str) -> None:
+    """Trip DeviantArt breaker and alert admin in Telegram with /da_auth."""
+    try:
+        from circuit_breaker import trip_breaker
+        trip_breaker("deviantart", reason, cooldown_hours=24.0)
+    except Exception:
+        pass
+    try:
+        from telegram_bot import notify_admin
+        notify_admin(
+            "⚠️ *DeviantArt OAuth Token Expired*\n\n"
+            "DeviantArt cross-posting is paused for 24h because the refresh token expired.\n"
+            "Tap /da\\_auth to reconnect in 10 seconds, then /resetbreaker."
+        )
+    except Exception:
+        pass
 
 
 def _persist_oauth_tokens(new_acc: str, new_ref: str = "") -> None:

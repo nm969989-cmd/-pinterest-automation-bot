@@ -459,6 +459,11 @@ def _build_accounts_message(
     ia_pub = os.getenv("INVOLVE_ASIA_PUBLISHER_ID", "1110508").strip()
     ia_prop = os.getenv("INVOLVE_ASIA_PROPERTY_ID", "1569904").strip()
     ia_ali = bool(os.getenv("INVOLVE_ASIA_ALIEXPRESS_URL", "").strip())
+    ia_api = bool(os.getenv("INVOLVE_ASIA_API_KEY", "").strip() and os.getenv("INVOLVE_ASIA_API_SECRET", "").strip())
+    shopee_cnt = sum(
+        1 for k in ("INVOLVE_ASIA_SHOPEE_MY_URL", "INVOLVE_ASIA_SHOPEE_SG_URL", "INVOLVE_ASIA_SHOPEE_PH_URL", "INVOLVE_ASIA_SHOPEE_ID_URL")
+        if os.getenv(k, "").strip()
+    )
     ia_icon = _flag_icon(ia_en, ia_ali)
     bridge_on = os.getenv("BRIDGE_MODE_ENABLED", "false").lower() in ("true", "1", "yes")
     ad_slot_on = bool(os.getenv("BRIDGE_AD_HTML", "").strip() or os.getenv("BRIDGE_AD_DIRECT_URL", "").strip())
@@ -533,7 +538,7 @@ def _build_accounts_message(
         "",
         "🛒 <b>Affiliate &amp; AI</b>",
         f"• Amazon Tags: {amz_display} · <a href=\"https://affiliate-program.amazon.com\">Associates</a>",
-        f"• {ia_icon} Involve Asia: Pub <code>{_esc(ia_pub)}</code> · Prop <code>{_esc(ia_prop)}</code> · AliExpress: {'🟢 Ready' if ia_ali else '🟡 Set Link'} · <a href=\"https://app.involve.asia/v2/publisher/dashboard\">Dashboard</a> · <a href=\"https://app.involve.asia/v2/publisher/deeplink-generator\">Deeplinks</a>",
+        f"• {ia_icon} Involve Asia: Pub <code>{_esc(ia_pub)}</code> · Prop <code>{_esc(ia_prop)}</code> · AliExpress: {'🟢 Ready' if ia_ali else '🟡 Set Link'} · Shopee SEA: {shopee_cnt}/4 · API: {'🟢' if ia_api else '🟡 Pending'} · <a href=\"https://app.involve.asia/v2/publisher/dashboard\">Dashboard</a> · <a href=\"https://app.involve.asia/v2/publisher/deeplink-generator\">Deeplinks</a>",
         f"• Bridge &amp; Ad Linker: {'🟢 Showcase ON (/p/)' if bridge_on else '⚪ Direct (/r/)'} · Ad Slot: {'🟢 Active' if ad_slot_on else '⚪ Optional'}",
         f"• AI Captions: <code>{_esc(ai_display)}</code> · <a href=\"https://openrouter.ai/activity\">OpenRouter</a>",
         "",
