@@ -991,6 +991,7 @@ def wallpaper_download_page(code):
 
 
 @app.route('/privacy')
+@app.route('/animanoizing/privacy')
 def privacy_policy_route():
     """Public Privacy Policy page (required for Pinterest Developer App review)."""
     privacy_html = """<!DOCTYPE html>
