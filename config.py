@@ -13,8 +13,12 @@ TELEGRAM_CHANNELS = [ch.strip() for ch in _raw_channels.split(',') if ch.strip()
 SCRAPE_INTERVAL_MINUTES = int(os.getenv('SCRAPE_INTERVAL_MINUTES', 10))
 
 # Pinterest Config
-PINTEREST_ACCESS_TOKEN = os.getenv('PINTEREST_ACCESS_TOKEN')
-PINTEREST_BOARD_ID = os.getenv('PINTEREST_BOARD_ID')
+PINTEREST_ACCESS_TOKEN  = os.getenv('PINTEREST_ACCESS_TOKEN', '').strip()
+PINTEREST_REFRESH_TOKEN = os.getenv('PINTEREST_REFRESH_TOKEN', '').strip()
+PINTEREST_CLIENT_ID     = os.getenv('PINTEREST_CLIENT_ID', '1658213').strip()
+PINTEREST_CLIENT_SECRET = os.getenv('PINTEREST_CLIENT_SECRET', '').strip()
+PINTEREST_API_BASE      = os.getenv('PINTEREST_API_BASE', 'https://api.pinterest.com/v5').strip().rstrip('/')
+PINTEREST_BOARD_ID      = os.getenv('PINTEREST_BOARD_ID', '').strip()
 
 # Multi-Board Routing — set board IDs per genre in .env
 # Get board IDs from: pinterest.com/YOUR_USERNAME/YOUR_BOARD_NAME/ (last part of URL)

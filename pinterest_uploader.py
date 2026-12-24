@@ -626,108 +626,90 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
         # else: fall through to direct Pinterest API v5 below
 
 
-    # ── Route: Official Pinterest API v5 (fallback) ───────────────────────────
+    # ── Route: Official Pinterest API v5 (Direct — no Make.com needed) ────────
     if not PINTEREST_ACCESS_TOKEN:
         logger.error("Pinterest credentials missing. Set PINTEREST_ACCESS_TOKEN or MAKE_WEBHOOK_URL.")
         return False
 
     try:
-        logger.info(f"Uploading pin: '{title}'")
+        import base64
+        import config as _cfg
+
+        api_base = (getattr(_cfg, "PINTEREST_API_BASE", "https://api.pinterest.com/v5") or "https://api.pinterest.com/v5").rstrip("/")
+        logger.info(f"[Pinterest API v5] Uploading pin directly via {api_base}: '{title}'")
 
         # Pinterest API v5 endpoint for creating pins
-        url = "https://api.pinterest.com/v5/pins"
-        
+        url = f"{api_base}/pins"
+
         headers = {
             "Authorization": f"Bearer {PINTEREST_ACCESS_TOKEN}",
             "Content-Type": "application/json"
         }
-        
+
         # Use board_id from router first, then fall back to config/dynamic lookup
         actual_board_id = board_id or PINTEREST_BOARD_ID
-        if not actual_board_id or not actual_board_id.isdigit():
+        if not actual_board_id or not str(actual_board_id).isdigit():
             actual_board_id = get_board_id_dynamically(headers)
             if not actual_board_id:
-                logger.error("Could not determine Board ID.")
+                logger.error("[Pinterest API v5] Could not determine Board ID.")
                 return False
-        
-        # Step 1: We need to host the image somewhere public, or upload it as media.
-        # Pinterest API v5 typically requires the image to be publicly accessible via URL
-        # OR uploaded via their media upload endpoint first.
-        # Since we are downloading from Telegram to local disk, we must use the media endpoint.
-        
-        # --- Media Upload Process ---
-        # 1. Register media upload
-        media_url = "https://api.pinterest.com/v5/media"
-        media_data = {"media_type": "image"}
-        media_res = requests.post(media_url, headers=headers, json=media_data, timeout=30)
-        
-        if media_res.status_code not in (200, 201):
-            logger.error(f"Failed to register media: {media_res.text}")
-            return False
-            
-        media_info = media_res.json()
-        upload_id = media_info.get("media_id")
-        upload_url = media_info.get("upload_url")
-        upload_params = media_info.get("upload_parameters", {})
-        
-        # 2. Upload file to AWS S3 (via the pre-signed URL provided by Pinterest)
-        with open(image_path, 'rb') as f:
-            files = {'file': f}
-            # upload_params contains necessary S3 form fields
-            s3_res = requests.post(upload_url, data=upload_params, files=files, timeout=60)
-            
-        if s3_res.status_code not in (200, 204):
-            logger.error(f"Failed to upload to S3: {s3_res.text}")
-            return False
-            
-        # 3. Wait for processing (can take a few seconds)
-        status_url = f"{media_url}/{upload_id}"
-        max_retries = 5
-        media_ready = False
-        
-        for _ in range(max_retries):
-            status_res = requests.get(status_url, headers=headers, timeout=15)
-            if status_res.status_code == 200:
-                status = status_res.json().get("status")
-                if status == "succeeded":
-                    media_ready = True
-                    break
-                elif status == "failed":
-                    logger.error("Media processing failed by Pinterest.")
-                    return False
-            time.sleep(2)
-            
-        if not media_ready:
-            logger.error("Media processing timed out.")
-            return False
-            
+
+        # Step 1: Prefer public image_url (Cloudinary/permanent host), fall back to image_base64
+        image_url = ""
+        try:
+            image_url = upload_image_to_host(image_path) or ""
+        except Exception as _host_err:
+            logger.debug(f"[Pinterest API v5] Image host upload failed, falling back to base64: {_host_err}")
+
+        if image_url and _verify_public_image_url(image_url):
+            media_source = {
+                "source_type": "image_url",
+                "url": image_url,
+            }
+        else:
+            with open(image_path, "rb") as f:
+                b64_data = base64.b64encode(f.read()).decode("utf-8")
+            ext = os.path.splitext(image_path)[1].lower()
+            content_type = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+            media_source = {
+                "source_type": "image_base64",
+                "content_type": content_type,
+                "data": b64_data,
+            }
+
         # ── MANDATORY PRE-FLIGHT GATEKEEPER: Zero-404 Destination Verification ──
         pinterest_link = preflight_validate_destination(link, anime_name=anime_name, title=title)
-        logger.info(f"[Pinterest API] Pre-flight destination verified: {pinterest_link[:80]}")
+        logger.info(f"[Pinterest API v5] Pre-flight destination verified: {pinterest_link[:80]}")
 
         # --- Pin Creation ---
         pin_data = {
-            "board_id": actual_board_id,
-            "media_source": {
-                "source_type": "media_id",
-                "media_id": upload_id
-            },
+            "board_id": str(actual_board_id),
+            "media_source": media_source,
             "title":       title[:100],
             "description": description[:500],
             "link":        pinterest_link,
-            "alt_text":    alt_text[:500] if alt_text else "",
         }
-        
+        if alt_text:
+            pin_data["alt_text"] = alt_text[:500]
+
         res = requests.post(url, headers=headers, json=pin_data, timeout=30)
-        
+
         if res.status_code in (200, 201):
-            logger.info(f"Successfully uploaded pin: {title}")
-            mark_file_uploaded(filename, title)  # Persist to SQLite
+            pin_id = ""
+            try:
+                pin_id = str((res.json() or {}).get("id", ""))
+            except Exception:
+                pass
+            logger.info(
+                f"[Pinterest API v5] Successfully uploaded pin: '{title}'"
+                + (f" (pin_id={pin_id})" if pin_id else "")
+            )
+            mark_file_uploaded(filename, title, anime_name, image_url if isinstance(image_url, str) else "")
             return "live"
         else:
-            logger.error(f"Failed to create pin: {res.text}")
+            logger.error(f"[Pinterest API v5] Failed to create pin (HTTP {res.status_code}): {res.text[:300]}")
             return False
-            
+
     except Exception as e:
-        logger.error(f"Error in Pinterest upload: {str(e)}")
+        logger.error(f"[Pinterest API v5] Error in Pinterest upload: {str(e)}")
         return False
