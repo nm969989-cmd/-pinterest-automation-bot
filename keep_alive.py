@@ -199,7 +199,11 @@ def redirect_link(code):
         # Bot and crawler filtering: prevent social preview bots (Pinterest, Bluesky, Mastodon, Telegram)
         from pinterest_analytics import is_bot_user_agent
         is_bot = is_bot_user_agent(user_agent)
-        is_fallback_code = (anime_name == "Anime" and title == "Anime Merchandise" and not image_url)
+        is_fallback_code = (
+            anime_name == "Anime"
+            and title in ("Anime Merchandise", "Anime Product", "")
+            and not image_url
+        )
 
         if not is_bot and not is_flood:
             # Record click with merchant and country code for real human visitors (throttled)

@@ -25,24 +25,25 @@ class TestBotAndFallbackFiltering(unittest.TestCase):
         )
 
     def test_unknown_code_redirects_without_telegram_spam(self):
-        fallback = {
-            "target_url": "https://www.amazon.com/s?k=anime",
-            "anime_name": "Anime",
-            "title": "Anime Merchandise",
-            "image_url": "",
-        }
-        with patch.object(config, "BRIDGE_MODE_ENABLED", False), \
-             patch("database.get_tracked_link_data", return_value=fallback), \
-             patch("database.record_link_click") as mock_record, \
-             patch("database.count_clicks_today", return_value=1), \
-             patch("telegram_bot.notify_link_clicked") as mock_notify:
-            resp = self.client.get(
-                "/r/unknown_xyz?direct=1",
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-            )
-            self.assertEqual(resp.status_code, 302)
-            mock_record.assert_called_once()
-            mock_notify.assert_not_called()
+        for fallback_title in ("Anime Merchandise", "Anime Product"):
+            fallback = {
+                "target_url": "https://www.amazon.com/s?k=anime",
+                "anime_name": "Anime",
+                "title": fallback_title,
+                "image_url": "",
+            }
+            with patch.object(config, "BRIDGE_MODE_ENABLED", False), \
+                 patch("database.get_tracked_link_data", return_value=fallback), \
+                 patch("database.record_link_click") as mock_record, \
+                 patch("database.count_clicks_today", return_value=1), \
+                 patch("telegram_bot.notify_link_clicked") as mock_notify:
+                resp = self.client.get(
+                    "/r/unknown_xyz?direct=1",
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                )
+                self.assertEqual(resp.status_code, 302)
+                mock_record.assert_called_once()
+                mock_notify.assert_not_called()
 
     def test_known_code_notifies_telegram_for_human(self):
         known = {
