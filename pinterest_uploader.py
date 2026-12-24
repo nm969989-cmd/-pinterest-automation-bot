@@ -441,21 +441,31 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
     # Resolve the board ID — auto-fetch if PINTEREST_BOARD_ID is empty
     resolved_board = _resolve_board_id(board_id)
 
-    payload = {
-        "title":           title[:100],
-        "description":     description[:500],
-        "link":            pinterest_link,
-        "destination_url": pinterest_link,
-        "image_url":       image_url,
-        "url":             image_url,           # Required by Make.com Pinterest "Create a Pin" module
-        "media_url":       image_url,
-        "photo_url":       image_url,
-        "image":           image_url,
-        "alt_text":        alt_text[:500] if alt_text else "",
-    }
-    # Only send board_id if non-empty, so Make.com uses its configured default board
-    if resolved_board:
-        payload["board_id"] = resolved_board
+    if "maker.ifttt.com" in MAKE_WEBHOOK_URL.lower():
+        # IFTTT Webhooks ("Receive a web request") expects value1/value2/value3
+        ifttt_desc = f"{title[:100]}\n\n{description[:380]}".strip() if description else title[:100]
+        payload = {
+            "value1": image_url,
+            "value2": ifttt_desc[:500],
+            "value3": pinterest_link,
+        }
+        logger.info("[IFTTT] Sending pin payload (value1=image_url, value2=title+desc, value3=link)")
+    else:
+        payload = {
+            "title":           title[:100],
+            "description":     description[:500],
+            "link":            pinterest_link,
+            "destination_url": pinterest_link,
+            "image_url":       image_url,
+            "url":             image_url,           # Required by Make.com Pinterest "Create a Pin" module
+            "media_url":       image_url,
+            "photo_url":       image_url,
+            "image":           image_url,
+            "alt_text":        alt_text[:500] if alt_text else "",
+        }
+        # Only send board_id if non-empty, so Make.com uses its configured default board
+        if resolved_board:
+            payload["board_id"] = resolved_board
 
     delays = [0, 5, 15]  # seconds between attempts
     for attempt, delay in enumerate(delays, 1):
