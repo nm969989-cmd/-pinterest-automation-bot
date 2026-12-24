@@ -90,16 +90,27 @@ def verify_pin_via_rss_async(title: str, anime_name: str = "", description: str 
             logger.info(f"[PinVerify-RSS] Pin not on profile yet (~{mins}m): '{title[:60]}'")
         logger.error(f"[PinVerify-RSS] ❌ Pin NEVER appeared on Pinterest: '{title}'")
         try:
+            import runtime_config as _rc
+            provider = _rc.get_webhook_provider_name()
+            fix_hint = (
+                "📋 *Fix:* ifttt.ai → My Applets → *pinterest_pin* → Activity.\n"
+                "• Check if the applet is *Connected* and Pinterest is linked.\n"
+                "• Free plan limit: 1,000 credits/month (~25 pins/mo)."
+                if provider == "IFTTT"
+                else (
+                    "📋 *Fix:* make.com → your Pinterest scenario → *History*.\n"
+                    "• Scenario *Inactive*? Toggle ON.\n"
+                    "• Red error on Pinterest module? Reconnect the Pinterest connection.\n"
+                    "• Out of operations? Check Organization → Usage."
+                )
+            )
             from telegram_bot import notify_admin
             notify_admin(
                 "🚨 *Pin NOT on Pinterest*\n\n"
                 f"*{title[:80]}*\n"
-                f"Make.com accepted it, but it is still missing from your profile after "
+                f"{provider} accepted it, but it is still missing from your profile after "
                 f"{_RSS_CHECK_SCHEDULE_MIN[-1]} min.\n\n"
-                "📋 *Fix:* make.com → your Pinterest scenario → *History*.\n"
-                "• Scenario *Inactive*? Toggle ON.\n"
-                "• Red error on Pinterest module? Reconnect the Pinterest connection.\n"
-                "• Out of operations? Check Organization → Usage."
+                f"{fix_hint}"
             )
         except Exception:
             pass
@@ -166,12 +177,19 @@ def check_make_health() -> bool:
     BEFORE a posting slot is missed.
     """
     global _make_alert_sent
-    if not MAKE_WEBHOOK_URL:
-        return True  # Not using Make.com — nothing to check
+    import runtime_config as _rc
+    webhook_url = _rc.get_effective_webhook_url()
+    if not webhook_url:
+        return True  # Not using webhook — nothing to check
+    if _rc.is_ifttt_webhook(webhook_url):
+        # IFTTT maker webhooks actually EXECUTE on HTTP GET!
+        # Never GET-probe IFTTT or it will fire blank pins and drain free credits.
+        logger.debug("[IFTTT] Skipping GET health probe (maker.ifttt.com triggers on GET).")
+        return True
     try:
         # GET -> Make.com returns 405 (active) without queuing anything.
         # 400 means inactive / queue full.
-        res = requests.get(MAKE_WEBHOOK_URL, timeout=10)
+        res = requests.get(webhook_url, timeout=10)
         is_healthy = res.status_code in (200, 201, 204, 405)
         if is_healthy:
             if _make_alert_sent:
@@ -420,9 +438,24 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
     After Make.com accepts, verify_pin_created() polls Pinterest API to confirm
     the pin is actually visible — fixing the invisible pin bug.
     """
-    if not MAKE_WEBHOOK_URL:
-        logger.error("[Make.com] MAKE_WEBHOOK_URL is not set in .env")
+    import runtime_config as _rc
+    webhook_url = _rc.get_effective_webhook_url()
+    provider_name = _rc.get_webhook_provider_name(webhook_url)
+    if not webhook_url:
+        logger.error("[Webhook] No webhook URL configured in env or runtime_config")
         return False
+
+    # Enforce IFTTT Free credit cap (40 credits/pin = ~25 pins/month)
+    is_ifttt = _rc.is_ifttt_webhook(webhook_url)
+    if is_ifttt:
+        usage = _rc.get_ifttt_usage()
+        if usage["daily_cap"] == 0 or usage["today"] >= usage["daily_cap"]:
+            logger.info(
+                f"[IFTTT] Daily cap reached ({usage['today']}/{usage['daily_cap']}) — "
+                f"skipping webhook trigger to preserve free monthly credits "
+                f"({usage['month']}/{usage['monthly_cap']} used this month)."
+            )
+            return False
 
     # Step 1: Upload image to a public host to get a URL
     image_url = upload_image_to_host(image_path)
@@ -441,7 +474,7 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
     # Resolve the board ID — auto-fetch if PINTEREST_BOARD_ID is empty
     resolved_board = _resolve_board_id(board_id)
 
-    if "maker.ifttt.com" in MAKE_WEBHOOK_URL.lower():
+    if is_ifttt:
         # IFTTT Webhooks ("Receive a web request") expects value1/value2/value3
         ifttt_desc = f"{title[:100]}\n\n{description[:380]}".strip() if description else title[:100]
         payload = {
@@ -472,10 +505,15 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
         if delay:
             time.sleep(delay)
         try:
-            res = requests.post(MAKE_WEBHOOK_URL, json=payload, timeout=20)
+            res = requests.post(webhook_url, json=payload, timeout=20)
             if res.status_code in (200, 201, 204):
+                if is_ifttt:
+                    try:
+                        _rc.record_ifttt_pin_sent()
+                    except Exception:
+                        pass
                 logger.info(
-                    f"[Make.com] Webhook accepted (HTTP {res.status_code}), pin queued for creation: '{title}'"
+                    f"[{provider_name}] Webhook accepted (HTTP {res.status_code}), pin queued for creation: '{title}'"
                     + (f" (attempt {attempt})" if attempt > 1 else "")
                 )
                 # ── Verify pin on Pinterest only if developer API token is configured ──

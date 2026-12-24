@@ -246,7 +246,13 @@ def validate_config():
     # Print active posting method
     if MAKE_WEBHOOK_URL:
         mode_label = "AUTO-PILOT" if AUTO_POST_MODE else "TELEGRAM APPROVAL (tap button to post)"
-        print(f"[config] Posting method : Make.com Webhook ({mode_label})")
+        if "maker.ifttt.com" in MAKE_WEBHOOK_URL.lower():
+            provider_label = "IFTTT Webhook"
+        elif "zapier.com" in MAKE_WEBHOOK_URL.lower():
+            provider_label = "Zapier Webhook"
+        else:
+            provider_label = "Make.com Webhook"
+        print(f"[config] Posting method : {provider_label} ({mode_label})")
     elif PINTEREST_ACCESS_TOKEN:
         print(f"[config] Posting method : Pinterest API (Official)")
 

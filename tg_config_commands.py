@@ -1,0 +1,111 @@
+"""
+tg_config_commands.py — Live Telegram Config Commands
+=====================================================
+Admin-only commands that update runtime overrides in SQLite `bot_metadata`
+(synced to JSONBin) without editing Render environment variables:
+  /setad <url|clear>       - Update/clear direct ad link URL
+  /setwebhook <url|clear>  - Update/clear webhook URL (IFTTT / Make.com)
+  /toggle_bridge           - Toggle /p/<code> showcase bridge mode ON/OFF
+  /setmax_ifttt <0-25>     - Set daily IFTTT pin cap (default: 1)
+"""
+
+import runtime_config
+
+
+def make_config_handlers(is_admin_fn):
+    """Build and return list of (command_name, async_handler) tuples."""
+
+    async def cmd_setad(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_ad_direct_url() or "(not set)"
+            await update.message.reply_text(
+                f"⚡ Current direct ad link:\n{cur}\n\n"
+                "Usage:\n"
+                "/setad https://your-ad-link\n"
+                "/setad clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_AD_DIRECT_URL, "__CLEARED__")
+            await update.message.reply_text("✅ Direct ad link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_AD_DIRECT_URL, val)
+        await update.message.reply_text(f"✅ Live direct ad link updated!\n{val}")
+
+    async def cmd_setwebhook(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_webhook_url()
+            provider = runtime_config.get_webhook_provider_name(cur)
+            masked = (cur[:48] + "...") if len(cur) > 48 else (cur or "(not set)")
+            await update.message.reply_text(
+                f"🔗 Active webhook provider: {provider}\n"
+                f"URL: {masked}\n\n"
+                "Usage:\n"
+                "/setwebhook https://maker.ifttt.com/trigger/.../with/key/...\n"
+                "/setwebhook clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_WEBHOOK_URL, "__CLEARED__")
+            await update.message.reply_text("✅ Runtime webhook override cleared (reverted to none).")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ Webhook URL must start with https://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_WEBHOOK_URL, val)
+        provider = runtime_config.get_webhook_provider_name(val)
+        await update.message.reply_text(f"✅ Live webhook updated!\nProvider: {provider}")
+
+    async def cmd_toggle_bridge(update, context):
+        if not is_admin_fn(update):
+            return
+        cur = runtime_config.get_effective_bridge_mode()
+        new_val = not cur
+        runtime_config.set_setting(runtime_config.KEY_BRIDGE_MODE, "true" if new_val else "false")
+        status = "🟢 ON (/r/<code> opens /p/<code> showcase)" if new_val else "⚪ OFF (/r/<code> redirects directly)"
+        await update.message.reply_text(f"🌉 Bridge Showcase Mode: {status}")
+
+    async def cmd_setmax_ifttt(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        usage = runtime_config.get_ifttt_usage()
+        if not args:
+            await update.message.reply_text(
+                f"📊 IFTTT Free Budget\n"
+                f"• Today: {usage['today']} / {usage['daily_cap']} pins\n"
+                f"• This Month: {usage['month']} / {usage['monthly_cap']} pins "
+                f"(~{usage['credits_used_est']}/{usage['credits_limit']} credits)\n\n"
+                "Usage: /setmax_ifttt <0-25>"
+            )
+            return
+        try:
+            n = int(args[0].strip())
+            if not (0 <= n <= 25):
+                raise ValueError()
+        except ValueError:
+            await update.message.reply_text("❌ Please enter a whole number between 0 and 25.")
+            return
+        runtime_config.set_setting(runtime_config.KEY_IFTTT_MAX_DAILY, str(n))
+        await update.message.reply_text(
+            f"✅ IFTTT daily pin cap set to {n}/day.\n"
+            f"(Free plan limit: ~{usage['monthly_cap']} pins/month at 40 credits/pin.)"
+        )
+
+    return [
+        ("setad", cmd_setad),
+        ("setwebhook", cmd_setwebhook),
+        ("toggle_bridge", cmd_toggle_bridge),
+        ("setmax_ifttt", cmd_setmax_ifttt),
+    ]

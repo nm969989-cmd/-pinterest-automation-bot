@@ -418,10 +418,17 @@ def _build_accounts_message(
             ch_links.append(_esc(ch))
     ch_display = " · ".join(ch_links) if ch_links else "None configured"
 
-    # Pinterest & Make.com
-    make_ok = bool(os.getenv("MAKE_WEBHOOK_URL", "").strip())
+    # Pinterest & Webhook (IFTTT / Make.com / Direct API)
+    import runtime_config as _rc
+    eff_webhook = _rc.get_effective_webhook_url()
+    wh_provider = _rc.get_webhook_provider_name(eff_webhook)
+    make_ok = bool(eff_webhook)
     pin_token_ok = bool(os.getenv("PINTEREST_ACCESS_TOKEN", "").strip())
     board_id = os.getenv("PINTEREST_BOARD_ID", "").strip()
+    ifttt_line = ""
+    if wh_provider == "IFTTT":
+        _iu = _rc.get_ifttt_usage()
+        ifttt_line = f"• IFTTT Credits: <code>{_iu['today']}/{_iu['daily_cap']}</code> today · <code>{_iu['month']}/{_iu['monthly_cap']}</code> mo (~{_iu['credits_used_est']}/{_iu['credits_limit']})\n"
 
     # Render
     render_svc_id = os.getenv("RENDER_SERVICE_ID", "").strip()
@@ -465,8 +472,8 @@ def _build_accounts_message(
         if os.getenv(k, "").strip()
     )
     ia_icon = _flag_icon(ia_en, ia_ali)
-    bridge_on = os.getenv("BRIDGE_MODE_ENABLED", "false").lower() in ("true", "1", "yes")
-    ad_slot_on = bool(os.getenv("BRIDGE_AD_HTML", "").strip() or os.getenv("BRIDGE_AD_DIRECT_URL", "").strip())
+    bridge_on = _rc.get_effective_bridge_mode()
+    ad_slot_on = bool(os.getenv("BRIDGE_AD_HTML", "").strip() or _rc.get_effective_ad_direct_url())
 
     # Cross-post & image platforms
     bsky_en = os.getenv("BLUESKY_ENABLED", "false").lower() == "true"
@@ -515,10 +522,11 @@ def _build_accounts_message(
         f"• Your ID: <code>{_esc(admin_id_str)}</code>",
         f"• Source: {ch_display}",
         "",
-        "📌 <b>Pinterest &amp; Make.com</b> <i>(Pin publishing)</i>",
-        f"• Make Webhook: {'🟢 Configured' if make_ok else '🔴 Not Set'} · Pinterest API: {'🟢 Set' if pin_token_ok else '⚪ Via Make'}",
-        f"• Board ID: <code>{_esc(board_id or 'Default (Make)')}</code>",
-        '• Open: <a href="https://www.pinterest.com">Pinterest</a> · <a href="https://www.make.com/en/login">Make.com</a>',
+        f"📌 <b>Pinterest &amp; {_esc(wh_provider)}</b> <i>(Pin publishing)</i>",
+        f"• Webhook ({_esc(wh_provider)}): {'🟢 Active' if make_ok else '🔴 Not Set'} · Pinterest API: {'🟢 Set' if pin_token_ok else '⚪ Via Webhook'}",
+        (ifttt_line.rstrip("\n") if ifttt_line else f"• Board ID: <code>{_esc(board_id or 'Default (' + wh_provider + ')')}</code>"),
+        f'• RSS Feed (Unlimited): <a href="{_esc(app_base_url)}/feed.xml">feed.xml</a>',
+        '• Open: <a href="https://www.pinterest.com">Pinterest</a> · <a href="https://ifttt.ai/explore">IFTTT</a> · <a href="https://developers.pinterest.com/apps/">API Portal</a>',
         "",
         "☁️ <b>Render</b> <i>(24/7 Bot &amp; Redirect Server)</i>",
         f"• Service: <code>{_esc(render_svc_name)}</code>" + (f" (ID: <code>{_esc(render_svc_id)}</code>)" if render_svc_id else ""),
@@ -654,7 +662,11 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/addchannel @ch - Add source channel\n"
         "/removechannel @ch - Remove channel\n"
         "/setdelay [min] - Set posting delay\n"
-        "/setmax [num]   - Set max pins/day\n\n"
+        "/setmax [num]   - Set max pins/day\n"
+        "/setad <url>    - Set/clear live direct ad link\n"
+        "/setwebhook     - Set/clear live IFTTT/Make webhook\n"
+        "/toggle_bridge  - Toggle /p/ showcase mode live\n"
+        "/setmax_ifttt   - Set daily IFTTT pin cap (0-25)\n\n"
         "--- MOBILE UPLOAD ---\n"
         "Send any photo/image directly to this bot to queue it as a Pinterest pin! \U0001f4f2\n"
         "The bot will auto-detect the anime, generate captions, find Amazon link, and queue it.\n"
@@ -5766,6 +5778,11 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
             ("imagekit",           cmd_imagekit),
             ("imgpile",            cmd_imgpile),
         ]
+        try:
+            from tg_config_commands import make_config_handlers
+            handlers.extend(make_config_handlers(_is_admin))
+        except Exception as _cfg_err:
+            logger.warning(f"[TG BOT] Could not register live config commands: {_cfg_err}")
 
         for cmd, handler in handlers:
             app.add_handler(CommandHandler(cmd, handler))
@@ -5789,6 +5806,10 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
             await application.bot.set_my_commands([
                 BotCommand("ping",          "Check if bot is alive"),
                 BotCommand("accounts",      "Connected accounts, IDs & quick links"),
+                BotCommand("setad",         "Set/clear live direct ad link"),
+                BotCommand("setwebhook",    "Set/clear live IFTTT/Make webhook"),
+                BotCommand("toggle_bridge", "Toggle /p/ showcase mode live"),
+                BotCommand("setmax_ifttt",  "Set daily IFTTT pin cap (0-25)"),
                 BotCommand("status",        "Bot status, mode and uptime"),
                 BotCommand("organic",       "80/20 Organic Trust Ratio & account health"),
                 BotCommand("summary",       "Today's multi-platform report (Auto: 10 PM)"),

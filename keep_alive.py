@@ -142,9 +142,13 @@ def redirect_link(code):
     explicit_merchant = request.args.get('m', '').strip().lower()
     direct_mode = request.args.get('direct', '').strip() == '1'
     try:
-        from config import BRIDGE_MODE_ENABLED
+        from runtime_config import get_effective_bridge_mode
+        BRIDGE_MODE_ENABLED = get_effective_bridge_mode()
     except Exception:
-        BRIDGE_MODE_ENABLED = False
+        try:
+            from config import BRIDGE_MODE_ENABLED
+        except Exception:
+            BRIDGE_MODE_ENABLED = False
 
     if not direct_mode:
         if explicit_merchant == "wallpaper":
@@ -250,7 +254,11 @@ def redirect_link(code):
 
         elif merchant == "ad":
             import config as _cfg
-            ad_url = getattr(_cfg, "BRIDGE_AD_DIRECT_URL", "").strip()
+            try:
+                from runtime_config import get_effective_ad_direct_url
+                ad_url = get_effective_ad_direct_url()
+            except Exception:
+                ad_url = getattr(_cfg, "BRIDGE_AD_DIRECT_URL", "").strip()
             if not ad_url:
                 raw_ad = getattr(_cfg, "BRIDGE_AD_HTML", "").strip()
                 if raw_ad.startswith(("http://", "https://")) and "<" not in raw_ad:
@@ -352,7 +360,11 @@ def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
     import html as _html
 
     parts = []
-    direct_url = (getattr(cfg, "BRIDGE_AD_DIRECT_URL", "") or "").strip()
+    try:
+        from runtime_config import get_effective_ad_direct_url
+        direct_url = get_effective_ad_direct_url()
+    except Exception:
+        direct_url = (getattr(cfg, "BRIDGE_AD_DIRECT_URL", "") or "").strip()
     ad_raw = (getattr(cfg, "BRIDGE_AD_HTML", "") or "").strip()
     ad_label = (getattr(cfg, "BRIDGE_AD_LABEL", "") or "Sponsored Anime Deals & Drops").strip()
 
@@ -992,6 +1004,77 @@ def wallpaper_download_page(code):
 </body>
 </html>"""
     return page_html, 200, {"Content-Type": "text/html; charset=utf-8"}
+
+
+@app.route('/feed.xml')
+def rss_feed_route():
+    """
+    Public RSS 2.0 feed of the latest curated anime pins (unlimited, 0 credits).
+    Can be connected directly to Pinterest Auto-Publish RSS or IFTTT RSS Feed.
+    """
+    import html as _html
+    import datetime as _dt
+    from email.utils import format_datetime as _fmt_dt
+    import config as _cfg
+
+    base = (getattr(_cfg, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    rows = []
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT code, anime_name, title, image_url, created_at "
+                "FROM tracked_links "
+                "WHERE image_url IS NOT NULL AND image_url != '' "
+                "ORDER BY created_at DESC LIMIT 30"
+            ).fetchall()
+    except Exception:
+        rows = []
+
+    items_xml = []
+    for row in rows:
+        code, anime_name, title, image_url, created_at = row[0], row[1] or "Anime", row[2] or "Anime Wallpaper", row[3] or "", row[4]
+        if not image_url.startswith(("http://", "https://")):
+            continue
+        link_url = f"{base}/p/{code}"
+        safe_title = _html.escape(str(title)[:100])
+        safe_desc = _html.escape(f"{anime_name} — {title}. Curated 4K anime wallpaper & merch hub.")
+        safe_link = _html.escape(link_url)
+        safe_img = _html.escape(image_url, quote=True)
+        pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)
+        if created_at:
+            try:
+                parsed = _dt.datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+                pub_dt = parsed
+            except Exception:
+                pass
+        pub_str = _fmt_dt(pub_dt)
+        items_xml.append(
+            f"    <item>\n"
+            f"      <title>{safe_title}</title>\n"
+            f"      <link>{safe_link}</link>\n"
+            f"      <guid isPermaLink=\"true\">{safe_link}</guid>\n"
+            f"      <description>{safe_desc}</description>\n"
+            f"      <enclosure url=\"{safe_img}\" type=\"image/jpeg\" length=\"0\" />\n"
+            f"      <pubDate>{pub_str}</pubDate>\n"
+            f"    </item>"
+        )
+
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0">\n'
+        '  <channel>\n'
+        '    <title>Animanoizing — Curated Anime Art &amp; 4K Wallpapers</title>\n'
+        f'    <link>{_html.escape(base)}</link>\n'
+        '    <description>Latest curated anime artwork, 4K wallpapers, and collectible merch finds.</description>\n'
+        '    <language>en-us</language>\n'
+        + ("\n".join(items_xml) + "\n" if items_xml else "")
+        + '  </channel>\n'
+        '</rss>\n'
+    )
+    return rss_xml, 200, {"Content-Type": "application/rss+xml; charset=utf-8"}
 
 
 @app.route('/privacy')

@@ -63,15 +63,29 @@ def run_full_system_diagnostic() -> dict:
     if stats["failed_retries"] > 0:
         warnings.append(f"{stats['failed_retries']} pin(s) experienced upload retries.")
 
-    # 5. Make.com Webhook & Board Status
-    webhook_set = bool(config.MAKE_WEBHOOK_URL and config.MAKE_WEBHOOK_URL.startswith("http"))
-    webhook_status = "🟢 Connected & Active" if webhook_set else "🟡 Using Direct API / Dry-run"
+    # 5. Webhook (IFTTT / Make.com) & Board Status
+    try:
+        import runtime_config as _rc
+        eff_webhook = _rc.get_effective_webhook_url()
+        provider = _rc.get_webhook_provider_name(eff_webhook)
+        webhook_set = bool(eff_webhook and eff_webhook.startswith("http"))
+        if webhook_set and provider == "IFTTT":
+            u = _rc.get_ifttt_usage()
+            webhook_status = f"🟢 IFTTT Active ({u['today']}/{u['daily_cap']} today · {u['month']}/{u['monthly_cap']} mo)"
+        elif webhook_set:
+            webhook_status = f"🟢 {provider} Connected & Active"
+        else:
+            webhook_status = "🟡 Using Direct API / Dry-run"
+    except Exception:
+        webhook_set = bool(config.MAKE_WEBHOOK_URL and config.MAKE_WEBHOOK_URL.startswith("http"))
+        provider = "Webhook"
+        webhook_status = "🟢 Connected & Active" if webhook_set else "🟡 Using Direct API / Dry-run"
 
     board_id = config.PINTEREST_BOARD_ID or config.BOARD_ID_GENERAL
     if board_id:
         board_status = f"🟢 Configured ({board_id})"
     elif webhook_set:
-        board_status = "🟡 Uses Make.com Default Board (PINTEREST_BOARD_ID empty)"
+        board_status = f"🟡 Uses {provider} Default Board (PINTEREST_BOARD_ID empty)"
     else:
         board_status = "🔴 Missing Board ID"
         warnings.append("No Pinterest Board ID configured. Pins may fail to upload.")

@@ -1,0 +1,156 @@
+"""
+runtime_config.py — Dynamic Runtime Config & Webhook Provider Helpers
+=====================================================================
+Provides live overrides stored in SQLite `bot_metadata` (automatically synced
+to JSONBin via `jsonbin_sync.py`) so key bot settings can be updated from
+Telegram without editing Render environment variables or redeploying.
+"""
+
+import datetime
+import os
+from logger import get_logger
+import config
+
+logger = get_logger(__name__)
+
+# Keys persisted in SQLite bot_metadata
+KEY_WEBHOOK_URL     = "runtime_webhook_url"
+KEY_BRIDGE_MODE     = "runtime_bridge_mode"
+KEY_AD_DIRECT_URL   = "runtime_ad_direct_url"
+KEY_IFTTT_MAX_DAILY = "runtime_ifttt_max_daily"
+
+IFTTT_FREE_MONTHLY_CREDITS = 1000
+IFTTT_CREDITS_PER_PIN = 40  # 20 trigger + 20 action
+
+
+def _ist_now() -> datetime.datetime:
+    return datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+
+
+def get_setting(key: str, default: str = "") -> str:
+    """Read a runtime setting from SQLite bot_metadata, falling back to default."""
+    try:
+        from database import get_metadata
+        val = get_metadata(key, "")
+        if val is not None and str(val).strip() != "":
+            return str(val).strip()
+    except Exception:
+        pass
+    return default
+
+
+def set_setting(key: str, value: str, sync: bool = True) -> None:
+    """Persist a runtime setting in SQLite bot_metadata and optionally sync to JSONBin."""
+    try:
+        from database import set_metadata
+        set_metadata(key, str(value if value is not None else ""))
+    except Exception as e:
+        logger.warning(f"[RuntimeConfig] Failed to save '{key}': {e}")
+        return
+
+    if sync:
+        try:
+            import jsonbin_sync
+            jsonbin_sync.trigger_cloud_sync_now(min_interval_sec=5)
+        except Exception as e:
+            logger.debug(f"[RuntimeConfig] Cloud sync skipped for '{key}': {e}")
+
+
+def get_effective_webhook_url() -> str:
+    """Return the active webhook URL (Telegram override first, else env/config)."""
+    override = get_setting(KEY_WEBHOOK_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "MAKE_WEBHOOK_URL", "") or os.getenv("MAKE_WEBHOOK_URL", "")).strip()
+
+
+def is_ifttt_webhook(url: str = "") -> bool:
+    """Return True if the given (or effective) webhook URL points to IFTTT."""
+    target = (url if url != "" else get_effective_webhook_url()).lower()
+    return "maker.ifttt.com" in target or "ifttt.com" in target or "ifttt.ai" in target
+
+
+def get_webhook_provider_name(url: str = "") -> str:
+    """Return a friendly provider label for the active webhook URL."""
+    target = (url if url != "" else get_effective_webhook_url()).lower()
+    if not target:
+        return "None"
+    if "maker.ifttt.com" in target or "ifttt." in target:
+        return "IFTTT"
+    if "make.com" in target or "integromat.com" in target:
+        return "Make.com"
+    if "zapier.com" in target:
+        return "Zapier"
+    return "Custom Webhook"
+
+
+def get_effective_bridge_mode() -> bool:
+    """Return active Bridge Mode boolean (Telegram override first, else env/config)."""
+    override = get_setting(KEY_BRIDGE_MODE, "").lower()
+    if override in ("true", "1", "yes", "on"):
+        return True
+    if override in ("false", "0", "no", "off"):
+        return False
+    return bool(getattr(config, "BRIDGE_MODE_ENABLED", False))
+
+
+def get_effective_ad_direct_url() -> str:
+    """Return active direct ad link URL (Telegram override first, else env/config)."""
+    override = get_setting(KEY_AD_DIRECT_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "BRIDGE_AD_DIRECT_URL", "") or os.getenv("BRIDGE_AD_DIRECT_URL", "")).strip()
+
+
+def get_ifttt_max_pins_per_day() -> int:
+    """Return max IFTTT pins allowed per IST day (default 1 to protect free 1,000 credits/mo)."""
+    raw = get_setting(KEY_IFTTT_MAX_DAILY, "")
+    if raw:
+        try:
+            return max(0, min(25, int(raw)))
+        except ValueError:
+            pass
+    try:
+        return max(0, min(25, int(os.getenv("IFTTT_MAX_PINS_PER_DAY", "1"))))
+    except ValueError:
+        return 1
+
+
+def get_ifttt_usage() -> dict:
+    """Return today's and this month's IFTTT pin counts and estimated free-tier budget."""
+    now = _ist_now()
+    day_key = f"ifttt_count_{now.strftime('%Y-%m-%d')}"
+    month_key = f"ifttt_month_{now.strftime('%Y-%m')}"
+    try:
+        today_cnt = int(get_setting(day_key, "0") or 0)
+    except ValueError:
+        today_cnt = 0
+    try:
+        month_cnt = int(get_setting(month_key, "0") or 0)
+    except ValueError:
+        month_cnt = 0
+
+    max_monthly_pins = IFTTT_FREE_MONTHLY_CREDITS // IFTTT_CREDITS_PER_PIN  # 25
+    return {
+        "today": today_cnt,
+        "daily_cap": get_ifttt_max_pins_per_day(),
+        "month": month_cnt,
+        "monthly_cap": max_monthly_pins,
+        "credits_used_est": month_cnt * IFTTT_CREDITS_PER_PIN,
+        "credits_limit": IFTTT_FREE_MONTHLY_CREDITS,
+    }
+
+
+def record_ifttt_pin_sent() -> dict:
+    """Increment IFTTT daily and monthly counters after a successful trigger."""
+    now = _ist_now()
+    day_key = f"ifttt_count_{now.strftime('%Y-%m-%d')}"
+    month_key = f"ifttt_month_{now.strftime('%Y-%m')}"
+    usage = get_ifttt_usage()
+    set_setting(day_key, str(usage["today"] + 1), sync=False)
+    set_setting(month_key, str(usage["month"] + 1), sync=True)
+    return get_ifttt_usage()
