@@ -452,10 +452,10 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
         if usage["daily_cap"] == 0 or usage["today"] >= usage["daily_cap"]:
             logger.info(
                 f"[IFTTT] Daily cap reached ({usage['today']}/{usage['daily_cap']}) — "
-                f"skipping webhook trigger to preserve free monthly credits "
+                f"keeping pin safely queued to preserve free monthly credits "
                 f"({usage['month']}/{usage['monthly_cap']} used this month)."
             )
-            return False
+            return "ifttt_cap_reached"
 
     # Step 1: Upload image to a public host to get a URL
     image_url = upload_image_to_host(image_path)
@@ -632,12 +632,15 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
         mark_file_uploaded(filename, title, anime_name)  # Still track so no duplicates
         return True  # Return success so scheduler doesn't re-queue
 
-    # ── Route: Make.com Webhook (preferred — no API approval needed) ──────────
+    # ── Route: Webhook (IFTTT / Make.com / Zapier) ───────────────────────────
     if MAKE_WEBHOOK_URL:
         result = upload_via_make_webhook(
             image_path, title, description, link,
             anime_name=anime_name, board_id=board_id, alt_text=alt_text
         )
+        if result == "ifttt_cap_reached":
+            # Intentional credit guard — NOT a failure. Do not alert, retry, or dead-letter.
+            return "ifttt_cap_reached"
         if result is not False:
             # result is (image_url, pin_confirmed) tuple
             image_url, pin_confirmed = result
@@ -649,22 +652,23 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
             # Return "live" only when verified by Pinterest API, else "queued"
             return "live" if pin_confirmed else "queued"
 
-        # Make.com failed all 3 attempts — notify admin and try direct Pinterest API
+        # Webhook failed all 3 attempts — notify admin with real provider name
+        try:
+            import runtime_config as _rc
+            _prov = _rc.get_webhook_provider_name()
+        except Exception:
+            _prov = "Webhook"
         logger.warning(
-            f"[Pinterest] Make.com failed for '{title}'. "
+            f"[Pinterest] {_prov} failed for '{title}'. "
             f"{'Falling back to Pinterest API v5.' if PINTEREST_ACCESS_TOKEN else 'No PINTEREST_ACCESS_TOKEN — pin will retry next slot.'}"
         )
         try:
             from telegram_bot import notify_admin
             notify_admin(
-                "⚠️ *Make.com Webhook Down*\n\n"
-                "Make.com rejected the last pin upload (HTTP 400 — scenario may be *Inactive* or queue is full).\n\n"
-                "📋 *Action Required:*\n"
-                "1. Go to [make.com](https://make.com) → your Pinterest scenario\n"
-                "2. Toggle it to *Active* if it's paused\n"
-                "3. Clear the queue if 50+ records are waiting\n\n"
+                f"⚠️ *{_prov} Webhook Down*\n\n"
+                f"{_prov} rejected the last pin upload.\n\n"
                 f"Pin affected: *{title[:60]}*\n"
-                + ("✅ Retrying via direct Pinterest API v5..." if PINTEREST_ACCESS_TOKEN else "❌ No PINTEREST\_ACCESS\_TOKEN set — pin will retry next slot.")
+                + ("✅ Retrying via direct Pinterest API v5..." if PINTEREST_ACCESS_TOKEN else "❌ No PINTEREST\\_ACCESS\\_TOKEN set — pin will retry next slot.")
             )
         except Exception:
             pass

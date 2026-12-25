@@ -22,8 +22,18 @@ import config
 logger = get_logger(__name__)
 
 def _get_max_posts() -> int:
-    """Dynamically get daily max posts, honoring in-memory config updates from /setmax."""
-    return max(1, getattr(config, "MAX_POSTS_PER_DAY", 5))
+    """Dynamically get daily max posts, honoring /setmax and IFTTT free credit cap."""
+    base_max = max(1, getattr(config, "MAX_POSTS_PER_DAY", 5))
+    try:
+        import runtime_config as _rc
+        if _rc.is_ifttt_webhook():
+            return max(0, min(base_max, _rc.get_ifttt_max_pins_per_day()))
+    except Exception:
+        pass
+    return base_max
+
+
+_last_empty_queue_alert_ts = 0.0
 
 MAX_POSTS_PER_DAY = _get_max_posts()
 
@@ -1134,7 +1144,15 @@ class PinScheduler:
                                     alt_text=alt_text,
                                     allow_duplicate=is_repin,
                                 )
-                                # Tri-state: "live"/"queued"/False. Both live+queued dequeue.
+                                # Tri-state+: "live" / "queued" / "ifttt_cap_reached" / False
+                                if pin_status == "ifttt_cap_reached":
+                                    logger.info(
+                                        f"[Scheduler] IFTTT daily cap reached — leaving pin queued "
+                                        f"without retrying or dead-lettering: '{pin['title']}'"
+                                    )
+                                    _pending_catchup_count = 0
+                                    _last_pin_post_time = time.time()
+                                    continue
                                 success = bool(pin_status)
                                 pin_is_live = (pin_status == "live")
                                 if success:
@@ -1300,15 +1318,22 @@ class PinScheduler:
                             logger.error(f"[Scheduler] In-memory task error: {e}")
                     else:
                         logger.info("[Scheduler] Queue empty at slot time. Nothing to post.")
-                        try:
-                            from telegram_bot import notify_admin
-                            notify_admin(
-                                f"⚠️ *Posting Slot Skipped: Queue Empty*\n"
-                                f"⏰ Slot: `{slot_ist_h:02d}:{slot_ist_m:02d} IST`\n"
-                                f"The pin queue has no pending images. Triggering auto-scrape from Telegram channel to replenish..."
-                            )
-                        except Exception as _notify_err:
-                            logger.warning(f"[Scheduler] Failed to send empty queue alert: {_notify_err}")
+                        global _last_empty_queue_alert_ts
+                        now_ts_empty = time.time()
+                        # Throttle empty-queue Telegram alerts to at most once per hour
+                        if (now_ts_empty - _last_empty_queue_alert_ts) >= 3600.0:
+                            _last_empty_queue_alert_ts = now_ts_empty
+                            try:
+                                from telegram_bot import notify_admin
+                                notify_admin(
+                                    f"⚠️ *Posting Slot Skipped: Queue Empty*\n"
+                                    f"⏰ Slot: `{slot_ist_h:02d}:{slot_ist_m:02d} IST`\n"
+                                    f"The pin queue has no pending images. Triggering auto-scrape from Telegram channel to replenish..."
+                                )
+                            except Exception as _notify_err:
+                                logger.warning(f"[Scheduler] Failed to send empty queue alert: {_notify_err}")
+                        else:
+                            logger.debug("[Scheduler] Suppressed duplicate Queue Empty Telegram alert (1h cooldown).")
                         try:
                             from telegram_listener import scrape_all_channels
                             threading.Thread(
