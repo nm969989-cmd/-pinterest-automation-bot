@@ -14,10 +14,11 @@ import config
 logger = get_logger(__name__)
 
 # Keys persisted in SQLite bot_metadata
-KEY_WEBHOOK_URL     = "runtime_webhook_url"
-KEY_BRIDGE_MODE     = "runtime_bridge_mode"
-KEY_AD_DIRECT_URL   = "runtime_ad_direct_url"
-KEY_IFTTT_MAX_DAILY = "runtime_ifttt_max_daily"
+KEY_WEBHOOK_URL          = "runtime_webhook_url"
+KEY_FALLBACK_WEBHOOK_URL = "runtime_fallback_webhook_url"
+KEY_BRIDGE_MODE          = "runtime_bridge_mode"
+KEY_AD_DIRECT_URL        = "runtime_ad_direct_url"
+KEY_IFTTT_MAX_DAILY      = "runtime_ifttt_max_daily"
 
 IFTTT_FREE_MONTHLY_CREDITS = 1000
 IFTTT_CREDITS_PER_PIN = 40  # 20 trigger + 20 action
@@ -57,13 +58,23 @@ def set_setting(key: str, value: str, sync: bool = True) -> None:
 
 
 def get_effective_webhook_url() -> str:
-    """Return the active webhook URL (Telegram override first, else env/config)."""
+    """Return the active primary webhook URL (Telegram override first, else env/config)."""
     override = get_setting(KEY_WEBHOOK_URL, "")
     if override == "__CLEARED__":
         return ""
     if override:
         return override
     return (getattr(config, "MAKE_WEBHOOK_URL", "") or os.getenv("MAKE_WEBHOOK_URL", "")).strip()
+
+
+def get_effective_fallback_webhook_url() -> str:
+    """Return the backup webhook URL used when primary fails or hits daily credit cap."""
+    override = get_setting(KEY_FALLBACK_WEBHOOK_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "FALLBACK_WEBHOOK_URL", "") or os.getenv("FALLBACK_WEBHOOK_URL", "")).strip()
 
 
 def is_ifttt_webhook(url: str = "") -> bool:

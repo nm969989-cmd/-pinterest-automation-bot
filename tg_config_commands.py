@@ -103,9 +103,39 @@ def make_config_handlers(is_admin_fn):
             f"(Free plan limit: ~{usage['monthly_cap']} pins/month at 40 credits/pin.)"
         )
 
+    async def cmd_setfallback(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_fallback_webhook_url()
+            provider = runtime_config.get_webhook_provider_name(cur)
+            masked = (cur[:48] + "...") if len(cur) > 48 else (cur or "(not set)")
+            await update.message.reply_text(
+                f"🛡️ Backup fallback webhook provider: {provider}\n"
+                f"URL: {masked}\n\n"
+                "Used automatically if primary webhook fails or hits its daily credit cap.\n"
+                "Usage:\n"
+                "/setfallback https://backup-webhook-url\n"
+                "/setfallback clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_FALLBACK_WEBHOOK_URL, "__CLEARED__")
+            await update.message.reply_text("✅ Backup fallback webhook cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ Webhook URL must start with https://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_FALLBACK_WEBHOOK_URL, val)
+        provider = runtime_config.get_webhook_provider_name(val)
+        await update.message.reply_text(f"✅ Backup fallback webhook updated!\nProvider: {provider}")
+
     return [
         ("setad", cmd_setad),
         ("setwebhook", cmd_setwebhook),
+        ("setfallback", cmd_setfallback),
         ("toggle_bridge", cmd_toggle_bridge),
         ("setmax_ifttt", cmd_setmax_ifttt),
     ]

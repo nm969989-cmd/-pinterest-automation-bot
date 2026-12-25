@@ -425,7 +425,7 @@ def verify_pin_created(title: str, board_id: str = "", wait_secs: int = _VERIFY_
 
 def upload_via_make_webhook(image_path: str, title: str, description: str, link: str,
                             anime_name: str = "", board_id: str = "",
-                            alt_text: str = "") -> str | bool:
+                            alt_text: str = "", webhook_url_override: str = "") -> str | bool:
     """
     Posts a pin via Make.com Custom Webhook -> Pinterest: Create a Pin module.
     RETURN CONTRACT (tri-state for accurate status reporting):
@@ -439,7 +439,7 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
     the pin is actually visible — fixing the invisible pin bug.
     """
     import runtime_config as _rc
-    webhook_url = _rc.get_effective_webhook_url()
+    webhook_url = (webhook_url_override or "").strip() or _rc.get_effective_webhook_url()
     provider_name = _rc.get_webhook_provider_name(webhook_url)
     if not webhook_url:
         logger.error("[Webhook] No webhook URL configured in env or runtime_config")
@@ -447,7 +447,7 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
 
     # Enforce IFTTT Free credit cap (40 credits/pin = ~25 pins/month)
     is_ifttt = _rc.is_ifttt_webhook(webhook_url)
-    if is_ifttt:
+    if is_ifttt and not webhook_url_override:
         usage = _rc.get_ifttt_usage()
         if usage["daily_cap"] == 0 or usage["today"] >= usage["daily_cap"]:
             logger.info(
@@ -632,15 +632,33 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
         mark_file_uploaded(filename, title, anime_name)  # Still track so no duplicates
         return True  # Return success so scheduler doesn't re-queue
 
-    # ── Route: Webhook (IFTTT / Make.com / Zapier) ───────────────────────────
-    if MAKE_WEBHOOK_URL:
+    # ── Route: Webhook (IFTTT / Make.com / Zapier) with Fallback Protection ──
+    import runtime_config as _rc
+    primary_webhook = _rc.get_effective_webhook_url()
+    fallback_webhook = _rc.get_effective_fallback_webhook_url()
+
+    if primary_webhook:
         result = upload_via_make_webhook(
             image_path, title, description, link,
             anime_name=anime_name, board_id=board_id, alt_text=alt_text
         )
         if result == "ifttt_cap_reached":
-            # Intentional credit guard — NOT a failure. Do not alert, retry, or dead-letter.
+            # Layer 2 protection: try backup webhook before deferring to tomorrow
+            if fallback_webhook and fallback_webhook != primary_webhook:
+                fb_prov = _rc.get_webhook_provider_name(fallback_webhook)
+                logger.info(f"[Fallback] IFTTT cap reached — failing over to backup {fb_prov} webhook.")
+                fb_res = upload_via_make_webhook(
+                    image_path, title, description, link,
+                    anime_name=anime_name, board_id=board_id, alt_text=alt_text,
+                    webhook_url_override=fallback_webhook,
+                )
+                if fb_res is not False and fb_res != "ifttt_cap_reached":
+                    fb_img, fb_conf = fb_res
+                    mark_file_uploaded(filename, title, anime_name, fb_img if isinstance(fb_img, str) else "")
+                    return "live" if fb_conf else "queued"
+            # No backup webhook (or backup also capped) — safely defer without alerting/dead-lettering
             return "ifttt_cap_reached"
+
         if result is not False:
             # result is (image_url, pin_confirmed) tuple
             image_url, pin_confirmed = result
@@ -652,12 +670,22 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
             # Return "live" only when verified by Pinterest API, else "queued"
             return "live" if pin_confirmed else "queued"
 
-        # Webhook failed all 3 attempts — notify admin with real provider name
-        try:
-            import runtime_config as _rc
-            _prov = _rc.get_webhook_provider_name()
-        except Exception:
-            _prov = "Webhook"
+        # Layer 2 protection: primary webhook failed -> try backup webhook before alerting
+        if fallback_webhook and fallback_webhook != primary_webhook:
+            fb_prov = _rc.get_webhook_provider_name(fallback_webhook)
+            logger.warning(f"[Fallback] Primary webhook failed for '{title}' — trying backup {fb_prov}.")
+            fb_res = upload_via_make_webhook(
+                image_path, title, description, link,
+                anime_name=anime_name, board_id=board_id, alt_text=alt_text,
+                webhook_url_override=fallback_webhook,
+            )
+            if fb_res is not False and fb_res != "ifttt_cap_reached":
+                fb_img, fb_conf = fb_res
+                mark_file_uploaded(filename, title, anime_name, fb_img if isinstance(fb_img, str) else "")
+                return "live" if fb_conf else "queued"
+
+        # Primary (and backup, if configured) failed — notify admin with real provider name
+        _prov = _rc.get_webhook_provider_name(primary_webhook)
         logger.warning(
             f"[Pinterest] {_prov} failed for '{title}'. "
             f"{'Falling back to Pinterest API v5.' if PINTEREST_ACCESS_TOKEN else 'No PINTEREST_ACCESS_TOKEN — pin will retry next slot.'}"

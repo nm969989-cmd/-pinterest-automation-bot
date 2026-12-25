@@ -32,9 +32,9 @@ BOARD_ID_SPORTS  = os.getenv('BOARD_ID_SPORTS',  '')   # Sports anime
 BOARD_ID_FANTASY = os.getenv('BOARD_ID_FANTASY', '')   # Fantasy/other anime
 BOARD_ID_GENERAL = os.getenv('BOARD_ID_GENERAL', os.getenv('PINTEREST_BOARD_ID', ''))  # Default
 
-# Make.com Webhook Config (bypass Pinterest API review — instant public pins!)
-# Get this URL from Make.com after creating your scenario with a Custom Webhook trigger.
-MAKE_WEBHOOK_URL = os.getenv('MAKE_WEBHOOK_URL', '')
+# Webhook Config (IFTTT / Make.com / Zapier — bypasses Pinterest API review)
+MAKE_WEBHOOK_URL     = os.getenv('MAKE_WEBHOOK_URL', '')
+FALLBACK_WEBHOOK_URL = os.getenv('FALLBACK_WEBHOOK_URL', '').strip()
 
 # Auto-post mode: true = fully automatic, false = Telegram approval button required
 AUTO_POST_MODE = os.getenv('AUTO_POST_MODE', 'true').lower() in ('true', '1', 'yes')

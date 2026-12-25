@@ -421,7 +421,9 @@ def _build_accounts_message(
     # Pinterest & Webhook (IFTTT / Make.com / Direct API)
     import runtime_config as _rc
     eff_webhook = _rc.get_effective_webhook_url()
+    fb_webhook = _rc.get_effective_fallback_webhook_url()
     wh_provider = _rc.get_webhook_provider_name(eff_webhook)
+    fb_provider = _rc.get_webhook_provider_name(fb_webhook)
     make_ok = bool(eff_webhook)
     pin_token_ok = bool(os.getenv("PINTEREST_ACCESS_TOKEN", "").strip())
     board_id = os.getenv("PINTEREST_BOARD_ID", "").strip()
@@ -523,7 +525,7 @@ def _build_accounts_message(
         f"• Source: {ch_display}",
         "",
         f"📌 <b>Pinterest &amp; {_esc(wh_provider)}</b> <i>(Pin publishing)</i>",
-        f"• Webhook ({_esc(wh_provider)}): {'🟢 Active' if make_ok else '🔴 Not Set'} · Pinterest API: {'🟢 Set' if pin_token_ok else '⚪ Via Webhook'}",
+        f"• Webhook ({_esc(wh_provider)}): {'🟢 Active' if make_ok else '🔴 Not Set'} · Fallback: {_esc(fb_provider) if fb_webhook else '⚪ None'} · Pinterest API: {'🟢 Set' if pin_token_ok else '⚪ Via Webhook'}",
         (ifttt_line.rstrip("\n") if ifttt_line else f"• Board ID: <code>{_esc(board_id or 'Default (' + wh_provider + ')')}</code>"),
         f'• RSS Feed (Unlimited): <a href="{_esc(app_base_url)}/feed.xml">feed.xml</a>',
         '• Open: <a href="https://www.pinterest.com">Pinterest</a> · <a href="https://ifttt.ai/explore">IFTTT</a> · <a href="https://developers.pinterest.com/apps/">API Portal</a>',
@@ -665,6 +667,7 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/setmax [num]   - Set max pins/day\n"
         "/setad <url>    - Set/clear live direct ad link\n"
         "/setwebhook     - Set/clear live IFTTT/Make webhook\n"
+        "/setfallback    - Set/clear backup failover webhook\n"
         "/toggle_bridge  - Toggle /p/ showcase mode live\n"
         "/setmax_ifttt   - Set daily IFTTT pin cap (0-25)\n\n"
         "--- MOBILE UPLOAD ---\n"
@@ -5808,6 +5811,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                 BotCommand("accounts",      "Connected accounts, IDs & quick links"),
                 BotCommand("setad",         "Set/clear live direct ad link"),
                 BotCommand("setwebhook",    "Set/clear live IFTTT/Make webhook"),
+                BotCommand("setfallback",   "Set/clear backup failover webhook"),
                 BotCommand("toggle_bridge", "Toggle /p/ showcase mode live"),
                 BotCommand("setmax_ifttt",  "Set daily IFTTT pin cap (0-25)"),
                 BotCommand("status",        "Bot status, mode and uptime"),
