@@ -100,39 +100,37 @@ def build_revenue_dashboard(days: int = 30) -> str:
         today_clicks, today_rev = 0, 0.0
 
     lines = [
-        "💰 *Affiliate Revenue Dashboard*",
+        "💰 *Real Clicks & Confirmed Earnings*",
         "━━━━━━━━━━━━━━━━━━━━━━━━━━",
         f"📅 *Today* ({today_str})",
-        f"  • Clicks: *{today_clicks}* | Est. Revenue: *₹{today_rev:,.2f}*",
+        f"  • Tracked Clicks: *{today_clicks}*",
         "",
-        "📈 *7-Day Summary*",
+        "📈 *7-Day Real Clicks*",
         f"  • Total Clicks: *{data_7d['total_clicks']}*",
-        f"  • Est. Revenue: *₹{data_7d['total_revenue']:,.2f}*",
-        f"  • Avg/Day: *₹{round(data_7d['total_revenue'] / 7, 2):,.2f}*",
+        f"  • Avg/Day: *{round(data_7d['total_clicks'] / 7, 1)}* clicks/day",
         "",
-        f"📊 *{days}-Day Summary*",
+        f"📊 *{days}-Day Real Clicks*",
         f"  • Total Clicks: *{data_30d['total_clicks']}*",
-        f"  • Est. Revenue: *₹{data_30d['total_revenue']:,.2f}*",
-        f"  • Avg/Day: *₹{round(data_30d['total_revenue'] / max(1, days), 2):,.2f}*",
+        f"  • Avg/Day: *{round(data_30d['total_clicks'] / max(1, days), 1)}* clicks/day",
         "",
-        f"🏆 *Top Earning Anime ({days}d)*",
+        f"🏆 *Top Clicked Anime ({days}d)*",
     ]
 
     top_list = data_30d.get("by_anime", [])[:5]
     if top_list:
         for i, item in enumerate(top_list, start=1):
             lines.append(
-                f"  {i}. *{item['anime']}* — {item['clicks']} clicks | ₹{item['revenue']:,.2f}"
+                f"  {i}. *{item['anime']}* — {item['clicks']} click{'s' if item['clicks'] != 1 else ''}"
             )
     else:
         lines.append("  _No anime clicks recorded yet._")
 
+    lines.append("")
+    lines.append(f"🌏 *Involve Asia Confirmed Earnings ({days}d)*")
     try:
         from involve_asia import has_api_credentials, fetch_conversions
         if has_api_credentials():
             ia = fetch_conversions(days=days)
-            lines.append("")
-            lines.append(f"🌏 *Involve Asia Live Commissions ({days}d)*")
             if ia.get("ok"):
                 cur = ia.get("currency", "USD")
                 lines.append(
@@ -142,12 +140,18 @@ def build_revenue_dashboard(days: int = 30) -> str:
                 )
             else:
                 lines.append(f"  • Status: _{ia.get('error', 'Unavailable')}_")
+        else:
+            lines.append("  • _Add `INVOLVE_ASIA_API_KEY` & `INVOLVE_ASIA_API_SECRET` on Render for live commissions._")
     except Exception:
-        pass
+        lines.append("  • _Unavailable_")
 
     lines.extend([
         "",
-        f"_Rate: ₹{_get_revenue_per_click()}/click (estimated commission)._",
+        "🛒 *Amazon Associates (Real Earnings)*",
+        "  • _Amazon provides no free earnings API. View confirmed orders at:_",
+        "  • US: https://affiliate-program.amazon.com",
+        "  • IN: https://affiliate-program.amazon.in",
+        "",
         "_Use `/revenue 7` for weekly view, `/revenue 30` for monthly._",
     ])
     return "\n".join(lines)

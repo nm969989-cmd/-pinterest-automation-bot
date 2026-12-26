@@ -131,13 +131,16 @@ def build_daily_digest_message(date_str: str = None) -> str:
             if tc_parts:
                 today_countries_str = " · ".join(tc_parts)
 
-        # Dual-Currency Revenue
-        usd_min = c_stats.get('est_revenue_usd_min', 0.0)
-        usd_max = c_stats.get('est_revenue_usd_max', 0.0)
-        inr_min = c_stats.get('est_revenue_min', 0)
-        inr_max = c_stats.get('est_revenue_max', 0)
-        if usd_max > 0:
-            est_rev_str = f"${usd_min:.2f} - ${usd_max:.2f} USD (~₹{inr_min} - ₹{inr_max} INR)"
+        # Real earnings ONLY (no fake click-based estimates)
+        try:
+            from involve_asia import has_api_credentials, fetch_conversions
+            if has_api_credentials():
+                ia = fetch_conversions(days=7)
+                if ia.get("ok"):
+                    cur = ia.get("currency", "USD")
+                    est_rev_str = f"{ia['approved_commission']} {cur} approved ({ia['pending_commission']} {cur} pending · {ia['conversions']} conversions)"
+        except Exception:
+            pass
 
         # Top Artwork
         ti = c_stats.get("top_images", [])
@@ -194,17 +197,31 @@ def build_daily_digest_message(date_str: str = None) -> str:
     if dead_letter > 0:
         lines.append(f"  • ⚠️ Dead-Letter (Failed): *{dead_letter}* pins")
 
+    # Only display Bridge -> Click CTR when bridge visits >= clicks (avoid skewed 3500% CTR from direct /r/ hits)
+    daily_ctr_line = (
+        f"  • Daily Bridge CTR: *{today_ctr}%* 🎯"
+        if (today_visits > 0 and today_clicks <= today_visits)
+        else "  • Daily Bridge CTR: _Direct /r/ traffic bypassed /p/_"
+    )
+    week_funnel_line = (
+        f"  • 7-Day Funnel: {bridge_total_7d} visits → {clicks_7d} clicks ({ctr_7d}% CTR)"
+        if (bridge_total_7d > 0 and clicks_7d <= bridge_total_7d)
+        else f"  • 7-Day Totals: {bridge_total_7d} bridge visits | {clicks_7d} tracked clicks"
+    )
+
     funnel_lines = [
         "",
-        "🌐 *Traffic & Affiliate Funnel*",
+        "🌐 *Real Traffic & Earnings*",
         f"  • Bridge Page Visits: *{today_visits}* today",
         f"  • Referrer from Pinterest: *{pint_rate}%*",
-        f"  • Affiliate Clicks: *{today_clicks}* today{today_merch_breakdown}",
-        f"  • Daily CTR: *{today_ctr}%* 🎯",
-        f"  • 7-Day Funnel: {bridge_total_7d} visits → {clicks_7d} clicks ({ctr_7d}% CTR)",
+        f"  • Tracked Clicks: *{today_clicks}* today{today_merch_breakdown}",
+        daily_ctr_line,
+        week_funnel_line,
     ]
     if est_rev_str:
-        funnel_lines.append(f"  • Est. 7-Day Revenue: *{est_rev_str}* 💰")
+        funnel_lines.append(f"  • Real Involve Asia (7d): *{est_rev_str}* 💰")
+    else:
+        funnel_lines.append("  • Real Earnings: _Check Amazon Associates / connect Involve Asia API_")
     if today_countries_str:
         funnel_lines.append(f"  • Top Visitor Countries: *{today_countries_str}* 🌍")
     lines.extend(funnel_lines)
