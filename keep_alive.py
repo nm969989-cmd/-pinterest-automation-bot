@@ -363,6 +363,8 @@ def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_
         from config import CLICK_NOTIFICATION
         if not CLICK_NOTIFICATION:
             return
+        if (anime_name or "Anime") == "Anime" and (title or "") in ("Anime Merchandise", "Anime Product", ""):
+            return
         user_agent = req.headers.get("User-Agent", "")
         if is_bot_user_agent(user_agent):
             return
