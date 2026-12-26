@@ -28,8 +28,19 @@ OUT_OF_STOCK_PATTERNS = (
     "temporarily out of stock",
     "sold out",
     "we couldn't find that page",
+    "enter the characters you see below",
+    "make sure you're not a robot",
 )
-PRICE_RE = re.compile(r"(?:\$|₹|USD|INR)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)")
+PRICE_RE = re.compile(r"(?:\$|€|£|₹|USD|EUR|GBP|INR)\s*([0-9][0-9.,]*)|([0-9][0-9.,]*)\s*(?:€|EUR)")
+PRICE_SELECTORS = (
+    "#corePriceDisplay_desktop_feature_div .a-offscreen",
+    "#corePrice_feature_div .a-offscreen",
+    ".apexPriceToPay .a-offscreen",
+    "#priceblock_ourprice",
+    "#priceblock_dealprice",
+    "#price",
+    ".a-price .a-offscreen",
+)
 
 
 def init_db(db_path: str) -> sqlite3.Connection:
@@ -64,14 +75,51 @@ def get_previous_price(conn: sqlite3.Connection, target_url: str):
     return row[0] if row else None
 
 
-def extract_price(text: str):
-    m = PRICE_RE.search(text or "")
-    if not m:
+def parse_price_value(raw: str):
+    cleaned = (raw or "").strip()
+    if not cleaned:
         return None
+    # Handle European format like "129,99" or "1.299,99"
+    if "," in cleaned and "." in cleaned:
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
+    elif "," in cleaned:
+        parts = cleaned.split(",")
+        if len(parts[-1]) == 2:
+            cleaned = cleaned.replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
     try:
-        return float(m.group(1).replace(",", ""))
+        val = float(cleaned)
+        return val if val > 0 else None
     except ValueError:
         return None
+
+
+def extract_price(text: str):
+    for m in PRICE_RE.finditer(text or ""):
+        raw = m.group(1) or m.group(2)
+        val = parse_price_value(raw)
+        if val is not None and val > 0:
+            return val
+    return None
+
+
+def extract_price_from_page(page, body_text: str):
+    for sel in PRICE_SELECTORS:
+        try:
+            loc = page.locator(sel)
+            count = min(loc.count(), 5)
+            for idx in range(count):
+                txt = (loc.nth(idx).text_content(timeout=1500) or "").strip()
+                val = extract_price(txt)
+                if val is not None:
+                    return val
+        except Exception:
+            continue
+    return extract_price(body_text)
 
 
 def load_watchlist(path: str) -> list[dict]:
@@ -125,7 +173,7 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> list[dict]:
                 in_stock = (200 <= status < 400) and not any(
                     pat in lower for pat in OUT_OF_STOCK_PATTERNS
                 )
-                price = extract_price(body_text)
+                price = extract_price_from_page(page, body_text)
                 prev_price = get_previous_price(conn, url)
 
                 conn.execute(
