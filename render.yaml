@@ -155,6 +155,14 @@ services:
       - key: KOFI_PACK_URL
         sync: false
 
+      # InstaBox Free-Tier Burst Worker Integration
+      - key: SYNC_API_TOKEN
+        sync: false
+      - key: INSTABOX_API_KEY
+        sync: false
+      - key: INSTABOX_MACHINE_ID
+        sync: false
+
 
 
 

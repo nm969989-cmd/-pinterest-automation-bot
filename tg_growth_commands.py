@@ -145,6 +145,66 @@ def make_growth_handlers(is_admin_fn):
         ]
         await update.message.reply_text("\n".join(lines))
 
+    async def cmd_instabox(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import get_machine_status, get_config_checklist
+
+        st = await asyncio.to_thread(get_machine_status)
+        chk = get_config_checklist()
+        flag = lambda v: "ON" if v else "MISSING"
+
+        if st.get("ok"):
+            mem_gib = round((st.get("mem_mib") or 0) / 1024, 1)
+            machine_block = (
+                f"• Machine: {st.get('name')} ({st.get('state')}, ready={st.get('ready')})\n"
+                f"• Specs: {st.get('vcpus')} vCPU / {mem_gib} GiB RAM / {st.get('disk_gib')} GiB /data\n"
+                f"• Auto-Suspend: {int((st.get('auto_suspend_sec') or 1800) / 60)} min idle"
+            )
+        else:
+            machine_block = f"• Machine: Error — {st.get('error', 'Unavailable')}"
+
+        lines = [
+            "InstaBox + Render Stack Status",
+            "",
+            machine_block,
+            "",
+            "Active & Added:",
+            f"• INSTABOX_API_KEY: {flag(chk['INSTABOX_API_KEY'])}",
+            f"• INSTABOX_MACHINE_ID: {flag(chk['INSTABOX_MACHINE_ID'])}",
+            f"• SYNC_API_TOKEN: {flag(chk['SYNC_API_TOKEN'])}",
+            f"• BRIDGE_MODE_ENABLED: {flag(chk['BRIDGE_MODE_ENABLED'])}",
+            f"• Bridge Ad Unit: {flag(chk['BRIDGE_AD_CONFIGURED'])}",
+            f"• Amazon US Tag: {flag(chk['AMAZON_AFFILIATE_TAG_US'])}",
+            f"• Amazon IN Tag: {flag(chk['AMAZON_AFFILIATE_TAG_IN'])}",
+            f"• AliExpress Link: {flag(chk['INVOLVE_ASIA_ALIEXPRESS_URL'])}",
+            "",
+            "Still Needed:",
+            f"• INVOLVE_ASIA_API_KEY: {flag(chk['INVOLVE_ASIA_API_KEY'])}",
+            f"• INVOLVE_ASIA_API_SECRET: {flag(chk['INVOLVE_ASIA_API_SECRET'])}",
+            "",
+            "Run /run_instabox to wake InstaBox and scan real tracked links.",
+        ]
+        await update.message.reply_text("\n".join(lines))
+
+    async def cmd_run_instabox(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import trigger_worker_scan
+
+        await update.message.reply_text("Waking InstaBox & running Playwright stock/price scan...")
+        res = await asyncio.to_thread(trigger_worker_scan, 120)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"InstaBox Scan Complete (exit 0)\n\n{out}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(
+                f"InstaBox Scan Failed (exit {res.get('exit_code', 'err')})\n\n{err[:1500]}"
+            )
+
     return [
         ("rss_status", cmd_rss_status),
         ("rss_feeds", cmd_rss_feeds),
@@ -153,4 +213,6 @@ def make_growth_handlers(is_admin_fn):
         ("setverify", cmd_setverify),
         ("rescue_dead", cmd_rescue_dead),
         ("hookstats", cmd_hookstats),
+        ("instabox", cmd_instabox),
+        ("run_instabox", cmd_run_instabox),
     ]

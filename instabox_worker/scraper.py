@@ -20,7 +20,12 @@ RENDER_SYNC_URL = os.environ.get(
     "RENDER_SYNC_URL",
     "https://pinterest-automation-bot.onrender.com/api/sync_deals",
 ).strip()
+RENDER_LINKS_URL = os.environ.get(
+    "RENDER_LINKS_URL",
+    "https://pinterest-automation-bot.onrender.com/api/tracked_links",
+).strip()
 SYNC_API_TOKEN = os.environ.get("SYNC_API_TOKEN", "").strip()
+MAX_CHECKS = max(1, min(100, int(os.environ.get("MAX_CHECKS", "20"))))
 
 OUT_OF_STOCK_PATTERNS = (
     "currently unavailable",
@@ -122,16 +127,47 @@ def extract_price_from_page(page, body_text: str):
     return extract_price(body_text)
 
 
+def fetch_render_tracked_links(limit: int = 25) -> list[dict]:
+    if not SYNC_API_TOKEN or not RENDER_LINKS_URL:
+        return []
+    try:
+        resp = requests.get(
+            f"{RENDER_LINKS_URL}?limit={limit}",
+            headers={"Authorization": f"Bearer {SYNC_API_TOKEN}"},
+            timeout=25,
+        )
+        if not resp.ok:
+            print(f"[WARN] Could not fetch Render tracked_links (HTTP {resp.status_code})")
+            return []
+        data = resp.json()
+        links = data.get("links") or []
+        # Prioritize direct product pages (/dp/ or /gp/product/) before search URLs
+        links.sort(
+            key=lambda x: 0 if ("/dp/" in (x.get("target_url") or "") or "/gp/product/" in (x.get("target_url") or "")) else 1
+        )
+        print(f"[INFO] Loaded {len(links)} live tracked link(s) from Render.")
+        return links[:MAX_CHECKS]
+    except Exception as exc:
+        print(f"[WARN] Failed fetching Render tracked_links: {exc}")
+        return []
+
+
 def load_watchlist(path: str) -> list[dict]:
     p = Path(path)
-    if not p.exists():
-        example = Path("watchlist.example.json")
-        if example.exists():
-            print(f"[INFO] {path} not found, falling back to {example}")
-            return json.loads(example.read_text(encoding="utf-8"))
-        print(f"[ERROR] No watchlist file found at {path}")
-        return []
-    return json.loads(p.read_text(encoding="utf-8"))
+    if p.exists():
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if data:
+            return data[:MAX_CHECKS]
+    # Prefer real live tracked links from Render when SYNC_API_TOKEN is configured
+    live_links = fetch_render_tracked_links(limit=max(25, MAX_CHECKS))
+    if live_links:
+        return live_links
+    example = Path("watchlist.example.json")
+    if example.exists():
+        print(f"[INFO] {path} not found and no live links loaded; falling back to {example}")
+        return json.loads(example.read_text(encoding="utf-8"))[:MAX_CHECKS]
+    print(f"[ERROR] No watchlist file found at {path}")
+    return []
 
 
 def check_products(items: list[dict], conn: sqlite3.Connection) -> list[dict]:
@@ -240,7 +276,9 @@ def main() -> int:
     conn = init_db(DB_PATH)
     try:
         deals = check_products(items, conn)
-        return sync_to_render(deals)
+        rc = sync_to_render(deals)
+        print(f"[SUMMARY] checked={len(items)} in_stock={len(deals)} sync_exit={rc}")
+        return rc
     finally:
         conn.close()
 

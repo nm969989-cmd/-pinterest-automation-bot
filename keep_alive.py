@@ -1274,6 +1274,67 @@ def deviantart_oauth_callback():
     return _render_da_oauth_html("DeviantArt Token Exchange Failed", info, ok=False), 400
 
 
+def _check_sync_auth(req):
+    """Validate SYNC_API_TOKEN via Authorization: Bearer or X-Sync-Token."""
+    import hmac
+    from flask import jsonify
+
+    expected_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+    if not expected_token:
+        return False, (jsonify({"ok": False, "error": "SYNC_API_TOKEN not configured"}), 503)
+
+    auth_header = (req.headers.get("Authorization") or "").strip()
+    supplied_token = (
+        auth_header[7:].strip()
+        if auth_header.lower().startswith("bearer ")
+        else (req.headers.get("X-Sync-Token") or "").strip()
+    )
+    if not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
+        return False, (jsonify({"ok": False, "error": "Unauthorized"}), 401)
+    return True, None
+
+
+@app.route('/api/tracked_links', methods=['GET'])
+def api_tracked_links():
+    """
+    Protected endpoint for the InstaBox burst worker to fetch active
+    tracked_links for real Playwright stock/price verification.
+    """
+    from flask import request, jsonify
+
+    ok, err_resp = _check_sync_auth(request)
+    if not ok:
+        return err_resp
+
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", "50"))))
+    except ValueError:
+        limit = 50
+
+    try:
+        from database import get_all_tracked_links
+        rows = get_all_tracked_links(limit=limit)
+        links = []
+        for r in rows:
+            target = str(r.get("target_url") or "").strip()
+            if (
+                not target.startswith(("https://", "http://"))
+                or "/r/" in target
+                or "/p/" in target
+                or "onrender.com" in target
+            ):
+                continue
+            links.append({
+                "code": str(r.get("code") or "").strip(),
+                "anime": str(r.get("anime_name") or "Anime").strip(),
+                "title": str(r.get("title") or "Anime Merch").strip(),
+                "target_url": target,
+            })
+        return jsonify({"ok": True, "count": len(links), "links": links}), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route('/api/sync_deals', methods=['POST'])
 def api_sync_deals():
     """
@@ -1281,17 +1342,11 @@ def api_sync_deals():
     to push verified in-stock product URLs into tracked_links.
     Requires SYNC_API_TOKEN env var on Render and Bearer token in Authorization header.
     """
-    import hmac
     from flask import request, jsonify
 
-    expected_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
-    if not expected_token:
-        return jsonify({"ok": False, "error": "SYNC_API_TOKEN not configured"}), 503
-
-    auth_header = (request.headers.get("Authorization") or "").strip()
-    supplied_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else (request.headers.get("X-Sync-Token") or "").strip()
-    if not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
-        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    ok, err_resp = _check_sync_auth(request)
+    if not ok:
+        return err_resp
 
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("deals"), list):
@@ -1299,11 +1354,17 @@ def api_sync_deals():
 
     deals = payload["deals"][:100]
     updated = 0
+    verified = 0
     created = 0
     skipped = 0
 
     try:
-        from database import update_tracked_link_target, create_tracked_link
+        from database import (
+            _get_conn,
+            mark_link_health,
+            update_tracked_link_target,
+            create_tracked_link,
+        )
         for item in deals:
             if not isinstance(item, dict):
                 skipped += 1
@@ -1325,14 +1386,24 @@ def api_sync_deals():
             title = str(item.get("title") or "Anime Merch").strip()[:160]
             image_url = str(item.get("image_url") or "").strip()
 
-            if code and update_tracked_link_target(code, target_url):
-                updated += 1
-            else:
-                create_tracked_link(target_url, anime_name=anime_name, title=title, image_url=image_url)
-                created += 1
+            if code:
+                with _get_conn() as conn:
+                    row = conn.execute(
+                        "SELECT target_url FROM tracked_links WHERE code = ?", (code,)
+                    ).fetchone()
+                if row:
+                    if str(row[0] or "").strip() == target_url:
+                        mark_link_health(code, True)
+                        verified += 1
+                    elif update_tracked_link_target(code, target_url):
+                        updated += 1
+                    continue
+            create_tracked_link(target_url, anime_name=anime_name, title=title, image_url=image_url)
+            created += 1
 
         return jsonify({
             "ok": True,
+            "verified": verified,
             "updated": updated,
             "created": created,
             "skipped": skipped,
