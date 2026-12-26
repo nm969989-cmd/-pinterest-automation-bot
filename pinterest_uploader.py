@@ -4,6 +4,7 @@ import time
 import threading
 import datetime
 import html as _html
+import urllib.parse
 from email.utils import parsedate_to_datetime
 import requests
 from config import PINTEREST_ACCESS_TOKEN, PINTEREST_BOARD_ID, DRY_RUN, MAKE_WEBHOOK_URL
@@ -51,7 +52,11 @@ def find_pin_in_rss(needles: list[str], since_utc: datetime.datetime) -> str:
         link_m = re.search(r"<link>(.*?)</link>", item, flags=re.S)
         date_m = re.search(r"<pubDate>(.*?)</pubDate>", item, flags=re.S)
         try:
-            pub = parsedate_to_datetime(date_m.group(1).strip()).replace(tzinfo=None) if date_m else None
+            pub_dt = parsedate_to_datetime(date_m.group(1).strip()) if date_m else None
+            if pub_dt is not None:
+                pub = pub_dt.astimezone(datetime.timezone.utc).replace(tzinfo=None) if pub_dt.tzinfo else pub_dt
+            else:
+                pub = None
         except Exception:
             pub = None
         if pub and pub < since_utc - datetime.timedelta(minutes=5):
@@ -148,12 +153,12 @@ _VERIFY_INTERVAL  = 10  # seconds between polling attempts
 # Module-level board ID cache so we only fetch once per session
 _resolved_board_id: str = ""
 
-# ── Make.com health tracking ──────────────────────────────────────────────────
-# Counts consecutive Make.com 400 failures across posting slots.
-# Resets to 0 on any success. Triggers a Telegram admin alert after 2 failures
-# so the user knows to activate the scenario — before a full day is missed.
-_make_consecutive_failures: int = 0
-_make_alert_sent: bool = False  # Only send one alert per "down" period
+# ── Webhook health tracking (keyed by provider name) ──────────────────────────
+# Counts consecutive webhook failures per provider across posting slots.
+# Resets to 0 on any success. Triggers a Telegram admin alert on failure so
+# the user knows to reactivate the scenario/applet — before a full day is missed.
+_webhook_consecutive_failures: dict[str, int] = {}
+_webhook_alert_sent: dict[str, bool] = {}  # Only send one alert per "down" period per provider
 
 
 def check_make_health() -> bool:
@@ -176,11 +181,11 @@ def check_make_health() -> bool:
     Called periodically by the scheduler (every 6 h) so problems surface
     BEFORE a posting slot is missed.
     """
-    global _make_alert_sent
     import runtime_config as _rc
     webhook_url = _rc.get_effective_webhook_url()
     if not webhook_url:
         return True  # Not using webhook — nothing to check
+    provider = _rc.get_webhook_provider_name(webhook_url)
     if _rc.is_ifttt_webhook(webhook_url):
         # IFTTT maker webhooks actually EXECUTE on HTTP GET!
         # Never GET-probe IFTTT or it will fire blank pins and drain free credits.
@@ -192,27 +197,27 @@ def check_make_health() -> bool:
         res = requests.get(webhook_url, timeout=10)
         is_healthy = res.status_code in (200, 201, 204, 405)
         if is_healthy:
-            if _make_alert_sent:
+            if _webhook_alert_sent.get(provider, False):
                 # Recovered — send a "back online" notification
                 try:
                     from telegram_bot import notify_admin
-                    notify_admin("✅ *Make.com Webhook Recovered*\n\nThe scenario is active again and accepting pins.")
+                    notify_admin(f"✅ *{provider} Webhook Recovered*\n\nThe webhook is active again and accepting pins.")
                 except Exception:
                     pass
-            _make_alert_sent = False
-            logger.info(f"[Make.com] Health check ✅ — webhook is active (HTTP {res.status_code}).")
+            _webhook_alert_sent[provider] = False
+            logger.info(f"[{provider}] Health check ✅ — webhook is active (HTTP {res.status_code}).")
             return True
         else:
             logger.warning(
-                f"[Make.com] Health check ❌ — HTTP {res.status_code}: {res.text[:80]}. "
-                f"Scenario may be INACTIVE. Go to make.com and activate it."
+                f"[{provider}] Health check ❌ — HTTP {res.status_code}: {res.text[:80]}. "
+                f"Webhook scenario/applet may be INACTIVE."
             )
-            if not _make_alert_sent:
-                _make_alert_sent = True
+            if not _webhook_alert_sent.get(provider, False):
+                _webhook_alert_sent[provider] = True
                 try:
                     from telegram_bot import notify_admin
                     notify_admin(
-                        "🚨 *Make.com Scenario is DOWN*\n\n"
+                        f"🚨 *{provider} Scenario is DOWN*\n\n"
                         f"Health check failed: HTTP {res.status_code} — scenario is likely *Inactive*.\n\n"
                         "📋 *Fix now (30 seconds):*\n"
                         "1. Open [make.com](https://make.com)\n"
@@ -225,7 +230,7 @@ def check_make_health() -> bool:
                     pass
             return False
     except Exception as e:
-        logger.warning(f"[Make.com] Health check failed with exception: {e}")
+        logger.warning(f"[{provider}] Health check failed with exception: {e}")
         return False
 
 def get_board_id_dynamically(headers):
@@ -445,9 +450,9 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
         logger.error("[Webhook] No webhook URL configured in env or runtime_config")
         return False
 
-    # Enforce IFTTT Free credit cap (40 credits/pin = ~25 pins/month)
+    # Enforce IFTTT Free credit cap (40 credits/pin = ~25 pins/month) for ANY IFTTT URL
     is_ifttt = _rc.is_ifttt_webhook(webhook_url)
-    if is_ifttt and not webhook_url_override:
+    if is_ifttt:
         usage = _rc.get_ifttt_usage()
         if usage["daily_cap"] == 0 or usage["today"] >= usage["daily_cap"]:
             logger.info(
@@ -474,12 +479,13 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
     # Resolve the board ID — auto-fetch if PINTEREST_BOARD_ID is empty
     resolved_board = _resolve_board_id(board_id)
 
+    hook_variant = "default"
     if is_ifttt:
         # IFTTT Webhooks ("Receive a web request") expects value1/value2/value3
         try:
             from ifttt_hooks import format_ifttt_description
             ifttt_desc, hook_variant = format_ifttt_description(
-                title=title, description=description, anime_name=anime_name, record_impression=True
+                title=title, description=description, anime_name=anime_name, record_impression=False
             )
         except Exception:
             ifttt_desc = f"{title[:100]}\n\n{description[:380]}".strip() if description else title[:100]
@@ -519,6 +525,20 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
                         _rc.record_ifttt_pin_sent()
                     except Exception:
                         pass
+                    if hook_variant and hook_variant != "default":
+                        try:
+                            from ifttt_hooks import record_hook_impression
+                            record_hook_impression(hook_variant)
+                        except Exception:
+                            pass
+                        # Persist variant by tracked link code so /r/<code> click handler records real CTR
+                        try:
+                            _code_m = re.search(r"/(?:r|p)/([A-Za-z0-9_-]+)", pinterest_link or "")
+                            if _code_m:
+                                from database import set_metadata
+                                set_metadata(f"hook_var_{_code_m.group(1)}", hook_variant)
+                        except Exception:
+                            pass
                 logger.info(
                     f"[{provider_name}] Webhook accepted (HTTP {res.status_code}), pin queued for creation: '{title}'"
                     + (f" (attempt {attempt})" if attempt > 1 else "")
@@ -528,73 +548,82 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
                     resolved_board = _resolve_board_id(board_id)
                     pin_confirmed = verify_pin_created(title, board_id=resolved_board)
                     if pin_confirmed:
-                        logger.info(f"[Make.com] Pin CONFIRMED LIVE on Pinterest: '{title}'")
+                        logger.info(f"[{provider_name}] Pin CONFIRMED LIVE on Pinterest: '{title}'")
                         try:
                             import threading as _threading
                             from ghost_pin_checker import run_ghost_check_and_notify
+                            encoded_q = urllib.parse.quote_plus(title[:30])
                             _ghost_thread = _threading.Thread(
                                 target=run_ghost_check_and_notify,
-                                args=(f"https://www.pinterest.com/search/pins/?q={title[:30]}", title),
+                                args=(f"https://www.pinterest.com/search/pins/?q={encoded_q}", title),
                                 daemon=True,
                                 name="GhostPinCheck",
                             )
                             _ghost_thread.start()
                         except Exception as _ge:
-                            logger.debug(f"[Make.com] Ghost check launch failed (non-critical): {_ge}")
+                            logger.debug(f"[{provider_name}] Ghost check launch failed (non-critical): {_ge}")
                     else:
                         logger.warning(
-                            f"[Make.com] Pin not yet visible via Pinterest API. "
-                            f"Check make.com → History tab if the scenario encountered an error. "
+                            f"[{provider_name}] Pin not yet visible via Pinterest API. "
                             f"Starting background RSS verification."
                         )
                         verify_pin_via_rss_async(title, anime_name, description)
                 else:
-                    # Make.com webhook mode (no Pinterest developer API token).
-                    # "Accepted" only means Make RECEIVED the data — NOT that the
+                    # Webhook mode (no Pinterest developer API token).
+                    # "Accepted" only means the provider RECEIVED the data — NOT that the
                     # pin exists. Never claim "live" here; verify via RSS instead.
                     pin_confirmed = _make_response_confirms_pin(res)
                     if pin_confirmed:
-                        logger.info(f"[Make.com] Scenario returned a Pinterest pin id — CONFIRMED: '{title}'")
+                        logger.info(f"[{provider_name}] Webhook returned a Pinterest pin id — CONFIRMED: '{title}'")
                     else:
                         logger.info(
-                            f"[Make.com] Webhook accepted (unverified): '{title}'. "
+                            f"[{provider_name}] Webhook accepted (unverified): '{title}'. "
                             f"Starting background RSS verification."
                         )
                         verify_pin_via_rss_async(title, anime_name, description)
 
                 return (image_url, pin_confirmed)
             elif res.status_code == 400:
-                # HTTP 400 = scenario is INACTIVE or task queue is full
+                # HTTP 400 = scenario/applet is INACTIVE or task queue is full
                 logger.warning(
-                    f"[Make.com] Attempt {attempt}/3 failed: HTTP 400 — "
-                    f"scenario is likely INACTIVE or queue is full. "
-                    f"Go to make.com and activate your Pinterest scenario. "
+                    f"[{provider_name}] Attempt {attempt}/3 failed: HTTP 400 — "
+                    f"webhook scenario/applet is likely INACTIVE or queue is full. "
                     f"Response: {res.text[:100]}"
                 )
             else:
                 logger.warning(
-                    f"[Make.com] Attempt {attempt}/3 failed: "
+                    f"[{provider_name}] Attempt {attempt}/3 failed: "
                     f"HTTP {res.status_code} {res.text[:100]}"
                 )
         except Exception as e:
-            logger.warning(f"[Make.com] Attempt {attempt}/3 exception: {e}")
+            logger.warning(f"[{provider_name}] Attempt {attempt}/3 exception: {e}")
 
-    logger.error(f"[Make.com] All 3 attempts failed for '{title}'. Pin will retry next slot.")
-    # Increment persistent failure counter so health checker knows we're degraded
-    global _make_consecutive_failures, _make_alert_sent
-    _make_consecutive_failures += 1
-    if _make_consecutive_failures >= 1 and not _make_alert_sent:
-        _make_alert_sent = True
-        try:
-            from telegram_bot import notify_admin
-            notify_admin(
-                f"🚨 *Make.com Down — {_make_consecutive_failures} Consecutive Failure(s)*\n\n"
-                "Pins are not posting. Scenario is likely *Inactive*.\n\n"
+    logger.error(f"[{provider_name}] All 3 attempts failed for '{title}'. Pin will retry next slot.")
+    # Increment persistent failure counter keyed by provider so health checker knows we're degraded
+    fail_count = _webhook_consecutive_failures.get(provider_name, 0) + 1
+    _webhook_consecutive_failures[provider_name] = fail_count
+    if fail_count >= 1 and not _webhook_alert_sent.get(provider_name, False):
+        _webhook_alert_sent[provider_name] = True
+        fix_steps = (
+            "📋 *Fix (30 seconds):*\n"
+            "1. Open [ifttt.com](https://ifttt.com) → My Applets\n"
+            "2. Check your *pinterest_pin* applet is *Connected*\n"
+            "3. Verify Pinterest account link & credit balance\n"
+            if is_ifttt
+            else (
                 "📋 *Fix (30 seconds):*\n"
                 "1. Open [make.com](https://make.com)\n"
                 "2. Click your *Integration Webhooks, Pinterest* scenario\n"
                 "3. Toggle to *Active*\n"
-                "4. Click *Delete old data*\n\n"
+                "4. Click *Delete old data*\n"
+            )
+        )
+        try:
+            from telegram_bot import notify_admin
+            notify_admin(
+                f"🚨 *{provider_name} Down — {fail_count} Consecutive Failure(s)*\n\n"
+                f"Pins are not posting. Webhook scenario/applet may be *Inactive*.\n\n"
+                f"{fix_steps}\n"
                 "Bot will retry automatically on next slot."
             )
         except Exception:
@@ -669,10 +698,10 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
         if result is not False:
             # result is (image_url, pin_confirmed) tuple
             image_url, pin_confirmed = result
-            # Success — reset failure counter (must use global, not local variable)
-            global _make_consecutive_failures, _make_alert_sent
-            _make_consecutive_failures = 0
-            _make_alert_sent = False
+            # Success — reset failure counter for this provider
+            primary_prov = _rc.get_webhook_provider_name(primary_webhook)
+            _webhook_consecutive_failures[primary_prov] = 0
+            _webhook_alert_sent[primary_prov] = False
             mark_file_uploaded(filename, title, anime_name, image_url if isinstance(image_url, str) else "")
             # Return "live" only when verified by Pinterest API, else "queued"
             return "live" if pin_confirmed else "queued"

@@ -24,19 +24,17 @@ def check_image_url_status(url: str, timeout: int = 8) -> int:
         return 0
     headers = {"User-Agent": "Animanoizing-ImageChecker/1.0"}
     try:
-        res = requests.head(url, headers=headers, timeout=timeout, allow_redirects=True)
-        if res.status_code == 405:
-            res = requests.get(
-                url,
-                headers={**headers, "Range": "bytes=0-1"},
-                timeout=timeout,
-                stream=True,
-                allow_redirects=True,
-            )
-            code = res.status_code
-            res.close()
-            return code
-        return res.status_code
+        with requests.head(url, headers=headers, timeout=timeout, allow_redirects=True) as res:
+            if res.status_code != 405:
+                return res.status_code
+        with requests.get(
+            url,
+            headers={**headers, "Range": "bytes=0-1"},
+            timeout=timeout,
+            stream=True,
+            allow_redirects=True,
+        ) as res:
+            return res.status_code
     except Exception:
         return 0
 

@@ -34,8 +34,8 @@ from circuit_breaker import is_cooling_down, trip_breaker
 logger = get_logger(__name__)
 
 # Maximum workers for parallel crossposting.
-# 12 platforms — one thread each. Bounded to avoid overwhelming the network.
-_MAX_CROSSPOST_WORKERS = 12
+# 14 platforms — one thread each. Bounded to avoid overwhelming the network.
+_MAX_CROSSPOST_WORKERS = 14
 
 
 
@@ -618,7 +618,7 @@ def dispatch_all_crossposts(pin: dict, image_path: str, pin_url: str = "") -> di
     if getattr(config, "BLUESKY_ENABLED", False):
         platform_tasks["bluesky"] = lambda: _post_bluesky(filename, title, description, link, public_img_url, image_path, is_stealth, config, pin_url=resolved_pin_url, anime_name=anime_name)
     if getattr(config, "RAINDROP_ENABLED", False):
-        platform_tasks["raindrop"] = lambda: _post_raindrop(filename, title, description, link, original_image_url, image_path, config, pin_url=resolved_pin_url, anime_name=anime_name)
+        platform_tasks["raindrop"] = lambda: _post_raindrop(filename, title, description, link, public_img_url or original_image_url, image_path, config, pin_url=resolved_pin_url, anime_name=anime_name)
     if getattr(config, "MASTODON_ENABLED", False):
         platform_tasks["mastodon"] = lambda: _post_mastodon(filename, title, description, link, public_img_url, image_path, is_stealth, config, pin_url=resolved_pin_url, anime_name=anime_name)
     if getattr(config, "FREEIMAGE_ENABLED", False):

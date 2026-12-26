@@ -340,7 +340,7 @@ def _build_search_link(search_query: str = "", anime_name: str = "", character_n
     Affiliate tag is still applied (amazon.com IN affiliate tags work cross-domain
     via the Amazon Associates program).
     """
-    clean_char = clean_character_name(character_name) if character_name else ""
+    clean_char = clean_character_name(character_name, anime_name=anime_name) if character_name else ""
     clean_anime = _sanitize_anime_name(anime_name) if anime_name else ""
 
     if clean_char and clean_anime and clean_anime.lower() != "anime":
@@ -377,10 +377,10 @@ def build_displate_url(anime_name: str, character_name: str = "", title: str = "
     import config
 
     clean_anime = _sanitize_anime_name(anime_name) if anime_name else "Anime"
-    clean_char = clean_character_name(character_name) if character_name else ""
+    clean_char = clean_character_name(character_name, anime_name=clean_anime) if character_name else ""
     if not clean_char and title:
         raw_char = title.split(" - ")[0].strip().split()[0] if " - " in title else title.strip().split()[0]
-        clean_char = clean_character_name(raw_char)
+        clean_char = clean_character_name(raw_char, anime_name=clean_anime)
 
     query = f"{clean_char} {clean_anime}".strip() if clean_char else clean_anime
     encoded = urllib.parse.quote_plus(query)
@@ -413,16 +413,16 @@ def build_aliexpress_involve_url(anime_name: str = "", character_name: str = "",
         return ""
 
     clean_anime = _sanitize_anime_name(anime_name) if anime_name else "Anime"
-    clean_char = clean_character_name(character_name) if character_name else ""
+    clean_char = clean_character_name(character_name, anime_name=clean_anime) if character_name else ""
     query = f"{clean_char} {clean_anime} figure poster".strip() if clean_char else f"{clean_anime} merch figure"
     target_search = f"https://www.aliexpress.com/wholesale?SearchText={urllib.parse.quote_plus(query)}"
     encoded_target = urllib.parse.quote(target_search, safe="")
 
     if "{url}" in base_link:
         return base_link.replace("{url}", encoded_target)
-    if "url=" in base_link:
-        parsed = urllib.parse.urlsplit(base_link)
-        params = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    parsed = urllib.parse.urlsplit(base_link)
+    params = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    if "url" in params:
         params["url"] = [target_search]
         new_query = urllib.parse.urlencode(params, doseq=True)
         return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
@@ -469,11 +469,11 @@ def generate_amazon_link(anime_name: str, character_name: str = "", title: str =
     try:
         # Sanitize anime name and character name
         clean_name = _sanitize_anime_name(anime_name)
-        clean_char = clean_character_name(character_name)
+        clean_char = clean_character_name(character_name, anime_name=clean_name)
 
         if not clean_char and title:
             raw_char = title.split(" - ")[0].strip().split()[0] if " - " in title else title.strip().split()[0]
-            clean_char = clean_character_name(raw_char)
+            clean_char = clean_character_name(raw_char, anime_name=clean_name)
 
         # Build search query for ASIN lookup
         product = random.choice(_PRODUCT_TYPES)
@@ -546,10 +546,10 @@ def resolve_to_direct_link(link: str, anime_name: str = "", character_name: str 
       4. Guarantees the user ALWAYS lands on Amazon with buyable products.
     """
     clean_name = _sanitize_anime_name(anime_name) if anime_name else "Anime"
-    clean_char = clean_character_name(character_name) if character_name else ""
+    clean_char = clean_character_name(character_name, anime_name=clean_name) if character_name else ""
     if not clean_char and title:
         raw_char = title.split(" - ")[0].strip().split()[0] if " - " in title else title.strip().split()[0]
-        clean_char = clean_character_name(raw_char)
+        clean_char = clean_character_name(raw_char, anime_name=clean_name)
 
     if not link:
         return _build_search_link("", anime_name=clean_name, character_name=clean_char)
@@ -645,10 +645,10 @@ def preflight_validate_destination(url: str, anime_name: str = "", character_nam
     Only known-dead ASINs (in _DEAD_ASINS set) are replaced with search links.
     """
     clean_name = _sanitize_anime_name(anime_name) if anime_name else "Anime"
-    clean_char = clean_character_name(character_name) if character_name else ""
+    clean_char = clean_character_name(character_name, anime_name=clean_name) if character_name else ""
     if not clean_char and title:
         raw_char = title.split(" - ")[0].strip().split()[0] if " - " in title else title.strip().split()[0]
-        clean_char = clean_character_name(raw_char)
+        clean_char = clean_character_name(raw_char, anime_name=clean_name)
 
     # Layer 1: resolve tracker + dead ASIN check + tag enforcement
     resolved = resolve_to_direct_link(url, anime_name=clean_name, character_name=clean_char, title=title)

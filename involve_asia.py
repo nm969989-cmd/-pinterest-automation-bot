@@ -10,7 +10,6 @@ Provides:
 
 import datetime
 import time
-import urllib.parse
 import requests
 from logger import get_logger
 import config
@@ -68,10 +67,16 @@ def get_shopee_country_offer(country_code: str = "", explicit_merchant: str = ""
 
 def count_configured_shopee_countries() -> int:
     """Count how many of MY, SG, PH, ID have a Shopee Involve Asia URL configured."""
-    return sum(
-        1 for _, _, cfg_attr, _ in SHOPEE_COUNTRY_META.values()
-        if (getattr(config, cfg_attr, "") or "").strip()
-    )
+    count = 0
+    for cc, (_, _, cfg_attr, _) in SHOPEE_COUNTRY_META.items():
+        try:
+            from runtime_config import get_effective_shopee_url
+            url = get_effective_shopee_url(cc)
+        except Exception:
+            url = (getattr(config, cfg_attr, "") or "").strip()
+        if url:
+            count += 1
+    return count
 
 
 def _authenticate(force: bool = False) -> str:
@@ -92,8 +97,9 @@ def _authenticate(force: bool = False) -> str:
             timeout=10,
         )
         payload = resp.json() if resp.content else {}
+        data_obj = payload.get("data")
         token = (
-            payload.get("data", {}).get("token")
+            (data_obj.get("token") if isinstance(data_obj, dict) else "")
             or payload.get("token")
             or ""
         )
@@ -176,7 +182,13 @@ def fetch_conversions(days: int = 30, use_cache: bool = True) -> dict:
         if not resp.ok:
             return {"ok": False, "error": payload.get("message") or f"HTTP {resp.status_code}"}
 
-        rows = (payload.get("data") or {}).get("data") or payload.get("data") or []
+        data_obj = payload.get("data")
+        if isinstance(data_obj, dict):
+            rows = data_obj.get("data") or []
+        elif isinstance(data_obj, list):
+            rows = data_obj
+        else:
+            rows = []
         if not isinstance(rows, list):
             rows = []
 

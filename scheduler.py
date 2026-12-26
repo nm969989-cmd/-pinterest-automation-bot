@@ -149,16 +149,15 @@ def get_upcoming_slot_times(count: int = 5) -> list[str]:
     e.g. ['Today @ 06:17 PM IST (in ~3h 41m)', 'Tomorrow @ ~09:00 AM IST', ...]
     Used by the /queue Telegram command to display exact posting times.
     """
-    now_utc = datetime.datetime.utcnow()
     now_ist = _ist_now()
-    today_utc = now_utc.date()
+    today_ist_date = now_ist.date()
 
     jittered_utc = _get_jittered_times_utc()
     slots = []
 
-    # Check today's remaining jittered slots (converted to IST)
+    # Check today's remaining jittered slots (anchored to IST date to match UTC slots across midnight)
     for (h, m) in jittered_utc:
-        slot_utc = datetime.datetime(today_utc.year, today_utc.month, today_utc.day, h, m)
+        slot_utc = datetime.datetime(today_ist_date.year, today_ist_date.month, today_ist_date.day, h, m)
         slot_ist = slot_utc + datetime.timedelta(hours=5, minutes=30)
         if slot_ist > now_ist:
             mins_away = int((slot_ist - now_ist).total_seconds() / 60)
@@ -200,19 +199,22 @@ def get_slot_diagnostics() -> dict:
     try:
         with _get_conn() as conn:
             rows = conn.execute(
-                "SELECT title, uploaded_at FROM uploaded_files WHERE uploaded_at LIKE ? ORDER BY uploaded_at ASC",
-                (f"{today_str}%",)
+                "SELECT title, uploaded_at FROM uploaded_files "
+                "WHERE date(uploaded_at, '+5 hours', '+30 minutes') = ? "
+                "ORDER BY uploaded_at ASC",
+                (today_str,)
             ).fetchall()
             today_uploads = [{"title": r[0] or "", "time": (r[1] or "")} for r in rows]
     except Exception:
         pass
 
     jittered_utc = _get_jittered_times_utc()
+    today_ist_date = datetime.date.fromisoformat(today_str)
     slots = []
     next_slot_info = None
 
     for i, (h, m) in enumerate(jittered_utc):
-        slot_utc = datetime.datetime.utcnow().replace(hour=h, minute=m, second=0, microsecond=0)
+        slot_utc = datetime.datetime(today_ist_date.year, today_ist_date.month, today_ist_date.day, h, m)
         slot_ist = slot_utc + datetime.timedelta(hours=5, minutes=30)
         is_past = slot_ist < now_ist
 
@@ -548,6 +550,8 @@ class PinScheduler:
                             imgbb_ok=None, imgbb_url: str = "",
                             imagekit_ok=None, imagekit_url: str = "",
                             imgpile_ok=None, imgpile_url: str = "",
+                            nostr_ok=None, nostr_url: str = "",
+                            diigo_ok=None, diigo_url: str = "",
                             pin_live: bool = True,
 
                             image_url: str = ""):
@@ -597,6 +601,10 @@ class PinScheduler:
                 imagekit_url=imagekit_url,
                 imgpile_ok=imgpile_ok,
                 imgpile_url=imgpile_url,
+                nostr_ok=nostr_ok,
+                nostr_url=nostr_url,
+                diigo_ok=diigo_ok,
+                diigo_url=diigo_url,
                 pin_live=pin_live,
 
                 image_url=image_url,
@@ -858,24 +866,28 @@ class PinScheduler:
             try:
                 _iso_week = now.strftime("%Y-W%W")
                 from database import get_metadata, set_metadata
-                if get_metadata("last_image_prune_week", "") != _iso_week:
-                    set_metadata("last_image_prune_week", _iso_week)
-                    def _weekly_prune():
+                _pt = getattr(self, "_prune_thread", None)
+                if get_metadata("last_image_prune_week", "") != _iso_week and not (_pt and _pt.is_alive()):
+                    def _weekly_prune(_wk=_iso_week):
                         try:
                             from image_pruner import prune_dead_images
                             prune_dead_images(dry_run=False, limit=40)
+                            set_metadata("last_image_prune_week", _wk)
                         except Exception as _pe:
                             logger.debug(f"[ImagePruner] Weekly prune failed: {_pe}")
-                    threading.Thread(target=_weekly_prune, daemon=True, name="WeeklyImagePrune").start()
-                if get_metadata("last_dead_rescue_week", "") != _iso_week:
-                    set_metadata("last_dead_rescue_week", _iso_week)
-                    def _weekly_rescue():
+                    self._prune_thread = threading.Thread(target=_weekly_prune, daemon=True, name="WeeklyImagePrune")
+                    self._prune_thread.start()
+                _rt = getattr(self, "_rescue_thread", None)
+                if get_metadata("last_dead_rescue_week", "") != _iso_week and not (_rt and _rt.is_alive()):
+                    def _weekly_rescue(_wk=_iso_week):
                         try:
                             from dead_letter_rescuer import rescue_transient_dead_letters
                             rescue_transient_dead_letters(dry_run=False, limit=20)
+                            set_metadata("last_dead_rescue_week", _wk)
                         except Exception as _re:
                             logger.debug(f"[DeadLetterRescuer] Weekly rescue failed: {_re}")
-                    threading.Thread(target=_weekly_rescue, daemon=True, name="WeeklyDeadRescue").start()
+                    self._rescue_thread = threading.Thread(target=_weekly_rescue, daemon=True, name="WeeklyDeadRescue")
+                    self._rescue_thread.start()
             except Exception as _wk_e:
                 logger.debug(f"[Scheduler] Weekly maintenance check skipped: {_wk_e}")
 
@@ -1075,7 +1087,7 @@ class PinScheduler:
                                             )
                                             new_count = increment_retry_count(pin["id"])
                                             if new_count >= 3:
-                                                move_to_dead_letter(pin, fail_reason=f"Image re-download failed 3x: {re_err}")
+                                                move_to_dead_letter({**pin, "retry_count": new_count}, fail_reason=f"Image re-download failed 3x: {re_err}")
                                                 remove_queued_pin(pin["id"])
                                                 logger.error(
                                                     f"[Scheduler] Dropped pin after 3 failed re-downloads: '{pin['title']}'"
@@ -1109,7 +1121,7 @@ class PinScheduler:
                                     if new_count >= 3:
                                         # Without this the same unrecoverable pin is returned
                                         # first on every slot and blocks the whole queue.
-                                        move_to_dead_letter(pin, fail_reason="Image file missing and no CDN URL stored")
+                                        move_to_dead_letter({**pin, "retry_count": new_count}, fail_reason="Image file missing and no CDN URL stored")
                                         remove_queued_pin(pin["id"])
                                         logger.error(
                                             f"[Scheduler] Dead-lettered unrecoverable pin: '{pin['title']}'"
@@ -1310,6 +1322,10 @@ class PinScheduler:
                                             imagekit_url=cp_res.get("imagekit_url", ""),
                                             imgpile_ok=cp_res.get("imgpile_ok"),
                                             imgpile_url=cp_res.get("imgpile_url", ""),
+                                            nostr_ok=cp_res.get("nostr_ok"),
+                                            nostr_url=cp_res.get("nostr_url", ""),
+                                            diigo_ok=cp_res.get("diigo_ok"),
+                                            diigo_url=cp_res.get("diigo_url", ""),
                                         )
 
                                     except Exception as _notify_err:
@@ -1342,7 +1358,7 @@ class PinScheduler:
                                     MAX_RETRIES = 3
                                     new_count = increment_retry_count(pin["id"])
                                     if new_count >= MAX_RETRIES:
-                                        move_to_dead_letter(pin, fail_reason=f"Pinterest upload failed {MAX_RETRIES} times")
+                                        move_to_dead_letter({**pin, "retry_count": new_count}, fail_reason=f"Pinterest upload failed {MAX_RETRIES} times")
                                         remove_queued_pin(pin["id"])
                                         logger.error(
                                             f"[Scheduler] Pin dead-lettered after {MAX_RETRIES} upload failures: '{pin['title']}'"

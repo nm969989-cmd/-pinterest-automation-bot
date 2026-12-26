@@ -19,7 +19,8 @@ import config
 
 logger = get_logger(__name__)
 
-REVENUE_PER_CLICK = float(getattr(config, "REVENUE_PER_CLICK_INR", 25.0))
+def _get_revenue_per_click() -> float:
+    return float(getattr(config, "REVENUE_PER_CLICK_INR", 25.0))
 
 
 def _ist_today() -> str:
@@ -52,9 +53,10 @@ def refresh_revenue_log(date_str: str = None) -> int:
                 GROUP BY anime_name
             """, (date_str,)).fetchall()
 
+            rate = _get_revenue_per_click()
             total_clicks = 0
             for anime_name, clicks in rows:
-                est_revenue = round(clicks * REVENUE_PER_CLICK, 2)
+                est_revenue = round(clicks * rate, 2)
                 # Atomic upsert using UNIQUE(date_ist, anime_name)
                 conn.execute("""
                     INSERT INTO revenue_log (date_ist, anime_name, clicks, est_revenue)
@@ -145,7 +147,7 @@ def build_revenue_dashboard(days: int = 30) -> str:
 
     lines.extend([
         "",
-        f"_Rate: ₹{REVENUE_PER_CLICK}/click (estimated commission)._",
+        f"_Rate: ₹{_get_revenue_per_click()}/click (estimated commission)._",
         "_Use `/revenue 7` for weekly view, `/revenue 30` for monthly._",
     ])
     return "\n".join(lines)

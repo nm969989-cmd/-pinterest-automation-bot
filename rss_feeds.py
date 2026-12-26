@@ -9,8 +9,16 @@ Supports Pinterest's Auto-Publish RSS Feed (up to 200 free Pins/day per feed):
 
 import datetime as _dt
 import html as _html
+import re as _re
 from email.utils import format_datetime as _fmt_dt
 from logger import get_logger
+
+_XML_CTRL_RE = _re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _clean_xml_text(value: str) -> str:
+    """Strip XML 1.0 illegal control characters before escaping."""
+    return _XML_CTRL_RE.sub("", str(value or ""))
 
 logger = get_logger(__name__)
 
@@ -59,7 +67,7 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
     """
     base = (base_url or "https://pinterest-automation-bot.onrender.com").rstrip("/")
     g_filter = (genre or "").strip().lower()
-    fetch_limit = max(limit, 150) if g_filter else limit
+    fetch_limit = max(limit, 300) if g_filter else limit
 
     rows = []
     try:
@@ -91,10 +99,10 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
             continue
 
         link_url = f"{base}/p/{code}"
-        safe_title = _html.escape(str(title)[:100])
-        safe_desc = _html.escape(f"{anime_name} — {title}. Curated 4K anime wallpaper & merch hub.")
-        safe_link = _html.escape(link_url)
-        safe_img = _html.escape(image_url, quote=True)
+        safe_title = _html.escape(_clean_xml_text(title)[:100])
+        safe_desc = _html.escape(_clean_xml_text(f"{anime_name} — {title}. Curated 4K anime wallpaper & merch hub."))
+        safe_link = _html.escape(_clean_xml_text(link_url))
+        safe_img = _html.escape(_clean_xml_text(image_url), quote=True)
         pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)
         if created_at:
             try:
@@ -232,19 +240,22 @@ def backfill_tracked_links(limit: int = 60) -> int:
         logger.debug(f"[RSS-Backfill] Query failed: {e}")
         return 0
 
+    existing_imgs = set()
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            ex_rows = conn.execute(
+                "SELECT image_url FROM tracked_links WHERE image_url IS NOT NULL AND image_url != ''"
+            ).fetchall()
+            existing_imgs = {str(r[0]).strip() for r in ex_rows if r[0]}
+    except Exception:
+        existing_imgs = set()
+
     for pin in candidates:
-        before = False
         img = (pin.get("image_url") or "").strip()
-        if not img.startswith(("http://", "https://")):
+        if not img.startswith(("http://", "https://")) or img in existing_imgs:
             continue
-        try:
-            from database import _get_conn
-            with _get_conn() as conn:
-                before = bool(
-                    conn.execute("SELECT 1 FROM tracked_links WHERE image_url = ? LIMIT 1", (img,)).fetchone()
-                )
-        except Exception:
-            pass
-        if not before and seed_tracked_link_for_pin(pin):
+        if seed_tracked_link_for_pin(pin):
+            existing_imgs.add(img)
             seeded += 1
     return seeded

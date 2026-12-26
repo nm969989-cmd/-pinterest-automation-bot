@@ -2058,7 +2058,7 @@ def get_next_queued_pin(today_str: str) -> dict | None:
         row = conn.execute("""
             SELECT id, post_id, image_path, title, description, link,
                    anime_name, image_url, priority, board_id, is_organic,
-                   sha256, phash
+                   sha256, phash, retry_count
             FROM pin_queue
             WHERE scheduled_date <= ?
             ORDER BY priority DESC, id ASC
@@ -2083,6 +2083,7 @@ def get_next_queued_pin(today_str: str) -> dict | None:
         "is_organic": is_organic,
         "sha256": row[11] or "" if len(row) > 11 else "",
         "phash": row[12] or "" if len(row) > 12 else "",
+        "retry_count": row[13] or 0 if len(row) > 13 else 0,
     }
 
 
@@ -2626,7 +2627,7 @@ def _lookup_asin_metadata(conn, asin: str) -> tuple[str, str, str]:
     try:
         r = conn.execute(
             "SELECT anime_name, title, image_url FROM pin_queue "
-            "WHERE amazon_link LIKE ? ORDER BY id DESC LIMIT 1",
+            "WHERE link LIKE ? ORDER BY id DESC LIMIT 1",
             (f"%{asin}%",),
         ).fetchone()
         if r and (r[0] or r[1]):

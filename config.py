@@ -232,9 +232,10 @@ GHOST_REVIVER_MAX_BATCH    = int(os.getenv("GHOST_REVIVER_MAX_BATCH", "3"))
 def validate_config():
     # Pinterest token is optional when Make.com webhook is configured
     if not MAKE_WEBHOOK_URL and not PINTEREST_ACCESS_TOKEN:
-        raise ValueError(
-            "Missing required config: set either MAKE_WEBHOOK_URL (recommended, instant) "
-            "or PINTEREST_ACCESS_TOKEN in your .env file."
+        print(
+            "[config] WARNING: Neither MAKE_WEBHOOK_URL nor PINTEREST_ACCESS_TOKEN is set. "
+            "Direct publishing disabled until configured via env or /setwebhook "
+            "(RSS Auto-Publish /feed.xml remains available)."
         )
 
     if not TELEGRAM_CHANNELS:

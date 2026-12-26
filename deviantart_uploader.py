@@ -249,9 +249,13 @@ def post_to_deviantart(
                     break
                 access_token = new_token
                 headers["Authorization"] = f"Bearer {access_token}"
-                with open(upload_file, "rb") as img_f:
-                    files = {"item": (os.path.basename(upload_file), img_f, mime_type)}
-                    r = requests.post(stash_url, headers=headers, data=stash_data, files=files, timeout=45)
+                try:
+                    with open(upload_file, "rb") as img_f:
+                        files = {"item": (os.path.basename(upload_file), img_f, mime_type)}
+                        r = requests.post(stash_url, headers=headers, data=stash_data, files=files, timeout=45)
+                except Exception as e:
+                    logger.warning(f"[DeviantArt] Sta.sh retry network error (attempt {attempt}): {e}")
+                    continue
 
             if r.status_code != 200:
                 if r.status_code == 429:
@@ -260,7 +264,11 @@ def post_to_deviantart(
                 logger.warning(f"[DeviantArt] Sta.sh submit failed (attempt {attempt}): HTTP {r.status_code} - {r.text[:120]}")
                 continue
 
-            resp_json = r.json()
+            try:
+                resp_json = r.json()
+            except ValueError as e:
+                logger.warning(f"[DeviantArt] Sta.sh returned invalid JSON (attempt {attempt}): {e}")
+                continue
             itemid = resp_json.get("itemid")
             if not itemid:
                 logger.warning(f"[DeviantArt] Sta.sh returned no itemid: {resp_json}")
@@ -276,7 +284,11 @@ def post_to_deviantart(
                 "agree_tos": 1,
             }
 
-            pr = requests.post(publish_url, headers=headers, data=publish_data, timeout=30)
+            try:
+                pr = requests.post(publish_url, headers=headers, data=publish_data, timeout=30)
+            except Exception as e:
+                logger.warning(f"[DeviantArt] Publish network error (attempt {attempt}): {e}")
+                continue
             if pr.status_code == 401:
                 logger.info("[DeviantArt] 401 Unauthorized on publish. Refreshing token...")
                 new_token = _refresh_token(DEVIANTART_CLIENT_ID, DEVIANTART_CLIENT_SECRET, stale_token=access_token)
@@ -286,10 +298,18 @@ def post_to_deviantart(
                     break
                 access_token = new_token
                 headers["Authorization"] = f"Bearer {access_token}"
-                pr = requests.post(publish_url, headers=headers, data=publish_data, timeout=30)
+                try:
+                    pr = requests.post(publish_url, headers=headers, data=publish_data, timeout=30)
+                except Exception as e:
+                    logger.warning(f"[DeviantArt] Publish retry network error (attempt {attempt}): {e}")
+                    continue
 
             if pr.status_code == 200:
-                p_json = pr.json()
+                try:
+                    p_json = pr.json()
+                except ValueError as e:
+                    logger.warning(f"[DeviantArt] Publish returned invalid JSON (attempt {attempt}): {e}")
+                    continue
                 deviation_url = p_json.get("url", f"https://www.deviantart.com/muthelyrics (id: {p_json.get('deviationid', '')})")
                 logger.info(f"[DeviantArt] Published successfully! URL: {deviation_url}")
                 success = True
@@ -458,6 +478,9 @@ def build_deviantart_auth_url(redirect_uri: str) -> Tuple[str, str]:
         "redirect_uri": redirect_uri,
         "ts": time.time(),
     }
+    now_ts = payload["ts"]
+    for _k in [k for k, v in _pending_oauth_states.items() if (now_ts - float(v.get("ts", 0))) > _OAUTH_STATE_TTL_SEC]:
+        _pending_oauth_states.pop(_k, None)
     _pending_oauth_states[state] = payload
     try:
         from database import set_metadata
@@ -485,6 +508,9 @@ def consume_deviantart_oauth_state(state: str) -> Optional[dict]:
     """
     if not state:
         return None
+    now_ts = time.time()
+    for _k in [k for k, v in _pending_oauth_states.items() if (now_ts - float(v.get("ts", 0))) > _OAUTH_STATE_TTL_SEC]:
+        _pending_oauth_states.pop(_k, None)
     data = _pending_oauth_states.pop(state, None)
     if not data:
         try:

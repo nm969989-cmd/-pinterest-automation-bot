@@ -9,10 +9,12 @@ sufficient impressions.
 
 import json
 import random
+import threading
 from logger import get_logger
 import runtime_config
 
 logger = get_logger(__name__)
+_stats_lock = threading.Lock()
 
 KEY_HOOK_STATS = "runtime_ifttt_hook_stats"
 
@@ -87,17 +89,19 @@ def pick_hook_variant(stats_override: dict = None) -> str:
 def record_hook_impression(variant: str) -> None:
     if variant not in HOOK_TEMPLATES:
         return
-    stats = _load_stats()
-    stats[variant]["impressions"] += 1
-    _save_stats(stats)
+    with _stats_lock:
+        stats = _load_stats()
+        stats[variant]["impressions"] += 1
+        _save_stats(stats)
 
 
 def record_hook_click(variant: str) -> None:
     if variant not in HOOK_TEMPLATES:
         return
-    stats = _load_stats()
-    stats[variant]["clicks"] += 1
-    _save_stats(stats)
+    with _stats_lock:
+        stats = _load_stats()
+        stats[variant]["clicks"] += 1
+        _save_stats(stats)
 
 
 def format_ifttt_description(

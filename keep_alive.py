@@ -75,7 +75,7 @@ def pinterest_verify_file(token):
         expected = get_effective_domain_verify()
     except Exception:
         expected = ""
-    if not expected or (token != expected and not expected.startswith(token)):
+    if not expected or (token != expected and not (len(token) >= 8 and expected.startswith(token))):
         return "Not Found", 404
     safe_tok = _html.escape(expected, quote=True)
     body = (
@@ -251,6 +251,14 @@ def redirect_link(code):
         if not is_bot and not is_flood:
             # Record click with merchant and country code for real human visitors (throttled)
             record_link_click(code, user_agent, referrer, merchant=effective_merchant, country=country)
+            try:
+                from database import get_metadata
+                hook_variant = get_metadata(f"hook_var_{code}", "")
+                if hook_variant:
+                    from ifttt_hooks import record_hook_click
+                    record_hook_click(hook_variant)
+            except Exception:
+                pass
             today_total = count_clicks_today()
 
             source = _extract_traffic_source(referrer)
@@ -283,13 +291,14 @@ def redirect_link(code):
             ali_url = build_aliexpress_involve_url(anime_name=anime_name, title=title)
             if ali_url:
                 return redirect(ali_url, code=302)
-            # Fall back to Amazon if Involve Asia link is not configured yet
+            # Fall back to Amazon below if Involve Asia link is not configured yet
 
         elif merchant == "shopee" or merchant.startswith("shopee_"):
             from involve_asia import get_shopee_country_offer
             _, _, shopee_url = get_shopee_country_offer(country, explicit_merchant=merchant)
             if shopee_url:
                 return redirect(shopee_url, code=302)
+            # Fall back to Amazon below if Shopee offer URL is not configured
 
         elif merchant == "ad":
             import config as _cfg
@@ -304,32 +313,41 @@ def redirect_link(code):
                     ad_url = raw_ad
             if ad_url and ad_url.startswith(("http://", "https://")):
                 return redirect(ad_url, code=302)
+            # Fall back to Amazon below if direct ad URL is not configured
 
         elif merchant == "wallpaper":
-            if image_url:
+            if image_url and image_url.startswith(("http://", "https://")):
                 return redirect(image_url, code=302)
-            return redirect(target_amazon_url, code=302)
+            if (
+                target_amazon_url
+                and target_amazon_url.startswith(("http://", "https://"))
+                and f"/r/{code}" not in target_amazon_url
+                and f"/p/{code}" not in target_amazon_url
+                and "onrender.com" not in target_amazon_url
+            ):
+                return redirect(target_amazon_url, code=302)
+            # Fall back to Amazon below if no safe wallpaper/target URL exists
 
-        else: # Amazon (Geo-Targeted)
-            if amz_domain != "www.amazon.com":
-                # Regional storefront (IN, DE, UK, CA, JP, FR) with local tag
-                clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime collectible")
+        # Amazon (Geo-Targeted) — also serves as safe fallback when another merchant URL is empty
+        if amz_domain != "www.amazon.com":
+            # Regional storefront (IN, DE, UK, CA, JP, FR) with local tag
+            clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime collectible")
+            import urllib.parse
+            encoded = urllib.parse.quote_plus(f"{clean_anime} scale figure collectible poster".strip())
+            regional_url = f"https://{amz_domain}/s?k={encoded}&tag={amz_tag}&sort=review-rank"
+            return redirect(regional_url, code=302)
+        else:
+            # Amazon US / Global in $ USD (OneLink-compatible)
+            dest = target_amazon_url or f"https://www.amazon.com/s?k=anime+merchandise+poster+figure&tag={amz_tag}&sort=review-rank"
+            if "/r/" in dest or "/p/" in dest or f"/r/{code}" in dest or f"/p/{code}" in dest or "onrender.com" in dest:
+                from database import get_tracked_target_url
+                dest = get_tracked_target_url(dest)
+            if "/r/" in dest or "/p/" in dest or f"/r/{code}" in dest or f"/p/{code}" in dest or "onrender.com" in dest:
+                clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime merchandise")
                 import urllib.parse
-                encoded = urllib.parse.quote_plus(f"{clean_anime} scale figure collectible poster".strip())
-                regional_url = f"https://{amz_domain}/s?k={encoded}&tag={amz_tag}&sort=review-rank"
-                return redirect(regional_url, code=302)
-            else:
-                # Amazon US / Global in $ USD (OneLink-compatible)
-                dest = target_amazon_url or f"https://www.amazon.com/s?k=anime+merchandise+poster+figure&tag={amz_tag}&sort=review-rank"
-                if "/r/" in dest or "/p/" in dest or code in dest or "onrender.com" in dest:
-                    from database import get_tracked_target_url
-                    dest = get_tracked_target_url(dest)
-                if "/r/" in dest or "/p/" in dest or code in dest or "onrender.com" in dest:
-                    clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime merchandise")
-                    import urllib.parse
-                    encoded = urllib.parse.quote_plus(f"{clean_anime} merchandise poster figure".strip())
-                    dest = f"https://www.amazon.com/s?k={encoded}&tag={amz_tag}&sort=review-rank"
-                return redirect(dest, code=302)
+                encoded = urllib.parse.quote_plus(f"{clean_anime} merchandise poster figure".strip())
+                dest = f"https://www.amazon.com/s?k={encoded}&tag={amz_tag}&sort=review-rank"
+            return redirect(dest, code=302)
 
     except Exception as e:
         from config import AMAZON_AFFILIATE_TAG_US, AMAZON_AFFILIATE_TAG
@@ -486,8 +504,10 @@ def bridge_page(code):
 
     # Dynamic URLs through tracker (logs merchant click)
     import html as _html
+    import urllib.parse as _urlparse
     from config import APP_BASE_URL
     base = (APP_BASE_URL or "").rstrip("/")
+    encoded_code = _urlparse.quote(code, safe="")
     country = get_visitor_country(request)
     is_india = (country == "IN")
 
@@ -496,22 +516,24 @@ def bridge_page(code):
     safe_img_url = _html.escape(image_url, quote=True) if image_url and image_url.startswith(("http://", "https://")) else ""
 
     if is_india:
-        amazon_cta = f"{base}/r/{code}?m=amazon_in" if base else target_amazon_url
+        amazon_cta = f"{base}/r/{encoded_code}?m=amazon_in" if base else target_amazon_url
         amazon_btn_title = "Shop on Amazon India (₹)"
         amazon_btn_sub = "Fast Delivery · COD & UPI Available"
     else:
-        amazon_cta = f"{base}/r/{code}?m=amazon_us" if base else target_amazon_url
+        amazon_cta = f"{base}/r/{encoded_code}?m=amazon_us" if base else target_amazon_url
         amazon_btn_title = "Shop on Amazon ($)"
         amazon_btn_sub = "Figures, Nendoroids, Manga & Collectibles"
+    safe_amazon_cta = _html.escape(amazon_cta, quote=True)
 
     from amazon_search import build_displate_url, build_aliexpress_involve_url
     raw_displate = build_displate_url(anime_name=anime_name, title=title)
-    displate_cta = f"{base}/r/{code}?m=displate" if base else raw_displate
+    displate_cta = f"{base}/r/{encoded_code}?m=displate" if base else raw_displate
+    safe_displate_cta = _html.escape(displate_cta, quote=True)
 
     raw_aliexpress = build_aliexpress_involve_url(anime_name=anime_name, title=title)
     aliexpress_btn_html = ""
     if raw_aliexpress:
-        aliexpress_cta = f"{base}/r/{code}?m=aliexpress" if base else raw_aliexpress
+        aliexpress_cta = f"{base}/r/{encoded_code}?m=aliexpress" if base else raw_aliexpress
         safe_ali_cta = _html.escape(aliexpress_cta, quote=True)
         aliexpress_btn_html = f"""
         <!-- Involve Asia: AliExpress Global -->
@@ -527,7 +549,7 @@ def bridge_page(code):
     shopee_key, shopee_label, raw_shopee = get_shopee_country_offer(country)
     shopee_btn_html = ""
     if raw_shopee:
-        shopee_cta = f"{base}/r/{code}?m={shopee_key}" if base else raw_shopee
+        shopee_cta = f"{base}/r/{encoded_code}?m={shopee_key}" if base else raw_shopee
         safe_shopee_cta = _html.escape(shopee_cta, quote=True)
         shopee_btn_html = f"""
         <!-- Involve Asia: Geo-Targeted Shopee SEA -->
@@ -539,11 +561,12 @@ def bridge_page(code):
           </span>
         </a>"""
 
-    wallpaper_cta = f"{base}/dl/{code}" if base else f"/dl/{code}"
+    wallpaper_cta = f"{base}/dl/{encoded_code}" if base else f"/dl/{encoded_code}"
+    safe_wallpaper_cta = _html.escape(wallpaper_cta, quote=True)
 
     # Optional Monetization Slots (Ad / Telegram Channel / Ko-fi Pack)
     import config as _cfg
-    ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=code)
+    ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=encoded_code)
 
     tg_ch_url = getattr(_cfg, "TELEGRAM_PUBLIC_CHANNEL_URL", "")
     tg_btn_html = ""
@@ -811,7 +834,7 @@ def bridge_page(code):
       <div class="options-grid">
         {shopee_btn_html}
         <!-- Option 1: Amazon Merch -->
-        <a class="btn-option btn-amazon" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
+        <a class="btn-option btn-amazon" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
           <span class="icon">🛒</span>
           <span class="btn-text">
             <span class="btn-title">{amazon_btn_title}</span>
@@ -820,7 +843,7 @@ def bridge_page(code):
         </a>
 
         <!-- Option 2: Displate Metal Poster -->
-        <a class="btn-option btn-displate" href="{displate_cta}" rel="sponsored noopener" target="_blank">
+        <a class="btn-option btn-displate" href="{safe_displate_cta}" rel="sponsored noopener" target="_blank">
           <span class="icon">🖼️</span>
           <span class="btn-text">
             <span class="btn-title">Metal Wall Poster (Displate)</span>
@@ -830,7 +853,7 @@ def bridge_page(code):
         {aliexpress_btn_html}
 
         <!-- Option 3: Free 4K Wallpaper -->
-        <a class="btn-option btn-wallpaper" href="{wallpaper_cta}">
+        <a class="btn-option btn-wallpaper" href="{safe_wallpaper_cta}">
           <span class="icon">📱</span>
           <span class="btn-text">
             <span class="btn-title">Download 4K Wallpaper (Free)</span>
@@ -884,21 +907,25 @@ def wallpaper_download_page(code):
 
     _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="4K Download + Ad")
 
+    import urllib.parse as _urlparse
+    encoded_code = _urlparse.quote(code, safe="")
     base = (getattr(_cfg, "APP_BASE_URL", "") or "").rstrip("/")
     country = get_visitor_country(request)
     is_india = (country == "IN")
     amazon_cta = (
-        f"{base}/r/{code}?m=amazon_in" if (base and is_india)
-        else (f"{base}/r/{code}?m=amazon_us" if base else (target_amazon_url or "https://www.amazon.com"))
+        f"{base}/r/{encoded_code}?m=amazon_in" if (base and is_india)
+        else (f"{base}/r/{encoded_code}?m=amazon_us" if base else (target_amazon_url or "https://www.amazon.com"))
     )
+    safe_amazon_cta = _html.escape(amazon_cta, quote=True)
     from amazon_search import build_displate_url, build_aliexpress_involve_url
     raw_displate = build_displate_url(anime_name=anime_name, title=title)
-    displate_cta = f"{base}/r/{code}?m=displate" if base else raw_displate
+    displate_cta = f"{base}/r/{encoded_code}?m=displate" if base else raw_displate
+    safe_displate_cta = _html.escape(displate_cta, quote=True)
 
     raw_aliexpress = build_aliexpress_involve_url(anime_name=anime_name, title=title)
     aliexpress_btn_html = ""
     if raw_aliexpress:
-        ali_href = _html.escape(f"{base}/r/{code}?m=aliexpress" if base else raw_aliexpress, quote=True)
+        ali_href = _html.escape(f"{base}/r/{encoded_code}?m=aliexpress" if base else raw_aliexpress, quote=True)
         aliexpress_btn_html = (
             f'<a class="btn btn-aliexpress" href="{ali_href}" rel="sponsored noopener" target="_blank">'
             f'🛍️ Shop {safe_anime} on AliExpress (Global)</a>'
@@ -908,15 +935,15 @@ def wallpaper_download_page(code):
     shopee_key, shopee_label, raw_shopee = get_shopee_country_offer(country)
     shopee_btn_html = ""
     if raw_shopee:
-        sh_href = _html.escape(f"{base}/r/{code}?m={shopee_key}" if base else raw_shopee, quote=True)
+        sh_href = _html.escape(f"{base}/r/{encoded_code}?m={shopee_key}" if base else raw_shopee, quote=True)
         shopee_btn_html = (
             f'<a class="btn btn-shopee" href="{sh_href}" rel="sponsored noopener" target="_blank">'
             f'🧡 Shop on {_html.escape(shopee_label)}</a>'
         )
 
-    ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=code)
+    ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=encoded_code)
 
-    dl_href = safe_img_url or amazon_cta
+    dl_href = safe_img_url or safe_amazon_cta
     preview_html = (
         f'<div class="art-preview"><img src="{safe_img_url}" alt="{safe_title}" /></div>'
         if safe_img_url else ""
@@ -1020,11 +1047,11 @@ def wallpaper_download_page(code):
         {'⏳ Unlocking 4K Download in ' + str(wait_sec) + 's…' if wait_sec > 0 else '⬇️ Download 4K Wallpaper Now'}
       </a>
       {shopee_btn_html}
-      <a class="btn btn-merch" href="{amazon_cta}" rel="sponsored noopener" target="_blank">
+      <a class="btn btn-merch" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
         🛒 Shop {safe_anime} Figures &amp; Merch
       </a>
       {aliexpress_btn_html}
-      <a class="btn btn-displate" href="{displate_cta}" rel="sponsored noopener" target="_blank">
+      <a class="btn btn-displate" href="{safe_displate_cta}" rel="sponsored noopener" target="_blank">
         🖼️ Metal Wall Poster (Displate)
       </a>
     </div>

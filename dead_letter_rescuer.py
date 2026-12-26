@@ -6,11 +6,14 @@ temporary/cap issues (e.g., IFTTT cap, HTTP 429/502/503/504, timeout,
 webhook outage) while permanently skipping bad/deleted images (404, invalid).
 """
 
+import datetime
+import re
+import sqlite3
 from logger import get_logger
 
 logger = get_logger(__name__)
 
-# Substrings in fail_reason considered transient / recoverable
+# Substrings / keywords in fail_reason considered transient / recoverable
 TRANSIENT_REASON_KEYWORDS = (
     "ifttt",
     "cap",
@@ -24,7 +27,6 @@ TRANSIENT_REASON_KEYWORDS = (
     "504",
     "500",
     "webhook",
-    "401",
     "inactiveconsumer",
     "temporarily",
 )
@@ -32,6 +34,7 @@ TRANSIENT_REASON_KEYWORDS = (
 # Permanent errors that should NOT be auto-rescued
 PERMANENT_REASON_KEYWORDS = (
     "404",
+    "401",
     "not found",
     "file missing",
     "invalid image",
@@ -39,15 +42,24 @@ PERMANENT_REASON_KEYWORDS = (
     "duplicate",
 )
 
+_TRANSIENT_RE = re.compile(
+    r"(?:" + "|".join(r"\b" + re.escape(k) + r"\b" for k in TRANSIENT_REASON_KEYWORDS) + r")",
+    re.IGNORECASE,
+)
+
+
+def _today_ist() -> str:
+    return (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+
 
 def is_recoverable_reason(fail_reason: str) -> bool:
     """Return True if a dead-letter failure reason looks transient/recoverable."""
     reason = (fail_reason or "").strip().lower()
     if not reason:
-        return True  # Older dead-letter rows without reason can be retried once
+        return False
     if any(p in reason for p in PERMANENT_REASON_KEYWORDS):
         return False
-    return any(t in reason for t in TRANSIENT_REASON_KEYWORDS)
+    return bool(_TRANSIENT_RE.search(reason))
 
 
 def rescue_transient_dead_letters(dry_run: bool = False, limit: int = 20) -> dict:
@@ -72,6 +84,7 @@ def rescue_transient_dead_letters(dry_run: bool = False, limit: int = 20) -> dic
     rescued = 0
     skipped = 0
     titles = []
+    sched_date = _today_ist()
 
     for r in rows:
         row_id, post_id, image_path, title, description, link, anime_name, image_url, reason = r
@@ -80,6 +93,7 @@ def rescue_transient_dead_letters(dry_run: bool = False, limit: int = 20) -> dic
             continue
 
         safe_title = title or "Untitled Pin"
+        safe_post_id = (post_id or "").strip() or f"rescued_{row_id}"
         titles.append(safe_title[:60])
         if dry_run:
             rescued += 1
@@ -91,22 +105,26 @@ def rescue_transient_dead_letters(dry_run: bool = False, limit: int = 20) -> dic
                     """
                     INSERT INTO pin_queue (
                         post_id, image_path, title, description, link,
-                        anime_name, image_url, retry_count
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+                        anime_name, image_url, priority, scheduled_date, retry_count
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
                     """,
                     (
-                        post_id or "",
+                        safe_post_id,
                         image_path or "",
                         safe_title,
                         description or "",
                         link or "",
                         anime_name or "",
                         image_url or "",
+                        sched_date,
                     ),
                 )
                 conn.execute("DELETE FROM dead_letter_queue WHERE id = ?", (row_id,))
                 conn.commit()
             rescued += 1
+        except sqlite3.IntegrityError as ie:
+            logger.info(f"[DeadLetterRescuer] Skipping duplicate post_id '{safe_post_id}' for '{safe_title}': {ie}")
+            skipped += 1
         except Exception as e:
             logger.warning(f"[DeadLetterRescuer] Failed to rescue '{safe_title}': {e}")
             skipped += 1

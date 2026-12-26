@@ -146,6 +146,14 @@ services:
         sync: false
       - key: INVOLVE_ASIA_SHOPEE_ID_URL
         sync: false
+      - key: FALLBACK_WEBHOOK_URL
+        sync: false
+      - key: IFTTT_MAX_PINS_PER_DAY
+        value: "1"
+      - key: PINTEREST_DOMAIN_VERIFY
+        sync: false
+      - key: KOFI_PACK_URL
+        sync: false
 
 
 

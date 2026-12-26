@@ -409,11 +409,18 @@ def format_health_report(diag: dict, is_scheduled: bool = False) -> str:
         cb_lines = [f"  • {p.capitalize()}: 🟡 Cooldown Active ({info['remaining_hours']}h left — {info['reason']})" for p, info in all_cooldowns.items()]
         cb_section = "🛡️ Platform Circuit Breakers (Cooldown Active):\n" + "\n".join(cb_lines) + "\n\n"
     else:
-        cb_section = "🛡️ Platform Circuit Breakers:\n  • Status: 🟢 All Clear (All 7 platforms active & protected)\n\n"
+        cb_section = "🛡️ Platform Circuit Breakers:\n  • Status: 🟢 All Clear (All active platforms protected)\n\n"
+
+    # Dynamically resolve webhook provider label (IFTTT / Make.com / Zapier)
+    try:
+        import runtime_config as _rc
+        _wh_label = f"{_rc.get_webhook_provider_name()} Webhook"
+    except Exception:
+        _wh_label = "Webhook"
 
     # Dynamically build integrations section showing only active/enabled services
     integration_items = [
-        f"  • Make.com Webhook   : {diag['webhook_status']}",
+        f"  • {_wh_label:<19}: {diag['webhook_status']}",
         f"  • Watermark Cleaner  : {diag.get('watermark_status', 'N/A')}",
     ]
     if getattr(config, "BLUESKY_ENABLED", False):

@@ -8,10 +8,12 @@ Telegram without editing Render environment variables or redeploying.
 
 import datetime
 import os
+import threading
 from logger import get_logger
 import config
 
 logger = get_logger(__name__)
+_ifttt_counter_lock = threading.Lock()
 
 # Keys persisted in SQLite bot_metadata
 KEY_WEBHOOK_URL          = "runtime_webhook_url"
@@ -206,10 +208,11 @@ def get_ifttt_usage() -> dict:
 
 def record_ifttt_pin_sent() -> dict:
     """Increment IFTTT daily and monthly counters after a successful trigger."""
-    now = _ist_now()
-    day_key = f"ifttt_count_{now.strftime('%Y-%m-%d')}"
-    month_key = f"ifttt_month_{now.strftime('%Y-%m')}"
-    usage = get_ifttt_usage()
-    set_setting(day_key, str(usage["today"] + 1), sync=False)
-    set_setting(month_key, str(usage["month"] + 1), sync=True)
-    return get_ifttt_usage()
+    with _ifttt_counter_lock:
+        now = _ist_now()
+        day_key = f"ifttt_count_{now.strftime('%Y-%m-%d')}"
+        month_key = f"ifttt_month_{now.strftime('%Y-%m')}"
+        usage = get_ifttt_usage()
+        set_setting(day_key, str(usage["today"] + 1), sync=False)
+        set_setting(month_key, str(usage["month"] + 1), sync=True)
+        return get_ifttt_usage()

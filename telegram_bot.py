@@ -467,11 +467,11 @@ def _build_accounts_message(
     ia_en = os.getenv("INVOLVE_ASIA_ENABLED", "true").lower() == "true"
     ia_pub = os.getenv("INVOLVE_ASIA_PUBLISHER_ID", "1110508").strip()
     ia_prop = os.getenv("INVOLVE_ASIA_PROPERTY_ID", "1569904").strip()
-    ia_ali = bool(os.getenv("INVOLVE_ASIA_ALIEXPRESS_URL", "").strip())
+    ia_ali = bool(_rc.get_effective_aliexpress_url())
     ia_api = bool(os.getenv("INVOLVE_ASIA_API_KEY", "").strip() and os.getenv("INVOLVE_ASIA_API_SECRET", "").strip())
     shopee_cnt = sum(
-        1 for k in ("INVOLVE_ASIA_SHOPEE_MY_URL", "INVOLVE_ASIA_SHOPEE_SG_URL", "INVOLVE_ASIA_SHOPEE_PH_URL", "INVOLVE_ASIA_SHOPEE_ID_URL")
-        if os.getenv(k, "").strip()
+        1 for cc in ("MY", "SG", "PH", "ID")
+        if _rc.get_effective_shopee_url(cc)
     )
     ia_icon = _flag_icon(ia_en, ia_ali)
     bridge_on = _rc.get_effective_bridge_mode()
@@ -596,7 +596,9 @@ async def cmd_accounts(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
 
 async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     if not _is_admin(update): return
-    make_status = "CONFIGURED" if os.getenv("MAKE_WEBHOOK_URL") else "NOT SET"
+    import runtime_config as _rc
+    eff_wh = _rc.get_effective_webhook_url()
+    make_status = f"CONFIGURED ({_rc.get_webhook_provider_name(eff_wh)})" if eff_wh else "NOT SET"
     await update.message.reply_text(
         "Animanoizing Bot - All Commands\n\n"
         "--- INFO ---\n"
@@ -626,8 +628,8 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/channels       - Monitored channels\n"
         "/ping           - Check bot is alive\n\n"
         "--- CROSS-POSTING & SEO ---\n"
-        "/crosspost      - Multi-platform status (All 11 connected platforms)\n"
-        "/backlinks      - Backlink SEO Waterfall counts across 11 platforms\n"
+        "/crosspost      - Multi-platform status (All connected platforms)\n"
+        "/backlinks      - Backlink SEO Waterfall counts across platforms\n"
         "/radar          - Viral Pin Surge Radar & live trending pins\n"
         "/spinoff <code> - Generate 2 Express Spinoff pins for a viral artwork\n"
         "/arena          - Are.na channel stats & block count\n"
@@ -694,11 +696,12 @@ async def cmd_status(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     m = rem // 60
     mode   = "DRY RUN" if _state["dry_run"] else "LIVE (posting to Pinterest!)"
     paused = "PAUSED" if _state["is_paused"] else "RUNNING"
-    make_url = os.getenv("MAKE_WEBHOOK_URL", "")
-    post_method = "Make.com Webhook" if make_url else "Pinterest API"
+    import runtime_config as _rc
+    make_url = _rc.get_effective_webhook_url()
+    post_method = f"{_rc.get_webhook_provider_name(make_url)} Webhook" if make_url else "Pinterest API"
     auto_label  = "AUTO-PILOT" if _state.get("auto_post", True) else "APPROVAL MODE (tap button)"
-    bridge_on   = os.getenv("BRIDGE_MODE_ENABLED", "false").lower() in ("true", "1", "yes")
-    ia_ready    = bool(os.getenv("INVOLVE_ASIA_ALIEXPRESS_URL", "").strip())
+    bridge_on   = _rc.get_effective_bridge_mode()
+    ia_ready    = bool(_rc.get_effective_aliexpress_url())
     bridge_line = f"Bridge   : {'ON (/p/ Showcase)' if bridge_on else 'OFF (Direct)'} | AliExpress: {'Ready' if ia_ready else 'Not Set'}\n"
     try:
         from database import get_organic_trust_stats
@@ -1334,8 +1337,8 @@ async def cmd_seo(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
                 anime_name = query
         else:
             last_pin = _state.get("last_pin")
-            if last_pin and last_pin.get("anime_name"):
-                anime_name = last_pin["anime_name"]
+            if last_pin and (last_pin.get("anime") or last_pin.get("anime_name")):
+                anime_name = last_pin.get("anime") or last_pin.get("anime_name")
 
         seo_title = build_multi_intent_title("Masterpiece Artwork", anime_name, character_name)
         tags = generate_multi_intent_tags(anime_name, character_name, target_count=13, include_disclosure=True)
@@ -1720,12 +1723,14 @@ async def _send_daily_report(chat_id):
 
         # Click & earnings stats
         try:
-            clicks = get_click_stats(days=1)
-            clicks_today = clicks.get("total_clicks", 0)
-            earnings_today = clicks.get("estimated_revenue_inr", 0.0)
+            clicks = get_click_stats()
+            clicks_today = clicks.get("today", 0)
+            est_rev_min = clicks.get("est_revenue_min", 0)
+            est_rev_max = clicks.get("est_revenue_max", 0)
         except Exception:
             clicks_today = 0
-            earnings_today = 0.0
+            est_rev_min = 0
+            est_rev_max = 0
 
         header = (
             f"🌙 Good Night! Daily Report — {today_display}\n"
@@ -1766,10 +1771,10 @@ async def _send_daily_report(chat_id):
 
 
         revenue_section = ""
-        if clicks_today > 0 or earnings_today > 0:
+        if clicks_today > 0 or est_rev_max > 0:
             revenue_section = (
                 f"💰 Affiliate Performance (Today):\n"
-                f"  • Clicks: {clicks_today}  |  Est. Revenue: ₹{earnings_today:,.2f}\n\n"
+                f"  • Clicks: {clicks_today}  |  Est. Revenue (7d): ₹{est_rev_min:,.0f} - ₹{est_rev_max:,.0f}\n\n"
             )
 
         if count == 0:
@@ -2775,7 +2780,11 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     """
     if not _is_admin(update): return
     msg = update.effective_message
+    pin = None
+    image_path = ""
+    uploaded = False
     try:
+        import config
         import requests as _req
         from telegram_listener import download_image
         from image_processor import process_image
@@ -2849,6 +2858,7 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
                 f"[TG BOT] /post_now: Dropping stale pin (CDN expired): '{pin['title']}'"
             )
             stale_dropped += 1
+            pin = None
             # pin already popped — just continue loop
         else:
             # Exhausted all pins without finding a good one
@@ -2913,6 +2923,7 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         success = bool(pin_status)  # tri-state: "live" / "queued" / False
 
         if success:
+            uploaded = True
             _state["posts_today"] = _state.get("posts_today", 0) + 1
             _state["posts_total"] = _state.get("posts_total", 0) + 1
             remaining = get_queue_counts()["total"]
@@ -3003,6 +3014,18 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
             logger.warning(f"[TG BOT] /post_now: upload failed for '{pin['title']}' — re-queued.")
 
     except Exception as e:
+        if pin and not uploaded:
+            try:
+                enqueue_pin(
+                    post_id=pin["post_id"], image_path=image_path or pin.get("image_path", ""),
+                    title=pin["title"], description=pin["description"],
+                    link=pin["link"], anime_name=pin["anime_name"],
+                    image_url=pin.get("image_url", ""),
+                    board_id=pin.get("board_id", ""),
+                    priority=pin.get("priority", 1), scheduled_date="",
+                )
+            except Exception as _rq_err:
+                logger.warning(f"[TG BOT] /post_now failed to re-queue pin after error: {_rq_err}")
         await msg.reply_text(f"Error during /post_now: {e}")
         logger.error(f"[TG BOT] post_now error: {e}", exc_info=True)
 
@@ -3014,7 +3037,8 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
 async def cmd_autopilot(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     """Toggle between fully automatic posting and Telegram approval mode."""
     if not _is_admin(update): return
-    make_url = os.getenv("MAKE_WEBHOOK_URL", "")
+    import runtime_config as _rc
+    make_url = _rc.get_effective_webhook_url()
     if not make_url:
         await update.message.reply_text(
             "Make.com Webhook is not configured yet.\n\n"
@@ -3047,7 +3071,8 @@ async def cmd_autopilot(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
 async def cmd_testpost(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     """Immediately send a test pin via Make.com webhook using the last processed image."""
     if not _is_admin(update): return
-    make_url = os.getenv("MAKE_WEBHOOK_URL", "")
+    import runtime_config as _rc
+    make_url = _rc.get_effective_webhook_url()
     if not make_url:
         await update.message.reply_text(
             "Make.com webhook URL is not set.\n"
@@ -3508,7 +3533,7 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
         try:
             from viral_radar import generate_spinoff_pins
             res = generate_spinoff_pins(code, count=2)
-            await query.message.reply_text(
+            _spinoff_text = (
                 f"🔥 *Spinoff Pins Activated!*\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"🎨 Anime: *{res['anime_name']}*\n"
@@ -3517,6 +3542,10 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                 f"🚀 Total Active Spinoffs: *{res['total']}*\n\n"
                 f"Scheduled at Express Priority (#1) to ride the active Pinterest surge!"
             )
+            try:
+                await query.message.reply_text(_spinoff_text, parse_mode="Markdown")
+            except Exception:
+                await query.message.reply_text(_spinoff_text)
         except Exception as e:
             await query.message.reply_text(f"❌ Spinoff error: {e}")
 
@@ -3529,15 +3558,19 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
             anime = link_data.get("anime_name", "")
             boosted = boost_queue_priority_by_anime(anime, new_priority=2, limit=3)
             if boosted > 0:
-                await query.message.reply_text(
+                _boost_text = (
                     f"⚡ *Express Priority Granted!*\n"
                     f"Boosted *{boosted}* queued pin(s) for *{anime}* to Priority #1."
                 )
             else:
-                await query.message.reply_text(
+                _boost_text = (
                     f"ℹ️ No unposted pins for *{anime}* found in queue to boost.\n"
                     f"Tap *Spinoff 2 Pins Now* to auto-generate fresh express variations!"
                 )
+            try:
+                await query.message.reply_text(_boost_text, parse_mode="Markdown")
+            except Exception:
+                await query.message.reply_text(_boost_text)
         except Exception as e:
             await query.message.reply_text(f"❌ Boost error: {e}")
 
@@ -3559,7 +3592,7 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                 pint_v = v[1] if v else 0
                 clicks = c[0] if c else 0
                 ctr = round((clicks / max(1, tot_v)) * 100, 1)
-            await query.message.reply_text(
+            _analytics_text = (
                 f"📊 *Deep Pin Analytics for `{code}`*:\n"
                 f"  • Total Bridge Visits: *{tot_v}*\n"
                 f"  • From Pinterest Search: *{pint_v}* ({round(pint_v/max(1,tot_v)*100, 1)}%)\n"
@@ -3567,6 +3600,10 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                 f"  • Affiliate Clicks: *{clicks}*\n"
                 f"  • Conversion Rate: *{ctr}%* CTR"
             )
+            try:
+                await query.message.reply_text(_analytics_text, parse_mode="Markdown")
+            except Exception:
+                await query.message.reply_text(_analytics_text)
         except Exception as e:
             await query.message.reply_text(f"❌ Analytics lookup error: {e}")
 
@@ -4280,7 +4317,7 @@ def send_pin_approval_request(image_path: str, title: str, description: str, lin
 
 # -- Are.na Cross-Post Commands -----------------------------------------------
 
-async def cmd_arena(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_arena(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     """Show Are.na channel stats: block count, remaining quota, channel URL."""
     if not _is_admin(update):
         return
@@ -4325,7 +4362,7 @@ async def cmd_arena(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(msg)
 
 
-async def cmd_arena_test(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_arena_test(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     """Post a test block to Are.na channel to verify the token and channel work."""
     if not _is_admin(update):
         return
@@ -5843,7 +5880,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                 BotCommand("organic",       "80/20 Organic Trust Ratio & account health"),
                 BotCommand("summary",       "Today's multi-platform report (Auto: 10 PM)"),
                 BotCommand("digest",        "Daily performance & health digest (Auto: 9 PM)"),
-                BotCommand("crosspost",     "Multi-platform status across all 10 platforms"),
+                BotCommand("crosspost",     "Multi-platform status across all connected platforms"),
                 BotCommand("doctor",        "System health report (Auto: 3 days)"),
                 BotCommand("repairlinks",   "Audit & repair dead links (Auto: 1st of month)"),
                 BotCommand("healnow",       "Heal out-of-stock links now (Auto: 6 hrs)"),
