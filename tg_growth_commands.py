@@ -264,6 +264,21 @@ def make_growth_handlers(is_admin_fn):
             err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
             await update.message.reply_text(f"Ad Check Failed\n\n{err[:1500]}")
 
+    async def cmd_restore_backup(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import run_restore_backup
+
+        await update.message.reply_text("Running additive restore from latest InstaBox backup...")
+        res = await asyncio.to_thread(run_restore_backup, 45)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"Restore Complete (exit 0)\n\n{out}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(f"Restore Failed\n\n{err[:1500]}")
+
     return [
         ("rss_status", cmd_rss_status),
         ("rss_feeds", cmd_rss_feeds),
@@ -277,5 +292,6 @@ def make_growth_handlers(is_admin_fn):
         ("instabox_report", cmd_instabox_report),
         ("tag_sweep", cmd_tag_sweep),
         ("backup_now", cmd_backup_now),
+        ("restore_backup", cmd_restore_backup),
         ("check_ads", cmd_check_ads),
     ]

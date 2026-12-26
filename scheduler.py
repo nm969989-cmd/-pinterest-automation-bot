@@ -944,6 +944,31 @@ class PinScheduler:
                         )
                         self._instabox_backup_thread.start()
 
+                    # Daily InstaBox anomaly scanner (03:10 AM IST, deduplicated)
+                    _ian = getattr(self, "_instabox_anomaly_thread", None)
+                    if (
+                        _ist_now.hour == 3
+                        and 10 <= _ist_now.minute < 25
+                        and get_metadata("last_anomaly_scan_date", "") != _ist_day
+                        and not (_ian and _ian.is_alive())
+                    ):
+                        set_metadata("last_anomaly_scan_date", _ist_day)
+
+                        def _daily_ib_anomaly():
+                            try:
+                                from instabox_bridge import run_anomaly_scan
+                                from telegram_bot import notify_admin
+                                res = run_anomaly_scan(timeout_sec=45)
+                                if not res.get("ok"):
+                                    notify_admin(f"InstaBox Anomaly Alert:\n{(res.get('stdout') or res.get('error') or '')[:1000]}")
+                            except Exception as _ae:
+                                logger.warning(f"[InstaBox Anomaly] Failed: {_ae}")
+
+                        self._instabox_anomaly_thread = threading.Thread(
+                            target=_daily_ib_anomaly, daemon=True, name="DailyInstaBoxAnomaly"
+                        )
+                        self._instabox_anomaly_thread.start()
+
                     # Weekly InstaBox Price-History Digest (Sunday 09:30 AM IST, deduplicated)
                     _idg = getattr(self, "_instabox_digest_thread", None)
                     if (

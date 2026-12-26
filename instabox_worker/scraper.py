@@ -271,8 +271,36 @@ def load_watchlist(path: str, conn: sqlite3.Connection) -> list[dict]:
     return []
 
 
+def get_stock_velocity(conn: sqlite3.Connection, target_url: str, window: int = 5) -> tuple[int, int]:
+    """Return (oos_count, total_checks) over the most recent `window` checks."""
+    rows = conn.execute(
+        "SELECT in_stock FROM price_history WHERE target_url = ? ORDER BY id DESC LIMIT ?",
+        (target_url, window),
+    ).fetchall()
+    total = len(rows)
+    oos = sum(1 for r in rows if int(r[0] or 0) == 0)
+    return oos, total
+
+
+def extract_product_thumbnail(page) -> str:
+    """Grab public product image URL from #landingImage or og:image as dead-image fallback."""
+    try:
+        url = page.evaluate(
+            """() => {
+                const img = document.querySelector('#landingImage');
+                if (img && img.src && img.src.startsWith('http')) return img.src;
+                const og = document.querySelector('meta[property="og:image"]');
+                if (og && og.content && og.content.startsWith('http')) return og.content;
+                return '';
+            }"""
+        )
+        return str(url or "").strip()
+    except Exception:
+        return ""
+
+
 def check_products(
-    items: list[dict], conn: sqlite3.Connection
+    items: list[dict], conn: sqlite3.Connection, dead_image_codes: set[str] | None = None
 ) -> tuple[list[dict], list[str], dict, int, int]:
     verified_deals = []
     warnings = []
@@ -281,6 +309,7 @@ def check_products(
     deduped_count = 0
     swaps_used = 0
     seen_asins = set()
+    dead_set = dead_image_codes or set()
     now = datetime.now(timezone.utc).isoformat()
 
     with sync_playwright() as p:
@@ -381,16 +410,25 @@ def check_products(
                     f"| price={price} | prev={prev_price} | drop={drop_pct}% | dup={is_duplicate_asin} | {load_ms}ms"
                 )
 
+                oos_hits, vel_checks = get_stock_velocity(conn, url, window=5)
+                is_flaky = vel_checks >= 2 and oos_hits >= 2
+                replacement_img = ""
+                if code and code in dead_set and in_stock:
+                    replacement_img = extract_product_thumbnail(page)
+                    if replacement_img:
+                        print(f"[IMG_RESCUE] {code} -> {replacement_img[:70]}")
+
                 needs_match = is_generic_title(title) or ("/s?k=" in url)
                 refresh_title = bool(item.get("refresh_title"))
                 low_ticket = bool(price is not None and 0 < price < MIN_PRICE_USD)
-                if in_stock and not is_duplicate_asin:
+                if in_stock and not is_duplicate_asin and not is_flaky:
                     deal = {
                         "code": code,
                         "anime": anime,
                         "title": title,
                         "target_url": url,
                         "image_url": image_url,
+                        "replacement_image_url": replacement_img,
                         "price": price,
                         "prev_price": prev_price,
                         "is_price_drop": is_drop,
@@ -418,7 +456,7 @@ def check_products(
                             print(f"[{reason}] {anime} ({code}) -> direct /dp/ {rep['matched_title'][:60]}")
                     verified_deals.append(deal)
                 elif code and swaps_used < MAX_SWAPS_PER_RUN:
-                    reason = "DUP" if is_duplicate_asin else "OOS"
+                    reason = "DUP" if is_duplicate_asin else ("FLAKY" if is_flaky else "OOS")
                     swaps_used += 1
                     rep = find_verified_replacement(
                         page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
@@ -436,6 +474,7 @@ def check_products(
                             "matched_title": rep.get("matched_title", ""),
                             "target_url": rep["target_url"],
                             "image_url": image_url,
+                            "replacement_image_url": replacement_img,
                             "price": rep.get("price"),
                             "prev_price": None,
                             "is_price_drop": False,
@@ -492,7 +531,9 @@ def main() -> int:
         if not items:
             return 1
         dead_image_codes, img_warnings = audit_images(items)
-        deals, scan_warnings, region_summary, tags_fixed, deduped_count = check_products(items, conn)
+        deals, scan_warnings, region_summary, tags_fixed, deduped_count = check_products(
+            items, conn, dead_image_codes=set(dead_image_codes)
+        )
         all_warnings = (img_warnings + scan_warnings)[:20]
         rc = sync_to_render(deals, dead_image_codes, all_warnings, region_summary, deduped_count)
         swapped_cnt = sum(1 for d in deals if d.get("swapped"))

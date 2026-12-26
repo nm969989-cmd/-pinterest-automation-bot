@@ -21,6 +21,7 @@ def _get_base_url() -> str:
 
 def _inspect_page(page, url: str, warnings: list[str]) -> dict:
     console_errors: list[str] = []
+    bad_responses: list[str] = []
 
     def _on_console(msg):
         if getattr(msg, "type", "") == "error":
@@ -28,7 +29,15 @@ def _inspect_page(page, url: str, warnings: list[str]) -> dict:
             if text:
                 console_errors.append(text)
 
+    def _on_response(resp):
+        try:
+            if resp.status >= 400:
+                bad_responses.append(f"{resp.status} {resp.url[:120]}")
+        except Exception:
+            pass
+
     page.on("console", _on_console)
+    page.on("response", _on_response)
     try:
         resp = page.goto(url, wait_until="domcontentloaded", timeout=25000)
         status = resp.status if resp else 0
@@ -48,7 +57,9 @@ def _inspect_page(page, url: str, warnings: list[str]) -> dict:
         zero_slots = [s for s in (slot_info or []) if (s.get("height") or 0) <= 0]
         if zero_slots:
             warnings.append(f"{url}: {len(zero_slots)}/{len(slot_info)} ad slot(s) rendered with height <= 0")
-        if console_errors:
+        if bad_responses:
+            warnings.append(f"{url}: bad response(s): {'; '.join(bad_responses[:3])}")
+        elif console_errors:
             warnings.append(f"{url}: {len(console_errors)} console error(s): {console_errors[0]}")
 
         return {
@@ -56,6 +67,7 @@ def _inspect_page(page, url: str, warnings: list[str]) -> dict:
             "status": status,
             "ad_slots_found": len(slot_info or []),
             "zero_height_slots": len(zero_slots),
+            "bad_responses": bad_responses,
             "console_errors": console_errors,
         }
     except Exception as e:
@@ -65,11 +77,13 @@ def _inspect_page(page, url: str, warnings: list[str]) -> dict:
             "status": 0,
             "ad_slots_found": 0,
             "zero_height_slots": 0,
+            "bad_responses": bad_responses,
             "console_errors": [str(e)],
         }
     finally:
         try:
             page.remove_listener("console", _on_console)
+            page.remove_listener("response", _on_response)
         except Exception:
             pass
 

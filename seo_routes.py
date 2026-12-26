@@ -19,7 +19,7 @@ def build_sitemap_xml(base_url: str) -> str:
         "/privacy",
         "/feed.xml",
         "/feed/drops.xml",
-    ] + [f"/feed/{genre}.xml" for genre in SUPPORTED_GENRES]
+    ] + [f"/deals/{genre}" for genre in SUPPORTED_GENRES] + [f"/feed/{genre}.xml" for genre in SUPPORTED_GENRES]
 
     url_entries = []
     for path in paths:

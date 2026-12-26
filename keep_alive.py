@@ -607,6 +607,44 @@ def bridge_page(code):
         </div>
         """
 
+    # Fetch optional last_price for Pinterest Rich-Pin metadata
+    rich_price_meta = ""
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            pr = conn.execute(
+                "SELECT last_price FROM tracked_links WHERE code = ?", (code,)
+            ).fetchone()
+            if pr and pr[0] and float(pr[0]) > 0:
+                p_cur = "INR" if is_india else "USD"
+                rich_price_meta = (
+                    f'\n  <meta property="product:price:amount" content="{float(pr[0]):.2f}" />'
+                    f'\n  <meta property="product:price:currency" content="{p_cur}" />'
+                )
+    except Exception:
+        rich_price_meta = ""
+    safe_page_url = _html.escape(f"{base}/p/{encoded_code}" if base else f"/p/{encoded_code}", quote=True)
+    og_image_meta = (
+        f'\n  <meta property="og:image" content="{safe_img_url}" />'
+        if safe_img_url
+        else ""
+    )
+
+    # Smart Merchant-Priority Ordering: Amazon ALWAYS first; secondary ordered by country
+    displate_btn_html = f"""
+        <!-- Displate Metal Poster -->
+        <a class="btn-option btn-displate" href="{safe_displate_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🖼️</span>
+          <span class="btn-text">
+            <span class="btn-title">Metal Wall Poster (Displate)</span>
+            <span class="btn-sub">20-Year Steel Canvas · Magnetic Wall Mount</span>
+          </span>
+        </a>"""
+    if country in ("MY", "SG", "PH"):
+        secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
+    else:
+        secondary_merchants_html = f"{aliexpress_btn_html}\n{shopee_btn_html}\n{displate_btn_html}"
+
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -614,9 +652,13 @@ def bridge_page(code):
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{safe_title} | Anime Merch &amp; Art Hub</title>
   <meta name="description" content="Explore official {safe_anime} merchandise, steel posters, and 4K wallpaper." />
+  <meta property="og:site_name" content="Animanoizing" />
   <meta property="og:title" content="{safe_title}" />
   <meta property="og:description" content="Shop official {safe_anime} figures, metal posters &amp; download 4K wallpaper." />
-  <meta property="og:type" content="product" />
+  <meta property="og:url" content="{safe_page_url}" />
+  <meta property="og:type" content="product" />{og_image_meta}{rich_price_meta}
+  <meta property="product:availability" content="instock" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
   <style>
@@ -832,8 +874,7 @@ def bridge_page(code):
         Curated merchandise and artwork for {safe_anime} fans. Choose an option below:
       </p>
       <div class="options-grid">
-        {shopee_btn_html}
-        <!-- Option 1: Amazon Merch -->
+        <!-- Option 1: Amazon Merch (ALWAYS first) -->
         <a class="btn-option btn-amazon" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
           <span class="icon">🛒</span>
           <span class="btn-text">
@@ -841,18 +882,9 @@ def bridge_page(code):
             <span class="btn-sub">{amazon_btn_sub}</span>
           </span>
         </a>
+        {secondary_merchants_html}
 
-        <!-- Option 2: Displate Metal Poster -->
-        <a class="btn-option btn-displate" href="{safe_displate_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🖼️</span>
-          <span class="btn-text">
-            <span class="btn-title">Metal Wall Poster (Displate)</span>
-            <span class="btn-sub">20-Year Steel Canvas · Magnetic Wall Mount</span>
-          </span>
-        </a>
-        {aliexpress_btn_html}
-
-        <!-- Option 3: Free 4K Wallpaper -->
+        <!-- Free 4K Wallpaper -->
         <a class="btn-option btn-wallpaper" href="{safe_wallpaper_cta}">
           <span class="icon">📱</span>
           <span class="btn-text">
@@ -1325,17 +1357,22 @@ def _check_sync_auth(req):
     return True, None
 
 
-@app.route('/deals')
-def deals_page():
+def _render_deals_page(genre: str = ""):
     """
-    Live Verified In-Stock Anime Merch & Price Drops hub served directly from
-    tracked_links, with active ad slot and geo-routed /r/<code> buttons.
+    Shared renderer for /deals and niche /deals/<genre> pages served live from
+    tracked_links, with single non-collapsing ad slot and geo-routed /r/<code> links.
     """
     import html as _html
     import urllib.parse as _up
+    from rss_feeds import SUPPORTED_GENRES, classify_pin_genre
+
+    g_filter = (genre or "").strip().lower()
+    if g_filter and g_filter not in SUPPORTED_GENRES:
+        return "Genre not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
 
     base = (os.environ.get("APP_BASE_URL") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
     rows = []
+    fetch_limit = 200 if g_filter else 24
     try:
         from database import _get_conn
         with _get_conn() as conn:
@@ -1346,14 +1383,16 @@ def deals_page():
                     "FROM tracked_links "
                     "WHERE target_url IS NOT NULL AND target_url != '' "
                     "ORDER BY is_price_drop DESC, COALESCE(last_checked_at, '') DESC, id DESC "
-                    "LIMIT 24"
+                    "LIMIT ?",
+                    (fetch_limit,),
                 ).fetchall()
             except Exception:
                 rows = conn.execute(
                     "SELECT code, anime_name, title, image_url, NULL, 0, 0 "
                     "FROM tracked_links "
                     "WHERE target_url IS NOT NULL AND target_url != '' "
-                    "ORDER BY id DESC LIMIT 24"
+                    "ORDER BY id DESC LIMIT ?",
+                    (fetch_limit,),
                 ).fetchall()
     except Exception:
         rows = []
@@ -1363,13 +1402,18 @@ def deals_page():
         ad_slot = _build_ad_slot_html(_cfg, base=base, code="")
     except Exception:
         ad_slot = ""
+
     cards = []
     for r in rows:
         code = str(r[0] or "").strip()
         if not code:
             continue
-        anime = _html.escape(str(r[1] or "Anime"))
-        title = _html.escape(str(r[2] or "Anime Merch")[:90])
+        raw_anime = str(r[1] or "Anime")
+        raw_title = str(r[2] or "Anime Merch")
+        if g_filter and classify_pin_genre(raw_anime, raw_title) != g_filter:
+            continue
+        anime = _html.escape(raw_anime)
+        title = _html.escape(raw_title[:90])
         img_url = str(r[3] or "").strip()
         last_price = r[4]
         is_drop = bool(r[5])
@@ -1395,22 +1439,41 @@ def deals_page():
             f"{img_html}<div class='meta'><div class='top'>{badge}{price_html}</div>"
             f"<div class='anime'>{anime}</div><div class='title'>{title}</div></div></a>"
         )
+        if len(cards) >= 24:
+            break
 
-    grid_html = "\n".join(cards) if cards else "<p class='empty'>No verified deals synced yet. Check back soon.</p>"
+    genre_pills = [
+        f"<a class='pill {'active' if not g_filter else ''}' href='{_html.escape(base, quote=True)}/deals'>All</a>"
+    ]
+    for g in SUPPORTED_GENRES:
+        active = "active" if g_filter == g else ""
+        genre_pills.append(
+            f"<a class='pill {active}' href='{_html.escape(base, quote=True)}/deals/{g}'>{g.capitalize()}</a>"
+        )
+    pills_html = "\n".join(genre_pills)
+    heading = (
+        f"Verified {g_filter.capitalize()} Anime Merch &amp; Price Drops"
+        if g_filter
+        else "Verified Anime Merch &amp; Price Drops"
+    )
+    grid_html = "\n".join(cards) if cards else "<p class='empty'>No verified deals synced for this category yet.</p>"
     page_html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Animanoizing — Verified Anime Merch &amp; Price Drops</title>
+  <title>Animanoizing — {heading}</title>
   <style>
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; background: #0b0b12; color: #f0f0f8; padding: 28px 16px 60px; }}
     .wrap {{ max-width: 980px; margin: 0 auto; }}
-    header {{ text-align: center; margin-bottom: 22px; }}
+    header {{ text-align: center; margin-bottom: 18px; }}
     h1 {{ font-size: 1.85rem; margin-bottom: 8px; }}
     .sub {{ color: #a8a8c4; font-size: 0.95rem; }}
-    .ad-box {{ margin: 18px auto 26px; max-width: 728px; padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.12); text-align: center; min-height: 60px; }}
+    .pills {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 18px; }}
+    .pill {{ text-decoration: none; font-size: 0.78rem; font-weight: 700; color: #cbd5e1; background: #151522; border: 1px solid rgba(255,255,255,0.08); padding: 6px 12px; border-radius: 999px; }}
+    .pill.active, .pill:hover {{ background: #4f46e5; color: #fff; border-color: #6366f1; }}
+    .ad-slot {{ margin: 18px auto 26px; max-width: 728px; padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.12); text-align: center; min-height: 50px; overflow: hidden; }}
     .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }}
     .deal-card {{ display: flex; flex-direction: column; text-decoration: none; color: inherit; background: #151522; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; overflow: hidden; transition: transform .15s ease, border-color .15s ease; }}
     .deal-card:hover {{ transform: translateY(-2px); border-color: rgba(99,102,241,0.55); }}
@@ -1433,19 +1496,30 @@ def deals_page():
 <body>
   <div class="wrap">
     <header>
-      <h1>Verified Anime Merch &amp; Price Drops</h1>
+      <h1>{heading}</h1>
       <p class="sub">Auto-checked for stock and price drops twice daily. Links route automatically to your region.</p>
     </header>
-    {f"<div class='ad-box'>{ad_slot}</div>" if ad_slot else ""}
+    <div class="pills">{pills_html}</div>
+    {ad_slot}
     <div class="grid">{grid_html}</div>
     <footer>
       <p>As an affiliate, we earn from qualifying purchases.</p>
-      <p><a href="{_html.escape(base, quote=True)}">Home</a> · <a href="{_html.escape(base, quote=True)}/feed.xml">RSS Feed</a> · <a href="{_html.escape(base, quote=True)}/privacy">Privacy</a></p>
+      <p><a href="{_html.escape(base, quote=True)}">Home</a> · <a href="{_html.escape(base, quote=True)}/feed.xml">RSS Feed</a> · <a href="{_html.escape(base, quote=True)}/feed/drops.xml">Drops RSS</a> · <a href="{_html.escape(base, quote=True)}/privacy">Privacy</a></p>
     </footer>
   </div>
 </body>
 </html>"""
     return page_html, 200, {"Content-Type": "text/html; charset=utf-8"}
+
+
+@app.route('/deals')
+def deals_page():
+    return _render_deals_page("")
+
+
+@app.route('/deals/<genre>')
+def deals_genre_page(genre):
+    return _render_deals_page(genre)
 
 
 @app.route('/api/tracked_links', methods=['GET'])
@@ -1623,7 +1697,8 @@ def api_sync_deals():
                         updated += 1
                         if was_swapped:
                             swapped += 1
-                    # Update price history + optional matched product title
+                    # Update price history + optional matched product title / replacement thumbnail
+                    replacement_img = str(item.get("replacement_image_url") or "").strip()
                     with _get_conn() as conn:
                         if price_num is not None:
                             conn.execute(
@@ -1632,6 +1707,14 @@ def api_sync_deals():
                                 "WHERE code = ?",
                                 (price_num, prev_num, is_drop, drop_pct, code),
                             )
+                        if replacement_img.startswith(("https://", "http://")):
+                            conn.execute(
+                                "UPDATE tracked_links SET image_url = ?, last_checked_at = CURRENT_TIMESTAMP "
+                                "WHERE code = ?",
+                                (replacement_img, code),
+                            )
+                            if code in dead_codes:
+                                dead_codes.remove(code)
                         if matched_title and (
                             refresh_title
                             or old_title.lower() in ("", "anime", "anime merch", "anime merchandise", "anime art")
@@ -1796,6 +1879,74 @@ def api_backup_export():
             "tracked_links": [dict(zip(tl_cols, row)) for row in tl_rows],
             "link_clicks": [dict(zip(lc_cols, row)) for row in lc_rows],
             "bot_metadata": metadata,
+        }), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/restore_backup', methods=['POST'])
+def api_restore_backup():
+    """
+    Protected additive restore endpoint accepting an InstaBox JSON backup snapshot.
+    Uses INSERT OR IGNORE so existing live rows are never overwritten or deleted.
+    """
+    from flask import request, jsonify
+
+    ok, err_resp = _check_sync_auth(request)
+    if not ok:
+        return err_resp
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "Expected JSON backup object"}), 400
+
+    links = payload.get("tracked_links") if isinstance(payload.get("tracked_links"), list) else []
+    meta = payload.get("bot_metadata") if isinstance(payload.get("bot_metadata"), list) else []
+    secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_")
+
+    restored_links = 0
+    restored_meta = 0
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            for item in links[:500]:
+                if not isinstance(item, dict):
+                    continue
+                code = str(item.get("code") or "").strip()
+                target = str(item.get("target_url") or "").strip()
+                if not code or not target.startswith(("https://", "http://")):
+                    continue
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO tracked_links (code, target_url, anime_name, title, image_url) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (
+                        code,
+                        target,
+                        str(item.get("anime_name") or "Anime").strip()[:80],
+                        str(item.get("title") or "Anime Merch").strip()[:160],
+                        str(item.get("image_url") or "").strip(),
+                    ),
+                )
+                if cur.rowcount and cur.rowcount > 0:
+                    restored_links += 1
+
+            for m in meta[:200]:
+                if not isinstance(m, dict):
+                    continue
+                k = str(m.get("key") or "").strip()
+                if not k or any(s in k.lower() for s in secret_markers):
+                    continue
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO bot_metadata (key, value) VALUES (?, ?)",
+                    (k, str(m.get("value") or "")),
+                )
+                if cur.rowcount and cur.rowcount > 0:
+                    restored_meta += 1
+            conn.commit()
+        return jsonify({
+            "ok": True,
+            "restored_links": restored_links,
+            "restored_meta": restored_meta,
         }), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500

@@ -261,6 +261,7 @@ def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeou
         "RENDER_SYNC_URL": f"{base}/api/sync_deals",
         "RENDER_LINKS_URL": f"{base}/api/tracked_links",
         "RENDER_BACKUP_URL": f"{base}/api/backup_export",
+        "RENDER_RESTORE_URL": f"{base}/api/restore_backup",
         "SYNC_API_TOKEN": sync_token,
         "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
         "AMAZON_AFFILIATE_TAG_US": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
@@ -308,6 +309,16 @@ def run_tag_sweep(timeout_sec: int = 60) -> dict:
 def run_daily_backup(timeout_sec: int = 45) -> dict:
     """Pull compact Render DB backup snapshot onto InstaBox /data/backups."""
     return _exec_worker_script("backup_sync.py", timeout_sec=timeout_sec)
+
+
+def run_restore_backup(timeout_sec: int = 45) -> dict:
+    """Additive restore from newest InstaBox /data/backups snapshot to Render."""
+    return _exec_worker_script("restore_sync.py", timeout_sec=timeout_sec)
+
+
+def run_anomaly_scan(timeout_sec: int = 45) -> dict:
+    """Run daily health/RSS/deals/warnings anomaly scanner on InstaBox."""
+    return _exec_worker_script("anomaly_scanner.py", timeout_sec=timeout_sec)
 
 
 def run_ad_check(timeout_sec: int = 60) -> dict:
