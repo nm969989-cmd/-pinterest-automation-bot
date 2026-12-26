@@ -558,7 +558,11 @@ def bridge_page(code):
           </span>
         </a>"""
 
-    kofi_url = getattr(_cfg, "KOFI_PACK_URL", "")
+    try:
+        from runtime_config import get_effective_kofi_url
+        kofi_url = get_effective_kofi_url()
+    except Exception:
+        kofi_url = getattr(_cfg, "KOFI_PACK_URL", "")
     kofi_btn_html = ""
     if kofi_url and kofi_url.startswith(("http://", "https://")):
         safe_kofi = _html.escape(kofi_url, quote=True)
@@ -1050,72 +1054,28 @@ def wallpaper_download_page(code):
 @app.route('/feed.xml')
 def rss_feed_route():
     """
-    Public RSS 2.0 feed of the latest curated anime pins (unlimited, 0 credits).
-    Can be connected directly to Pinterest Auto-Publish RSS or IFTTT RSS Feed.
+    Public master RSS 2.0 feed of the latest curated anime pins (unlimited, 0 credits).
+    Connected directly to Pinterest Auto-Publish RSS (up to 200 Pins/day).
     """
-    import html as _html
-    import datetime as _dt
-    from email.utils import format_datetime as _fmt_dt
     import config as _cfg
+    from rss_feeds import build_rss_xml
 
     base = (getattr(_cfg, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
-    rows = []
-    try:
-        from database import _get_conn
-        with _get_conn() as conn:
-            rows = conn.execute(
-                "SELECT code, anime_name, title, image_url, created_at "
-                "FROM tracked_links "
-                "WHERE image_url IS NOT NULL AND image_url != '' "
-                "ORDER BY created_at DESC LIMIT 30"
-            ).fetchall()
-    except Exception:
-        rows = []
+    rss_xml, _ = build_rss_xml(base_url=base, genre="", limit=30)
+    return rss_xml, 200, {"Content-Type": "application/rss+xml; charset=utf-8"}
 
-    items_xml = []
-    for row in rows:
-        code, anime_name, title, image_url, created_at = row[0], row[1] or "Anime", row[2] or "Anime Wallpaper", row[3] or "", row[4]
-        if not image_url.startswith(("http://", "https://")):
-            continue
-        link_url = f"{base}/p/{code}"
-        safe_title = _html.escape(str(title)[:100])
-        safe_desc = _html.escape(f"{anime_name} — {title}. Curated 4K anime wallpaper & merch hub.")
-        safe_link = _html.escape(link_url)
-        safe_img = _html.escape(image_url, quote=True)
-        pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)
-        if created_at:
-            try:
-                parsed = _dt.datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
-                if parsed.tzinfo is None:
-                    parsed = parsed.replace(tzinfo=_dt.timezone.utc)
-                pub_dt = parsed
-            except Exception:
-                pass
-        pub_str = _fmt_dt(pub_dt)
-        items_xml.append(
-            f"    <item>\n"
-            f"      <title>{safe_title}</title>\n"
-            f"      <link>{safe_link}</link>\n"
-            f"      <guid isPermaLink=\"true\">{safe_link}</guid>\n"
-            f"      <description>{safe_desc}</description>\n"
-            f"      <enclosure url=\"{safe_img}\" type=\"image/jpeg\" length=\"0\" />\n"
-            f"      <media:content url=\"{safe_img}\" medium=\"image\" type=\"image/jpeg\" />\n"
-            f"      <pubDate>{pub_str}</pubDate>\n"
-            f"    </item>"
-        )
 
-    rss_xml = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">\n'
-        '  <channel>\n'
-        '    <title>Animanoizing — Curated Anime Art &amp; 4K Wallpapers</title>\n'
-        f'    <link>{_html.escape(base)}</link>\n'
-        '    <description>Latest curated anime artwork, 4K wallpapers, and collectible merch finds.</description>\n'
-        '    <language>en-us</language>\n'
-        + ("\n".join(items_xml) + "\n" if items_xml else "")
-        + '  </channel>\n'
-        '</rss>\n'
-    )
+@app.route('/feed/<genre>.xml')
+def rss_genre_feed_route(genre):
+    """Niche multi-board RSS 2.0 feed for a specific anime genre (e.g., /feed/shonen.xml)."""
+    import config as _cfg
+    from rss_feeds import SUPPORTED_GENRES, build_rss_xml
+
+    g = (genre or "").strip().lower()
+    if g not in SUPPORTED_GENRES:
+        return "Unknown RSS genre", 404
+    base = (getattr(_cfg, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    rss_xml, _ = build_rss_xml(base_url=base, genre=g, limit=30)
     return rss_xml, 200, {"Content-Type": "application/rss+xml; charset=utf-8"}
 
 

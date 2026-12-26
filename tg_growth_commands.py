@@ -103,8 +103,53 @@ def make_growth_handlers(is_admin_fn):
         from ifttt_hooks import format_hook_stats_message
         await update.message.reply_text(format_hook_stats_message(), parse_mode="Markdown")
 
+    async def cmd_rss_feeds(update, context):
+        if not is_admin_fn(update):
+            return
+        from rss_feeds import SUPPORTED_GENRES, count_rss_items_by_genre
+        base = (getattr(config, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+        counts = count_rss_items_by_genre()
+        lines = [
+            "📡 Multi-Board Pinterest RSS Feeds",
+            f"• Master ({counts.get('total', 0)} items): {base}/feed.xml",
+            "",
+        ]
+        for g in SUPPORTED_GENRES:
+            lines.append(f"• {g.capitalize()} ({counts.get(g, 0)}): {base}/feed/{g}.xml")
+        await update.message.reply_text("\n".join(lines))
+
+    async def cmd_seed_rss(update, context):
+        if not is_admin_fn(update):
+            return
+        from rss_feeds import backfill_tracked_links
+        seeded = backfill_tracked_links(limit=60)
+        await update.message.reply_text(
+            f"🌱 RSS Seeder Complete\n"
+            f"• Added {seeded} new pin(s) to tracked_links / /feed.xml.\n"
+            f"Use /rss_feeds to view item counts per board."
+        )
+
+    async def cmd_prune_images(update, context):
+        if not is_admin_fn(update):
+            return
+        args = [a.lower() for a in (context.args or [])]
+        dry_run = "--dry" in args or "dry" in args
+        from image_pruner import prune_dead_images
+        res = prune_dead_images(dry_run=dry_run, limit=40)
+        prefix = "🔎 [DRY RUN] " if dry_run else "🧹 "
+        lines = [
+            f"{prefix}Dead-Image Pruner Complete",
+            f"• Checked: {res['checked']}",
+            f"• {'Would prune' if dry_run else 'Pruned'} (404/410): {res['pruned']}",
+            f"• Kept healthy: {res['kept']}",
+        ]
+        await update.message.reply_text("\n".join(lines))
+
     return [
         ("rss_status", cmd_rss_status),
+        ("rss_feeds", cmd_rss_feeds),
+        ("seed_rss", cmd_seed_rss),
+        ("prune_images", cmd_prune_images),
         ("setverify", cmd_setverify),
         ("rescue_dead", cmd_rescue_dead),
         ("hookstats", cmd_hookstats),

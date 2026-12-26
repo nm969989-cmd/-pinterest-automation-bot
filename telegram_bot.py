@@ -666,11 +666,17 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/setdelay [min] - Set posting delay\n"
         "/setmax [num]   - Set max pins/day\n"
         "/setad <url>    - Set/clear live direct ad link\n"
+        "/setali <url>   - Set/clear live AliExpress link\n"
+        "/setshopee      - Set/clear Shopee MY/SG/PH/ID links\n"
+        "/setkofi <url>  - Set/clear live Ko-fi pack link\n"
         "/setwebhook     - Set/clear live IFTTT/Make webhook\n"
         "/setfallback    - Set/clear backup failover webhook\n"
         "/toggle_bridge  - Toggle /p/ showcase mode live\n"
         "/setmax_ifttt   - Set daily IFTTT pin cap (0-25)\n"
         "/rss_status     - Pinterest Auto-Publish RSS status\n"
+        "/rss_feeds      - All 8 multi-board RSS feed URLs\n"
+        "/seed_rss       - Backfill pins into /feed.xml\n"
+        "/prune_images   - Prune dead 404/410 RSS images\n"
         "/setverify      - Set/clear Pinterest domain verify code\n"
         "/rescue_dead    - Rescue transient dead-letter pins\n"
         "/hookstats      - IFTTT Hook A/B split results\n\n"
@@ -5819,11 +5825,17 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                 BotCommand("ping",          "Check if bot is alive"),
                 BotCommand("accounts",      "Connected accounts, IDs & quick links"),
                 BotCommand("setad",         "Set/clear live direct ad link"),
+                BotCommand("setali",        "Set/clear live AliExpress link"),
+                BotCommand("setshopee",     "Set/clear Shopee MY/SG/PH/ID links"),
+                BotCommand("setkofi",       "Set/clear live Ko-fi pack link"),
                 BotCommand("setwebhook",    "Set/clear live IFTTT/Make webhook"),
                 BotCommand("setfallback",   "Set/clear backup failover webhook"),
                 BotCommand("toggle_bridge", "Toggle /p/ showcase mode live"),
                 BotCommand("setmax_ifttt",  "Set daily IFTTT pin cap (0-25)"),
                 BotCommand("rss_status",    "Pinterest Auto-Publish RSS status"),
+                BotCommand("rss_feeds",     "All 8 multi-board RSS feed URLs"),
+                BotCommand("seed_rss",      "Backfill pins into /feed.xml"),
+                BotCommand("prune_images",  "Prune dead 404/410 RSS images"),
                 BotCommand("setverify",     "Set/clear Pinterest domain verify code"),
                 BotCommand("rescue_dead",   "Rescue transient dead-letter pins"),
                 BotCommand("hookstats",     "IFTTT Hook A/B split results"),

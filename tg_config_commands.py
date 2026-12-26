@@ -132,8 +132,80 @@ def make_config_handlers(is_admin_fn):
         provider = runtime_config.get_webhook_provider_name(val)
         await update.message.reply_text(f"✅ Backup fallback webhook updated!\nProvider: {provider}")
 
+    async def cmd_setali(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_aliexpress_url() or "(not set)"
+            await update.message.reply_text(
+                f"🛍️ Current Involve Asia AliExpress link:\n{cur}\n\n"
+                "Usage:\n/setali https://invl.me/...\n/setali clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_ALIEXPRESS_URL, "__CLEARED__")
+            await update.message.reply_text("✅ AliExpress tracking link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_ALIEXPRESS_URL, val)
+        await update.message.reply_text(f"✅ Live AliExpress link updated!\n{val}")
+
+    async def cmd_setshopee(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if len(args) < 2 or args[0].strip().upper() not in ("MY", "SG", "PH", "ID"):
+            lines = ["🧡 Shopee SEA Live Links:"]
+            for cc in ("MY", "SG", "PH", "ID"):
+                u = runtime_config.get_effective_shopee_url(cc) or "(not set)"
+                lines.append(f"• {cc}: {u}")
+            lines.append("\nUsage:\n/setshopee <my|sg|ph|id> https://invl.me/...\n/setshopee <my|sg|ph|id> clear")
+            await update.message.reply_text("\n".join(lines))
+            return
+        cc = args[0].strip().upper()
+        val = args[1].strip()
+        key = f"{runtime_config.KEY_SHOPEE_URL_PREFIX}{cc.lower()}"
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(key, "__CLEARED__")
+            await update.message.reply_text(f"✅ Shopee {cc} link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(key, val)
+        await update.message.reply_text(f"✅ Shopee {cc} live link updated!\n{val}")
+
+    async def cmd_setkofi(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_kofi_url() or "(not set)"
+            await update.message.reply_text(
+                f"🎁 Current Ko-fi Wallpaper Pack link:\n{cur}\n\n"
+                "Usage:\n/setkofi https://ko-fi.com/...\n/setkofi clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_KOFI_URL, "__CLEARED__")
+            await update.message.reply_text("✅ Ko-fi pack link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_KOFI_URL, val)
+        await update.message.reply_text(f"✅ Live Ko-fi link updated!\n{val}")
+
     return [
         ("setad", cmd_setad),
+        ("setali", cmd_setali),
+        ("setshopee", cmd_setshopee),
+        ("setkofi", cmd_setkofi),
         ("setwebhook", cmd_setwebhook),
         ("setfallback", cmd_setfallback),
         ("toggle_bridge", cmd_toggle_bridge),

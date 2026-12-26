@@ -854,6 +854,31 @@ class PinScheduler:
                 _last_viral_radar_check = now_ts_radar
             self._spawn_periodic_jobs(today_ist, radar_due)
 
+            # Weekly RSS dead-image prune & transient dead-letter rescue (safe, idempotent)
+            try:
+                _iso_week = now.strftime("%Y-W%W")
+                from database import get_metadata, set_metadata
+                if get_metadata("last_image_prune_week", "") != _iso_week:
+                    set_metadata("last_image_prune_week", _iso_week)
+                    def _weekly_prune():
+                        try:
+                            from image_pruner import prune_dead_images
+                            prune_dead_images(dry_run=False, limit=40)
+                        except Exception as _pe:
+                            logger.debug(f"[ImagePruner] Weekly prune failed: {_pe}")
+                    threading.Thread(target=_weekly_prune, daemon=True, name="WeeklyImagePrune").start()
+                if get_metadata("last_dead_rescue_week", "") != _iso_week:
+                    set_metadata("last_dead_rescue_week", _iso_week)
+                    def _weekly_rescue():
+                        try:
+                            from dead_letter_rescuer import rescue_transient_dead_letters
+                            rescue_transient_dead_letters(dry_run=False, limit=20)
+                        except Exception as _re:
+                            logger.debug(f"[DeadLetterRescuer] Weekly rescue failed: {_re}")
+                    threading.Thread(target=_weekly_rescue, daemon=True, name="WeeklyDeadRescue").start()
+            except Exception as _wk_e:
+                logger.debug(f"[Scheduler] Weekly maintenance check skipped: {_wk_e}")
+
             # ── Check if it's a posting time slot (with today's jitter applied) ──
             current_slot = None
             jittered_times = _get_jittered_times_utc()
@@ -1153,6 +1178,12 @@ class PinScheduler:
                                         f"[Scheduler] IFTTT daily cap reached — leaving pin queued "
                                         f"and rescuing non-Pinterest cross-posts: '{pin['title']}'"
                                     )
+                                    # Seed tracked_links so capped pin immediately enters /feed.xml & /feed/<genre>.xml
+                                    try:
+                                        from rss_feeds import seed_tracked_link_for_pin
+                                        seed_tracked_link_for_pin(pin)
+                                    except Exception as _seed_e:
+                                        logger.debug(f"[RSS-Seed] Skipped: {_seed_e}")
                                     # Cross-Post Rescue: run all 10 non-Pinterest platforms once per pin
                                     try:
                                         from database import get_metadata, set_metadata

@@ -56,7 +56,11 @@ def get_shopee_country_offer(country_code: str = "", explicit_merchant: str = ""
         return "", "", ""
 
     m_key, label, cfg_attr, _ = SHOPEE_COUNTRY_META[cc]
-    url = (getattr(config, cfg_attr, "") or "").strip()
+    try:
+        from runtime_config import get_effective_shopee_url
+        url = get_effective_shopee_url(cc)
+    except Exception:
+        url = (getattr(config, cfg_attr, "") or "").strip()
     if not url:
         return "", "", ""
     return m_key, label, url

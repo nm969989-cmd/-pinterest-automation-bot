@@ -404,7 +404,11 @@ def build_aliexpress_involve_url(anime_name: str = "", character_name: str = "",
     if not getattr(config, "INVOLVE_ASIA_ENABLED", True):
         return ""
 
-    base_link = getattr(config, "INVOLVE_ASIA_ALIEXPRESS_URL", "").strip()
+    try:
+        from runtime_config import get_effective_aliexpress_url
+        base_link = get_effective_aliexpress_url()
+    except Exception:
+        base_link = getattr(config, "INVOLVE_ASIA_ALIEXPRESS_URL", "").strip()
     if not base_link:
         return ""
 

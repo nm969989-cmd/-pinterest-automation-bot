@@ -1,0 +1,250 @@
+"""
+rss_feeds.py — Multi-Board RSS 2.0 Generator & tracked_links Seeder
+====================================================================
+Supports Pinterest's Auto-Publish RSS Feed (up to 200 free Pins/day per feed):
+  - Master feed: /feed.xml
+  - Niche board feeds: /feed/<genre>.xml for all 8 genres in board_router.py
+  - Auto-seeding: ensures queued/rescued pins with public image_url appear in feeds
+"""
+
+import datetime as _dt
+import html as _html
+from email.utils import format_datetime as _fmt_dt
+from logger import get_logger
+
+logger = get_logger(__name__)
+
+SUPPORTED_GENRES = (
+    "shonen",
+    "isekai",
+    "romance",
+    "horror",
+    "mecha",
+    "sports",
+    "fantasy",
+    "general",
+)
+
+
+def classify_pin_genre(anime_name: str = "", title: str = "") -> str:
+    """Map an anime name/title to one of the 8 board_router genres."""
+    try:
+        from board_router import _ANIME_GENRE
+    except Exception:
+        return "general"
+
+    hay = f"{anime_name or ''} {title or ''}".strip().lower()
+    if not hay:
+        return "general"
+
+    # Exact anime_name match first
+    clean = (anime_name or "").strip().lower()
+    if clean in _ANIME_GENRE:
+        g = _ANIME_GENRE[clean]
+        return g if g in SUPPORTED_GENRES else "general"
+
+    # Substring match (longest keys first for accuracy)
+    for key in sorted(_ANIME_GENRE.keys(), key=len, reverse=True):
+        if key and key in hay:
+            g = _ANIME_GENRE[key]
+            return g if g in SUPPORTED_GENRES else "general"
+    return "general"
+
+
+def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str, int]:
+    """
+    Build a Pinterest-compliant RSS 2.0 XML feed (with xmlns:media).
+    If `genre` is set, filters items to that genre only.
+    Returns (rss_xml, item_count).
+    """
+    base = (base_url or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    g_filter = (genre or "").strip().lower()
+    fetch_limit = max(limit, 150) if g_filter else limit
+
+    rows = []
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT code, anime_name, title, image_url, created_at "
+                "FROM tracked_links "
+                "WHERE image_url IS NOT NULL AND image_url != '' "
+                "ORDER BY created_at DESC LIMIT ?",
+                (fetch_limit,),
+            ).fetchall()
+    except Exception as e:
+        logger.debug(f"[RSS] Query failed: {e}")
+        rows = []
+
+    items_xml = []
+    for row in rows:
+        code, anime_name, title, image_url, created_at = (
+            row[0],
+            row[1] or "Anime",
+            row[2] or "Anime Wallpaper",
+            row[3] or "",
+            row[4],
+        )
+        if not image_url.startswith(("http://", "https://")):
+            continue
+        if g_filter and classify_pin_genre(anime_name, title) != g_filter:
+            continue
+
+        link_url = f"{base}/p/{code}"
+        safe_title = _html.escape(str(title)[:100])
+        safe_desc = _html.escape(f"{anime_name} — {title}. Curated 4K anime wallpaper & merch hub.")
+        safe_link = _html.escape(link_url)
+        safe_img = _html.escape(image_url, quote=True)
+        pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)
+        if created_at:
+            try:
+                parsed = _dt.datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+                pub_dt = parsed
+            except Exception:
+                pass
+        pub_str = _fmt_dt(pub_dt)
+        items_xml.append(
+            f"    <item>\n"
+            f"      <title>{safe_title}</title>\n"
+            f"      <link>{safe_link}</link>\n"
+            f"      <guid isPermaLink=\"true\">{safe_link}</guid>\n"
+            f"      <description>{safe_desc}</description>\n"
+            f"      <enclosure url=\"{safe_img}\" type=\"image/jpeg\" length=\"0\" />\n"
+            f"      <media:content url=\"{safe_img}\" medium=\"image\" type=\"image/jpeg\" />\n"
+            f"      <pubDate>{pub_str}</pubDate>\n"
+            f"    </item>"
+        )
+        if len(items_xml) >= limit:
+            break
+
+    genre_label = f" ({g_filter.capitalize()})" if g_filter else ""
+    channel_link = f"{base}/feed/{g_filter}.xml" if g_filter else base
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">\n'
+        '  <channel>\n'
+        f'    <title>Animanoizing — Curated Anime Art{genre_label}</title>\n'
+        f'    <link>{_html.escape(channel_link)}</link>\n'
+        f'    <description>Latest curated anime artwork{genre_label}, 4K wallpapers, and collectible merch finds.</description>\n'
+        '    <language>en-us</language>\n'
+        + ("\n".join(items_xml) + "\n" if items_xml else "")
+        + '  </channel>\n'
+        '</rss>\n'
+    )
+    return rss_xml, len(items_xml)
+
+
+def count_rss_items_by_genre(limit: int = 200) -> dict:
+    """Count available RSS items per genre for /rss_feeds."""
+    counts = {g: 0 for g in SUPPORTED_GENRES}
+    total = 0
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT anime_name, title, image_url FROM tracked_links "
+                "WHERE image_url IS NOT NULL AND image_url != '' "
+                "ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        for anime_name, title, img in rows:
+            if not (img or "").startswith(("http://", "https://")):
+                continue
+            g = classify_pin_genre(anime_name, title)
+            counts[g] = counts.get(g, 0) + 1
+            total += 1
+    except Exception:
+        pass
+    counts["total"] = total
+    return counts
+
+
+def seed_tracked_link_for_pin(pin: dict) -> str:
+    """
+    Idempotently ensure a pin with a public image_url has a tracked_links row
+    so it appears in /feed.xml and /feed/<genre>.xml. Returns code or "".
+    """
+    if not isinstance(pin, dict):
+        return ""
+    image_url = (pin.get("image_url") or "").strip()
+    if not image_url.startswith(("http://", "https://")):
+        return ""
+
+    title = (pin.get("title") or "Anime Artwork").strip()[:200]
+    anime_name = (pin.get("anime_name") or "Anime").strip()[:120]
+    target_url = (pin.get("link") or "").strip()
+
+    try:
+        from database import _get_conn, create_tracked_link
+        with _get_conn() as conn:
+            existing = conn.execute(
+                "SELECT code FROM tracked_links WHERE image_url = ? LIMIT 1",
+                (image_url,),
+            ).fetchone()
+            if existing and existing[0]:
+                return str(existing[0])
+
+        if not target_url or not target_url.startswith(("http://", "https://")):
+            import urllib.parse
+            from config import AMAZON_AFFILIATE_TAG
+            tag = AMAZON_AFFILIATE_TAG or "animeasthet-20"
+            q = urllib.parse.quote_plus(f"{anime_name} anime poster figure".strip())
+            target_url = f"https://www.amazon.com/s?k={q}&tag={tag}&sort=review-rank"
+
+        return create_tracked_link(
+            target_url=target_url,
+            anime_name=anime_name,
+            title=title,
+            image_url=image_url,
+        ) or ""
+    except Exception as e:
+        logger.debug(f"[RSS-Seed] Failed to seed tracked link: {e}")
+        return ""
+
+
+def backfill_tracked_links(limit: int = 60) -> int:
+    """Seed missing tracked_links rows from pin_queue and uploaded_files."""
+    seeded = 0
+    candidates = []
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            q_rows = conn.execute(
+                "SELECT title, anime_name, link, image_url FROM pin_queue "
+                "WHERE image_url IS NOT NULL AND image_url != '' "
+                "ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            for r in q_rows:
+                candidates.append({"title": r[0], "anime_name": r[1], "link": r[2], "image_url": r[3]})
+
+            u_rows = conn.execute(
+                "SELECT title, anime_name, image_url FROM uploaded_files "
+                "WHERE image_url IS NOT NULL AND image_url != '' "
+                "ORDER BY rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            for r in u_rows:
+                candidates.append({"title": r[0], "anime_name": r[1], "link": "", "image_url": r[2]})
+    except Exception as e:
+        logger.debug(f"[RSS-Backfill] Query failed: {e}")
+        return 0
+
+    for pin in candidates:
+        before = False
+        img = (pin.get("image_url") or "").strip()
+        if not img.startswith(("http://", "https://")):
+            continue
+        try:
+            from database import _get_conn
+            with _get_conn() as conn:
+                before = bool(
+                    conn.execute("SELECT 1 FROM tracked_links WHERE image_url = ? LIMIT 1", (img,)).fetchone()
+                )
+        except Exception:
+            pass
+        if not before and seed_tracked_link_for_pin(pin):
+            seeded += 1
+    return seeded

@@ -20,6 +20,9 @@ KEY_BRIDGE_MODE          = "runtime_bridge_mode"
 KEY_AD_DIRECT_URL        = "runtime_ad_direct_url"
 KEY_IFTTT_MAX_DAILY      = "runtime_ifttt_max_daily"
 KEY_DOMAIN_VERIFY        = "runtime_pinterest_domain_verify"
+KEY_ALIEXPRESS_URL       = "runtime_aliexpress_url"
+KEY_SHOPEE_URL_PREFIX    = "runtime_shopee_url_"
+KEY_KOFI_URL             = "runtime_kofi_url"
 
 IFTTT_FREE_MONTHLY_CREDITS = 1000
 IFTTT_CREDITS_PER_PIN = 40  # 20 trigger + 20 action
@@ -126,6 +129,40 @@ def get_effective_domain_verify() -> str:
     if override:
         return override
     return os.getenv("PINTEREST_DOMAIN_VERIFY", "10d6d319b71e48d4387800bf0e73e624").strip()
+
+
+def get_effective_aliexpress_url() -> str:
+    """Return active Involve Asia AliExpress URL (Telegram override first, else env/config)."""
+    override = get_setting(KEY_ALIEXPRESS_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "INVOLVE_ASIA_ALIEXPRESS_URL", "") or os.getenv("INVOLVE_ASIA_ALIEXPRESS_URL", "")).strip()
+
+
+def get_effective_shopee_url(country_code: str) -> str:
+    """Return active Shopee SEA URL for MY/SG/PH/ID (Telegram override first, else env/config)."""
+    cc = (country_code or "").strip().upper()
+    if cc not in ("MY", "SG", "PH", "ID"):
+        return ""
+    override = get_setting(f"{KEY_SHOPEE_URL_PREFIX}{cc.lower()}", "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    env_key = f"INVOLVE_ASIA_SHOPEE_{cc}_URL"
+    return (getattr(config, env_key, "") or os.getenv(env_key, "")).strip()
+
+
+def get_effective_kofi_url() -> str:
+    """Return active Ko-fi wallpaper pack URL (Telegram override first, else env/config)."""
+    override = get_setting(KEY_KOFI_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "KOFI_PACK_URL", "") or os.getenv("KOFI_PACK_URL", "")).strip()
 
 
 def get_ifttt_max_pins_per_day() -> int:
