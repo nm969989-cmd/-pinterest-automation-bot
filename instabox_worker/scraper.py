@@ -34,6 +34,10 @@ RENDER_LINKS_URL = os.environ.get(
     "RENDER_LINKS_URL",
     "https://pinterest-automation-bot.onrender.com/api/tracked_links",
 ).strip()
+RENDER_DECAYED_URL = os.environ.get(
+    "RENDER_DECAYED_URL",
+    RENDER_LINKS_URL.replace("/api/tracked_links", "/api/decayed_links"),
+).strip()
 SYNC_API_TOKEN = os.environ.get("SYNC_API_TOKEN", "").strip()
 AMAZON_AFFILIATE_TAG = (
     os.environ.get("AMAZON_AFFILIATE_TAG_US")
@@ -41,6 +45,7 @@ AMAZON_AFFILIATE_TAG = (
     or "animeasthet-20"
 ).strip()
 PRICE_DROP_THRESHOLD = float(os.environ.get("PRICE_DROP_THRESHOLD", "15"))
+MIN_PRICE_USD = float(os.environ.get("MIN_PRICE_USD", "15"))
 SLOW_LOAD_MS = int(os.environ.get("SLOW_LOAD_MS", "10000"))
 MAX_CHECKS = max(1, min(100, int(os.environ.get("MAX_CHECKS", "10"))))
 MAX_SWAPS_PER_RUN = max(1, min(20, int(os.environ.get("MAX_SWAPS_PER_RUN", "2"))))
@@ -184,6 +189,33 @@ def extract_price_from_page(page, body_text: str):
     return extract_price(body_text)
 
 
+def fetch_decayed_links(limit: int = 5) -> list[dict]:
+    """Best-effort fetch of previously clicked links that decayed to 0 clicks."""
+    if not SYNC_API_TOKEN or not RENDER_DECAYED_URL:
+        return []
+    try:
+        resp = requests.get(
+            f"{RENDER_DECAYED_URL}?days=7&limit={limit}",
+            headers={"Authorization": f"Bearer {SYNC_API_TOKEN}"},
+            timeout=15,
+        )
+        if not resp.ok:
+            return []
+        data = resp.json()
+        raw_links = data.get("links") or data.get("decayed_codes") or []
+        out = []
+        for entry in raw_links:
+            if isinstance(entry, dict) and entry.get("target_url"):
+                item = dict(entry)
+                item["refresh_title"] = True
+                out.append(item)
+        if out:
+            print(f"[INFO] Prepended {len(out)} decayed link(s) for title/match refresh.")
+        return out
+    except Exception:
+        return []
+
+
 def fetch_render_tracked_links(conn: sqlite3.Connection, limit: int = 10) -> tuple[list[dict], int]:
     if not SYNC_API_TOKEN or not RENDER_LINKS_URL:
         return [], 0
@@ -205,10 +237,18 @@ def fetch_render_tracked_links(conn: sqlite3.Connection, limit: int = 10) -> tup
         total = int(data.get("total") or len(links))
         next_offset = int(data.get("next_offset") or 0)
         set_state(conn, "cursor_offset", str(next_offset))
+        decayed = fetch_decayed_links(limit=min(5, limit))
+        if decayed:
+            seen_codes = {str(d.get("code") or "") for d in decayed if d.get("code")}
+            combined = list(decayed) + [
+                lnk for lnk in links if str(lnk.get("code") or "") not in seen_codes
+            ]
+        else:
+            combined = links
         print(
             f"[INFO] Loaded {len(links)} link(s) from Render (offset={offset}->{next_offset} of {total}, click-weighted)."
         )
-        return links[:MAX_CHECKS], next_offset
+        return combined[:MAX_CHECKS], next_offset
     except Exception as exc:
         print(f"[WARN] Failed fetching Render tracked_links: {exc}")
         return [], offset
@@ -259,6 +299,15 @@ def check_products(
         )
         page = context.new_page()
 
+        def _block_heavy_assets(route):
+            if route.request.resource_type in ("image", "media", "font"):
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/*", _block_heavy_assets)
+        captcha_streak = 0
+
         for item in items:
             raw_url = str(item.get("target_url") or "").strip()
             if not raw_url.startswith(("http://", "https://")):
@@ -294,9 +343,18 @@ def check_products(
                     warnings.append(f"Slow link ({round(load_ms/1000, 1)}s) on {code or anime}")
 
                 if any(pat in lower for pat in CAPTCHA_PATTERNS):
-                    print(f"[CAPTCHA] Skipped {anime} ({code}) — keeping existing URL")
+                    captcha_streak += 1
+                    set_state(conn, "captcha_streak", str(captcha_streak))
+                    print(f"[CAPTCHA] Skipped {anime} ({code}) — streak={captcha_streak}")
                     warnings.append(f"CAPTCHA hit on {code or anime} (skipped swap)")
+                    if captcha_streak >= 3:
+                        print("[WARN] 3 consecutive CAPTCHAs hit — stopping Playwright checks early.")
+                        warnings.append("CAPTCHA backoff triggered after 3 consecutive hits.")
+                        break
                     continue
+                if captcha_streak > 0:
+                    captcha_streak = 0
+                    set_state(conn, "captcha_streak", "0")
 
                 in_stock = (200 <= status < 400) and not any(
                     pat in lower for pat in OUT_OF_STOCK_PATTERNS
@@ -324,6 +382,8 @@ def check_products(
                 )
 
                 needs_match = is_generic_title(title) or ("/s?k=" in url)
+                refresh_title = bool(item.get("refresh_title"))
+                low_ticket = bool(price is not None and 0 < price < MIN_PRICE_USD)
                 if in_stock and not is_duplicate_asin:
                     deal = {
                         "code": code,
@@ -337,8 +397,12 @@ def check_products(
                         "drop_pct": drop_pct,
                         "in_stock": True,
                         "swapped": was_tag_fixed,
+                        "refresh_title": refresh_title,
                     }
-                    if needs_match and swaps_used < MAX_SWAPS_PER_RUN and "/s?k=" in url:
+                    if (
+                        swaps_used < MAX_SWAPS_PER_RUN
+                        and ((needs_match and "/s?k=" in url) or low_ticket or refresh_title)
+                    ):
                         rep = find_verified_replacement(
                             page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
                         )
@@ -348,7 +412,10 @@ def check_products(
                             deal["matched_title"] = rep["matched_title"]
                             deal["price"] = rep["price"]
                             deal["swapped"] = True
-                            print(f"[MATCH] {anime} ({code}) -> direct /dp/ {rep['matched_title'][:60]}")
+                            if refresh_title:
+                                deal["refresh_title"] = True
+                            reason = "LOW_TICKET" if low_ticket else ("DECAY" if refresh_title else "MATCH")
+                            print(f"[{reason}] {anime} ({code}) -> direct /dp/ {rep['matched_title'][:60]}")
                     verified_deals.append(deal)
                 elif code and swaps_used < MAX_SWAPS_PER_RUN:
                     reason = "DUP" if is_duplicate_asin else "OOS"

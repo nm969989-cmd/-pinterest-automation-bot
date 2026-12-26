@@ -239,3 +239,77 @@ print(f"• Total Price Snapshots: {hist[0]} across {hist[1]} unique URLs")
         }
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeout_sec: int = 60) -> dict:
+    """Wake InstaBox if suspended and execute a script inside instabox_worker/."""
+    sync_token = _get_sync_token()
+    if not sync_token:
+        return {"ok": False, "error": "SYNC_API_TOKEN is not set on Render."}
+
+    ready = ensure_machine_running(timeout_sec=45)
+    if not ready.get("ok"):
+        return ready
+
+    api_key = _get_api_key()
+    machine_id = _get_machine_id()
+    base = _get_app_base()
+
+    envs = {
+        "APP_BASE_URL": base,
+        "RENDER_BASE_URL": base,
+        "RENDER_SYNC_URL": f"{base}/api/sync_deals",
+        "RENDER_LINKS_URL": f"{base}/api/tracked_links",
+        "RENDER_BACKUP_URL": f"{base}/api/backup_export",
+        "SYNC_API_TOKEN": sync_token,
+        "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
+        "AMAZON_AFFILIATE_TAG_US": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
+        "AMAZON_AFFILIATE_TAG_IN": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "animeasthet06-21").strip(),
+        "AMAZON_AFFILIATE_TAG_DE": (os.environ.get("AMAZON_AFFILIATE_TAG_DE") or "").strip(),
+    }
+    if extra_envs:
+        envs.update(extra_envs)
+
+    payload = {
+        "cmd": f"cd /data/workspace/bot/instabox_worker && /data/workspace/venv/bin/python {script_name}",
+        "envs": envs,
+    }
+    try:
+        r = requests.post(
+            f"{INSTABOX_API_BASE}/v1/machines/{machine_id}/exec",
+            headers={
+                "X-API-Key": api_key,
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=timeout_sec,
+        )
+        if not r.ok:
+            return {"ok": False, "error": f"InstaBox exec HTTP {r.status_code}"}
+        body = r.json()
+        stdout = (body.get("stdout") or "").strip()
+        stderr = (body.get("stderr") or "").strip()
+        exit_code = body.get("exitCode", -1)
+        return {
+            "ok": exit_code == 0,
+            "exit_code": exit_code,
+            "stdout": stdout[-1800:],
+            "stderr": stderr[-600:],
+        }
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def run_tag_sweep(timeout_sec: int = 60) -> dict:
+    """Run one-shot regional affiliate tag sweep on InstaBox."""
+    return _exec_worker_script("tag_sweep.py", timeout_sec=timeout_sec)
+
+
+def run_daily_backup(timeout_sec: int = 45) -> dict:
+    """Pull compact Render DB backup snapshot onto InstaBox /data/backups."""
+    return _exec_worker_script("backup_sync.py", timeout_sec=timeout_sec)
+
+
+def run_ad_check(timeout_sec: int = 60) -> dict:
+    """Run headless Chromium ad-slot health check on /deals."""
+    return _exec_worker_script("ad_checker.py", timeout_sec=timeout_sec)

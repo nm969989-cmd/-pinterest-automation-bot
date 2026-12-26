@@ -912,6 +912,38 @@ class PinScheduler:
                             )
                             self._instabox_thread.start()
 
+                    # Daily InstaBox DB backup (03:00 AM IST, deduplicated)
+                    _ibt = getattr(self, "_instabox_backup_thread", None)
+                    _today_ib = _ist_now.strftime("%Y-%m-%d")
+                    if (
+                        _ist_now.hour == 3
+                        and _ist_now.minute < 15
+                        and get_metadata("last_instabox_backup_date", "") != _today_ib
+                        and not (_ibt and _ibt.is_alive())
+                    ):
+                        set_metadata("last_instabox_backup_date", _today_ib)
+
+                        def _daily_ib_backup(_day=_today_ib):
+                            try:
+                                from instabox_bridge import run_daily_backup
+                                from telegram_bot import notify_admin
+                                res = run_daily_backup(timeout_sec=45)
+                                logger.info(
+                                    f"[InstaBox Backup] {_day} done: ok={res.get('ok')} exit={res.get('exit_code')}"
+                                )
+                                if not res.get("ok"):
+                                    notify_admin(
+                                        f"⚠️ InstaBox daily backup failed ({_day}): "
+                                        f"{res.get('error') or res.get('stderr') or 'unknown error'}"
+                                    )
+                            except Exception as _be:
+                                logger.warning(f"[InstaBox Backup] {_day} failed: {_be}")
+
+                        self._instabox_backup_thread = threading.Thread(
+                            target=_daily_ib_backup, daemon=True, name="DailyInstaBoxBackup"
+                        )
+                        self._instabox_backup_thread.start()
+
                     # Weekly InstaBox Price-History Digest (Sunday 09:30 AM IST, deduplicated)
                     _idg = getattr(self, "_instabox_digest_thread", None)
                     if (

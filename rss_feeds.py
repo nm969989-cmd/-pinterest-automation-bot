@@ -162,6 +162,100 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
     return rss_xml, len(items_xml)
 
 
+def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
+    """
+    Build a Pinterest-compliant RSS 2.0 XML feed (with xmlns:media) containing
+    ONLY verified price drops (is_price_drop = 1 AND drop_pct >= 15).
+    Gracefully returns an empty feed if price-drop columns are missing.
+    Returns (rss_xml, item_count).
+    """
+    base = (base_url or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    rows = []
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            try:
+                rows = conn.execute(
+                    "SELECT code, anime_name, title, image_url, created_at, "
+                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0) "
+                    "FROM tracked_links "
+                    "WHERE image_url IS NOT NULL AND image_url != '' "
+                    "AND COALESCE(is_price_drop, 0) = 1 AND COALESCE(drop_pct, 0) >= 15 "
+                    "ORDER BY drop_pct DESC, created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            except Exception:
+                rows = []
+    except Exception as e:
+        logger.debug(f"[RSS-Drops] Query failed: {e}")
+        rows = []
+
+    items_xml = []
+    for row in rows:
+        code, anime_name, title, image_url, created_at = (
+            row[0],
+            row[1] or "Anime",
+            row[2] or "Anime Merch Deal",
+            row[3] or "",
+            row[4],
+        )
+        drop_pct = float(row[6] or 0) if len(row) > 6 else 0.0
+        if not image_url.startswith(("http://", "https://")) or drop_pct < 15:
+            continue
+
+        pct_int = int(round(drop_pct))
+        link_url = f"{base}/p/{code}"
+        raw_title = _clean_xml_text(title)
+        if not raw_title.startswith("[Price Drop"):
+            raw_title = f"[Price Drop -{pct_int}%] {raw_title}"
+        safe_title = _html.escape(raw_title[:100])
+        safe_desc = _html.escape(
+            _clean_xml_text(
+                f"{anime_name} — {title}. Verified price drop (-{pct_int}%)! Curated anime merch deal."
+            )
+        )
+        safe_link = _html.escape(_clean_xml_text(link_url))
+        safe_img = _html.escape(_clean_xml_text(image_url), quote=True)
+        pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)
+        if created_at:
+            try:
+                parsed = _dt.datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+                pub_dt = parsed
+            except Exception:
+                pass
+        pub_str = _fmt_dt(pub_dt)
+        items_xml.append(
+            f"    <item>\n"
+            f"      <title>{safe_title}</title>\n"
+            f"      <link>{safe_link}</link>\n"
+            f"      <guid isPermaLink=\"true\">{safe_link}</guid>\n"
+            f"      <description>{safe_desc}</description>\n"
+            f"      <enclosure url=\"{safe_img}\" type=\"image/jpeg\" length=\"0\" />\n"
+            f"      <media:content url=\"{safe_img}\" medium=\"image\" type=\"image/jpeg\" />\n"
+            f"      <pubDate>{pub_str}</pubDate>\n"
+            f"    </item>"
+        )
+        if len(items_xml) >= limit:
+            break
+
+    channel_link = f"{base}/feed/drops.xml"
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">\n'
+        '  <channel>\n'
+        '    <title>Animanoizing — Verified Anime Price Drops</title>\n'
+        f'    <link>{_html.escape(channel_link)}</link>\n'
+        '    <description>Latest verified anime merch price drops (15%+ off).</description>\n'
+        '    <language>en-us</language>\n'
+        + ("\n".join(items_xml) + "\n" if items_xml else "")
+        + '  </channel>\n'
+        '</rss>\n'
+    )
+    return rss_xml, len(items_xml)
+
+
 def count_rss_items_by_genre(limit: int = 200) -> dict:
     """Count available RSS items per genre for /rss_feeds."""
     counts = {g: 0 for g in SUPPORTED_GENRES}

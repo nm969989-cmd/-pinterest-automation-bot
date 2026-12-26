@@ -219,6 +219,51 @@ def make_growth_handlers(is_admin_fn):
         else:
             await update.message.reply_text(f"Digest unavailable: {res.get('error', 'Unknown error')}")
 
+    async def cmd_tag_sweep(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import run_tag_sweep
+
+        await update.message.reply_text("Running InstaBox regional tag sweep across tracked links...")
+        res = await asyncio.to_thread(run_tag_sweep, 60)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"Tag Sweep Complete (exit 0)\n\n{out}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(f"Tag Sweep Failed\n\n{err[:1500]}")
+
+    async def cmd_backup_now(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import run_daily_backup
+
+        await update.message.reply_text("Triggering InstaBox backup snapshot...")
+        res = await asyncio.to_thread(run_daily_backup, 45)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"Backup Complete (exit 0)\n\n{out}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(f"Backup Failed\n\n{err[:1500]}")
+
+    async def cmd_check_ads(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import run_ad_check
+
+        await update.message.reply_text("Running headless Chromium ad-slot check on /deals...")
+        res = await asyncio.to_thread(run_ad_check, 60)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"Ad Check Complete (exit 0)\n\n{out}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(f"Ad Check Failed\n\n{err[:1500]}")
+
     return [
         ("rss_status", cmd_rss_status),
         ("rss_feeds", cmd_rss_feeds),
@@ -230,4 +275,7 @@ def make_growth_handlers(is_admin_fn):
         ("instabox", cmd_instabox),
         ("run_instabox", cmd_run_instabox),
         ("instabox_report", cmd_instabox_report),
+        ("tag_sweep", cmd_tag_sweep),
+        ("backup_now", cmd_backup_now),
+        ("check_ads", cmd_check_ads),
     ]

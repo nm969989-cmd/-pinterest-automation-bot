@@ -1092,6 +1092,37 @@ def rss_feed_route():
     return rss_xml, 200, {"Content-Type": "application/rss+xml; charset=utf-8"}
 
 
+@app.route('/feed/drops.xml')
+def rss_drops_feed_route():
+    """Public RSS 2.0 feed containing only verified price drops (15%+ off)."""
+    import config as _cfg
+    from rss_feeds import build_drops_rss_xml
+
+    base = (getattr(_cfg, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    rss_xml, _ = build_drops_rss_xml(base_url=base, limit=30)
+    return rss_xml, 200, {"Content-Type": "application/rss+xml; charset=utf-8"}
+
+
+@app.route('/sitemap.xml')
+def sitemap_xml_route():
+    """Public XML sitemap for search engines."""
+    import config as _cfg
+    from seo_routes import build_sitemap_xml
+
+    base = (getattr(_cfg, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    return build_sitemap_xml(base), 200, {"Content-Type": "application/xml; charset=utf-8"}
+
+
+@app.route('/robots.txt')
+def robots_txt_route():
+    """Public robots.txt allowing crawling of pages/feeds and disallowing /api/."""
+    import config as _cfg
+    from seo_routes import build_robots_txt
+
+    base = (getattr(_cfg, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    return build_robots_txt(base), 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+
 @app.route('/feed/<genre>.xml')
 def rss_genre_feed_route(genre):
     """Niche multi-board RSS 2.0 feed for a specific anime genre (e.g., /feed/shonen.xml)."""
@@ -1561,6 +1592,7 @@ def api_sync_deals():
             image_url = str(item.get("image_url") or "").strip()
             was_swapped = bool(item.get("swapped", False))
             matched_title = str(item.get("matched_title") or "").strip()[:160]
+            refresh_title = bool(item.get("refresh_title", False))
             price_val = item.get("price")
             prev_val = item.get("prev_price")
             try:
@@ -1600,9 +1632,12 @@ def api_sync_deals():
                                 "WHERE code = ?",
                                 (price_num, prev_num, is_drop, drop_pct, code),
                             )
-                        if matched_title and old_title.lower() in ("", "anime", "anime merch", "anime merchandise", "anime art"):
+                        if matched_title and (
+                            refresh_title
+                            or old_title.lower() in ("", "anime", "anime merch", "anime merchandise", "anime art")
+                        ):
                             conn.execute(
-                                "UPDATE tracked_links SET title = ? WHERE code = ?",
+                                "UPDATE tracked_links SET title = ?, last_checked_at = CURRENT_TIMESTAMP WHERE code = ?",
                                 (matched_title, code),
                             )
                         conn.commit()
@@ -1656,6 +1691,111 @@ def api_sync_deals():
             "dead_images_cleared": dead_images_cleared,
             "warnings": len(warnings),
             "region_summary": region_summary,
+        }), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/decayed_links', methods=['GET'])
+def api_decayed_links():
+    """
+    Protected endpoint returning previously-clicked tracked_links that received
+    0 clicks within the last `?days=7` days (limit max 50).
+    """
+    from flask import request, jsonify
+
+    ok, err_resp = _check_sync_auth(request)
+    if not ok:
+        return err_resp
+
+    try:
+        days = max(1, min(90, int(request.args.get("days", "7"))))
+    except ValueError:
+        days = 7
+    try:
+        limit = max(1, min(50, int(request.args.get("limit", "50"))))
+    except ValueError:
+        limit = 50
+
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT tl.code, tl.anime_name, tl.title, tl.target_url, tl.image_url, "
+                "COUNT(lc.id) AS total_clicks, MAX(lc.clicked_at) AS last_click_at "
+                "FROM tracked_links tl "
+                "INNER JOIN link_clicks lc ON tl.code = lc.code "
+                "GROUP BY tl.id "
+                "HAVING MAX(lc.clicked_at) < datetime('now', ?) "
+                "ORDER BY total_clicks DESC, last_click_at ASC "
+                "LIMIT ?",
+                (f"-{days} days", limit),
+            ).fetchall()
+        links = [
+            {
+                "code": str(r[0] or "").strip(),
+                "anime": str(r[1] or "Anime").strip(),
+                "title": str(r[2] or "Anime Merch").strip(),
+                "target_url": str(r[3] or "").strip(),
+                "image_url": str(r[4] or "").strip(),
+                "total_clicks": int(r[5] or 0),
+                "last_click_at": str(r[6] or ""),
+            }
+            for r in rows
+            if str(r[0] or "").strip()
+        ]
+        return jsonify({
+            "ok": True,
+            "days": days,
+            "count": len(links),
+            "links": links,
+        }), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/backup_export', methods=['GET'])
+def api_backup_export():
+    """
+    Protected endpoint returning a compact JSON snapshot of tracked_links,
+    latest 2000 link_clicks, and bot_metadata. Never exposes secret env vars.
+    """
+    from flask import request, jsonify
+
+    ok, err_resp = _check_sync_auth(request)
+    if not ok:
+        return err_resp
+
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            tl_cols = [r[1] for r in conn.execute("PRAGMA table_info(tracked_links)").fetchall()]
+            tl_rows = conn.execute(
+                f"SELECT {', '.join(tl_cols)} FROM tracked_links ORDER BY id DESC"
+            ).fetchall() if tl_cols else []
+
+            lc_cols = [r[1] for r in conn.execute("PRAGMA table_info(link_clicks)").fetchall()]
+            lc_rows = conn.execute(
+                f"SELECT {', '.join(lc_cols)} FROM link_clicks ORDER BY id DESC LIMIT 2000"
+            ).fetchall() if lc_cols else []
+
+            meta_rows = conn.execute(
+                "SELECT key, value, updated_at FROM bot_metadata ORDER BY key ASC"
+            ).fetchall()
+
+        secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_")
+        metadata = [
+            {"key": str(r[0] or ""), "value": str(r[1] or ""), "updated_at": str(r[2] or "")}
+            for r in meta_rows
+            if not any(m in str(r[0] or "").lower() for m in secret_markers)
+        ]
+
+        return jsonify({
+            "ok": True,
+            "exported_at": datetime.datetime.utcnow().isoformat() + "Z",
+            "tracked_links": [dict(zip(tl_cols, row)) for row in tl_rows],
+            "link_clicks": [dict(zip(lc_cols, row)) for row in lc_rows],
+            "bot_metadata": metadata,
         }), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500

@@ -14,8 +14,11 @@ Strategy:
      product passes verification.
 """
 
+import os
 import re
 import urllib.parse
+
+MIN_PRICE_USD = float(os.environ.get("MIN_PRICE_USD", "15"))
 
 GENERIC_TITLES = {
     "",
@@ -129,6 +132,7 @@ def find_verified_replacement(
         if len(candidates) >= max_candidates:
             break
 
+    best_fallback = None
     for asin in candidates:
         cand_url = f"https://www.amazon.com/dp/{asin}?tag={urllib.parse.quote_plus(tag)}&linkCode=ogi&th=1&psc=1"
         try:
@@ -145,14 +149,21 @@ def find_verified_replacement(
             if price is None or price <= 0:
                 continue
             title = _clean_product_title(page.title(), anime_name)
-            return {
+            entry = {
                 "target_url": cand_url,
                 "matched_title": title,
                 "price": price,
                 "direct": True,
             }
+            if price >= MIN_PRICE_USD:
+                return entry
+            if best_fallback is None or price > best_fallback["price"]:
+                best_fallback = entry
         except Exception:
             continue
+
+    if best_fallback is not None:
+        return best_fallback
 
     return {
         "target_url": search_url,
