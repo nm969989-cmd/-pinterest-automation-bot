@@ -101,7 +101,13 @@ def check_ad_slots(base_url: str, sample_code: str = "", page=None) -> dict:
             return {"ok": False, "checked": [], "warnings": [msg]}
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            exec_path = os.environ.get("CHROMIUM_EXECUTABLE_PATH", "").strip()
+            if not exec_path and os.path.exists("/usr/bin/chromium"):
+                exec_path = "/usr/bin/chromium"
+            launch_kwargs = {"headless": True}
+            if exec_path:
+                launch_kwargs["executable_path"] = exec_path
+            browser = p.chromium.launch(**launch_kwargs)
             try:
                 context = browser.new_context(viewport={"width": 1280, "height": 800})
                 own_page = context.new_page()
