@@ -48,7 +48,7 @@ def home():
     except Exception:
         pass
     accept = (request.headers.get("Accept") or "").lower()
-    if verify_token and "text/html" in accept:
+    if verify_token and "application/json" not in accept:
         safe_tok = _html.escape(verify_token, quote=True)
         html_home = (
             "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8' />"
@@ -75,7 +75,7 @@ def pinterest_verify_file(token):
         expected = get_effective_domain_verify()
     except Exception:
         expected = ""
-    if not expected or token != expected:
+    if not expected or (token != expected and not expected.startswith(token)):
         return "Not Found", 404
     safe_tok = _html.escape(expected, quote=True)
     body = (

@@ -119,13 +119,13 @@ def get_effective_ad_direct_url() -> str:
 
 
 def get_effective_domain_verify() -> str:
-    """Return Pinterest p:domain_verify token (Telegram override first, else env)."""
+    """Return Pinterest p:domain_verify token (Telegram override first, else env, else default)."""
     override = get_setting(KEY_DOMAIN_VERIFY, "")
     if override == "__CLEARED__":
         return ""
     if override:
         return override
-    return os.getenv("PINTEREST_DOMAIN_VERIFY", "").strip()
+    return os.getenv("PINTEREST_DOMAIN_VERIFY", "10d6d319b71e48d4387800bf0e73e624").strip()
 
 
 def get_ifttt_max_pins_per_day() -> int:
