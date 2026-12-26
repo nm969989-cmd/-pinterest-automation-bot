@@ -34,8 +34,8 @@ SYNC_API_TOKEN = os.environ.get("SYNC_API_TOKEN", "").strip()
 AMAZON_AFFILIATE_TAG = os.environ.get("AMAZON_AFFILIATE_TAG", "animeasthet-20").strip()
 PRICE_DROP_THRESHOLD = float(os.environ.get("PRICE_DROP_THRESHOLD", "15"))
 SLOW_LOAD_MS = int(os.environ.get("SLOW_LOAD_MS", "10000"))
-MAX_CHECKS = max(1, min(100, int(os.environ.get("MAX_CHECKS", "20"))))
-MAX_SWAPS_PER_RUN = max(1, min(20, int(os.environ.get("MAX_SWAPS_PER_RUN", "5"))))
+MAX_CHECKS = max(1, min(100, int(os.environ.get("MAX_CHECKS", "10"))))
+MAX_SWAPS_PER_RUN = max(1, min(20, int(os.environ.get("MAX_SWAPS_PER_RUN", "2"))))
 
 CAPTCHA_PATTERNS = (
     "enter the characters you see below",

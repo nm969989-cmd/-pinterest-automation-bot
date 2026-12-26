@@ -154,7 +154,8 @@ def trigger_worker_scan(timeout_sec: int = 120) -> dict:
             "SYNC_API_TOKEN": sync_token,
             "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
             "PRICE_DROP_THRESHOLD": os.environ.get("PRICE_DROP_THRESHOLD", "15"),
-            "MAX_CHECKS": os.environ.get("INSTABOX_MAX_CHECKS", "20"),
+            "MAX_CHECKS": os.environ.get("INSTABOX_MAX_CHECKS", "10"),
+            "MAX_SWAPS_PER_RUN": os.environ.get("INSTABOX_MAX_SWAPS", "2"),
         },
     }
 

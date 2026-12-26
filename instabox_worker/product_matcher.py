@@ -85,7 +85,7 @@ def find_verified_replacement(
         exclude_asin = em.group(1)
 
     try:
-        resp = page.goto(search_url, wait_until="domcontentloaded", timeout=20000)
+        resp = page.goto(search_url, wait_until="domcontentloaded", timeout=12000)
         if not resp or resp.status >= 400:
             return {
                 "target_url": search_url,
@@ -132,7 +132,7 @@ def find_verified_replacement(
     for asin in candidates:
         cand_url = f"https://www.amazon.com/dp/{asin}?tag={urllib.parse.quote_plus(tag)}&linkCode=ogi&th=1&psc=1"
         try:
-            r2 = page.goto(cand_url, wait_until="domcontentloaded", timeout=20000)
+            r2 = page.goto(cand_url, wait_until="domcontentloaded", timeout=12000)
             if not r2 or r2.status >= 400:
                 continue
             body_text = (page.inner_text("body") or "")[:15000]
