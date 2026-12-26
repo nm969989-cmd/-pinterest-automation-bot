@@ -121,7 +121,7 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
         safe_desc = _html.escape(_clean_xml_text(f"{anime_name} — {title}. {desc_suffix}"))
         safe_link = _html.escape(_clean_xml_text(link_url))
         safe_img = _html.escape(_clean_xml_text(image_url), quote=True)
-        pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)
+        pub_dt = _dt.datetime.now(_dt.timezone.utc)
         if created_at:
             try:
                 parsed = _dt.datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
@@ -216,7 +216,7 @@ def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
         )
         safe_link = _html.escape(_clean_xml_text(link_url))
         safe_img = _html.escape(_clean_xml_text(image_url), quote=True)
-        pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)
+        pub_dt = _dt.datetime.now(_dt.timezone.utc)
         if created_at:
             try:
                 parsed = _dt.datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))

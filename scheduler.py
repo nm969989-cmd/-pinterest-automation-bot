@@ -893,9 +893,9 @@ class PinScheduler:
                 _auto_ib = os.environ.get("INSTABOX_AUTO_ENABLED", "true").lower() in ("true", "1", "yes")
                 _it = getattr(self, "_instabox_thread", None)
                 if _auto_ib and os.environ.get("INSTABOX_API_KEY") and os.environ.get("SYNC_API_TOKEN"):
-                    _ist_now = now + timedelta(hours=5, minutes=30)
-                    if _ist_now.hour in (3, 15) and _ist_now.minute < 15:
-                        _ib_slot = f"{_ist_now.strftime('%Y-%m-%d')}_{_ist_now.hour:02d}"
+                    ist_dt = now + datetime.timedelta(hours=5, minutes=30)
+                    if ist_dt.hour in (3, 15) and ist_dt.minute < 15:
+                        _ib_slot = f"{ist_dt.strftime('%Y-%m-%d')}_{ist_dt.hour:02d}"
                         if get_metadata("last_instabox_slot", "") != _ib_slot and not (_it and _it.is_alive()):
                             set_metadata("last_instabox_slot", _ib_slot)
 
@@ -912,17 +912,15 @@ class PinScheduler:
                             )
                             self._instabox_thread.start()
 
-                    # Daily InstaBox DB backup (03:00 AM IST, deduplicated)
+                    # Daily InstaBox DB backup (03:00 AM IST, deduplicated on success)
                     _ibt = getattr(self, "_instabox_backup_thread", None)
-                    _today_ib = _ist_now.strftime("%Y-%m-%d")
+                    _today_ib = ist_dt.strftime("%Y-%m-%d")
                     if (
-                        _ist_now.hour == 3
-                        and _ist_now.minute < 15
+                        ist_dt.hour == 3
+                        and ist_dt.minute < 15
                         and get_metadata("last_instabox_backup_date", "") != _today_ib
                         and not (_ibt and _ibt.is_alive())
                     ):
-                        set_metadata("last_instabox_backup_date", _today_ib)
-
                         def _daily_ib_backup(_day=_today_ib):
                             try:
                                 from instabox_bridge import run_daily_backup
@@ -931,7 +929,9 @@ class PinScheduler:
                                 logger.info(
                                     f"[InstaBox Backup] {_day} done: ok={res.get('ok')} exit={res.get('exit_code')}"
                                 )
-                                if not res.get("ok"):
+                                if res.get("ok"):
+                                    set_metadata("last_instabox_backup_date", _day)
+                                else:
                                     notify_admin(
                                         f"⚠️ InstaBox daily backup failed ({_day}): "
                                         f"{res.get('error') or res.get('stderr') or 'unknown error'}"
@@ -944,22 +944,22 @@ class PinScheduler:
                         )
                         self._instabox_backup_thread.start()
 
-                    # Daily InstaBox anomaly scanner (03:10 AM IST, deduplicated)
+                    # Daily InstaBox anomaly scanner (03:10 AM IST, deduplicated on success)
                     _ian = getattr(self, "_instabox_anomaly_thread", None)
                     if (
-                        _ist_now.hour == 3
-                        and 10 <= _ist_now.minute < 25
-                        and get_metadata("last_anomaly_scan_date", "") != _ist_day
+                        ist_dt.hour == 3
+                        and 10 <= ist_dt.minute < 25
+                        and get_metadata("last_anomaly_scan_date", "") != _today_ib
                         and not (_ian and _ian.is_alive())
                     ):
-                        set_metadata("last_anomaly_scan_date", _ist_day)
-
-                        def _daily_ib_anomaly():
+                        def _daily_ib_anomaly(_day=_today_ib):
                             try:
                                 from instabox_bridge import run_anomaly_scan
                                 from telegram_bot import notify_admin
                                 res = run_anomaly_scan(timeout_sec=45)
-                                if not res.get("ok"):
+                                if res.get("ok"):
+                                    set_metadata("last_anomaly_scan_date", _day)
+                                else:
                                     notify_admin(f"InstaBox Anomaly Alert:\n{(res.get('stdout') or res.get('error') or '')[:1000]}")
                             except Exception as _ae:
                                 logger.warning(f"[InstaBox Anomaly] Failed: {_ae}")
@@ -972,9 +972,9 @@ class PinScheduler:
                     # Weekly InstaBox Price-History Digest (Sunday 09:30 AM IST, deduplicated)
                     _idg = getattr(self, "_instabox_digest_thread", None)
                     if (
-                        _ist_now.weekday() == 6
-                        and _ist_now.hour == 9
-                        and 30 <= _ist_now.minute < 45
+                        ist_dt.weekday() == 6
+                        and ist_dt.hour == 9
+                        and 30 <= ist_dt.minute < 45
                         and get_metadata("last_instabox_digest_week", "") != _iso_week
                         and not (_idg and _idg.is_alive())
                     ):

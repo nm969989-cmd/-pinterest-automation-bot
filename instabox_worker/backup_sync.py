@@ -27,7 +27,7 @@ def _get_base_url() -> str:
 
 
 def _today_ist() -> str:
-    return (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
 
 
 def _prune_old_backups(backup_dir: str, keep: int = MAX_BACKUPS) -> int:

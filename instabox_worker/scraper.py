@@ -174,7 +174,20 @@ def extract_price(text: str):
     return None
 
 
-def extract_price_from_page(page, body_text: str):
+def _detect_currency(text: str) -> str:
+    t = text or ""
+    if "€" in t or "EUR" in t:
+        return "EUR"
+    if "£" in t or "GBP" in t:
+        return "GBP"
+    if "₹" in t or "INR" in t:
+        return "INR"
+    if "$" in t or "USD" in t:
+        return "USD"
+    return ""
+
+
+def extract_price_and_currency(page, body_text: str) -> tuple[float | None, str]:
     for sel in PRICE_SELECTORS:
         try:
             loc = page.locator(sel)
@@ -183,10 +196,16 @@ def extract_price_from_page(page, body_text: str):
                 txt = (loc.nth(idx).text_content(timeout=1500) or "").strip()
                 val = extract_price(txt)
                 if val is not None:
-                    return val
+                    return val, _detect_currency(txt)
         except Exception:
             continue
-    return extract_price(body_text)
+    val = extract_price(body_text)
+    return val, _detect_currency(body_text) if val is not None else ""
+
+
+def extract_price_from_page(page, body_text: str):
+    val, _ = extract_price_and_currency(page, body_text)
+    return val
 
 
 def fetch_decayed_links(limit: int = 5) -> list[dict]:
@@ -223,21 +242,24 @@ def fetch_render_tracked_links(conn: sqlite3.Connection, limit: int = 10) -> tup
         offset = int(get_state(conn, "cursor_offset", "0") or "0")
     except ValueError:
         offset = 0
+    # Fetch decayed links first so we only advance the rotation cursor by the exact
+    # number of rotated slots actually scanned (zero silently skipped links).
+    decayed = fetch_decayed_links(limit=min(3, max(1, limit // 3)))
+    rotated_limit = max(1, limit - len(decayed))
     try:
         resp = requests.get(
-            f"{RENDER_LINKS_URL}?limit={limit}&offset={offset}&sort=click_weighted",
+            f"{RENDER_LINKS_URL}?limit={rotated_limit}&offset={offset}&sort=click_weighted",
             headers={"Authorization": f"Bearer {SYNC_API_TOKEN}"},
             timeout=25,
         )
         if not resp.ok:
             print(f"[WARN] Could not fetch Render tracked_links (HTTP {resp.status_code})")
-            return [], offset
+            return decayed[:MAX_CHECKS], offset
         data = resp.json()
         links = data.get("links") or []
         total = int(data.get("total") or len(links))
         next_offset = int(data.get("next_offset") or 0)
         set_state(conn, "cursor_offset", str(next_offset))
-        decayed = fetch_decayed_links(limit=min(5, limit))
         if decayed:
             seen_codes = {str(d.get("code") or "") for d in decayed if d.get("code")}
             combined = list(decayed) + [
@@ -246,12 +268,13 @@ def fetch_render_tracked_links(conn: sqlite3.Connection, limit: int = 10) -> tup
         else:
             combined = links
         print(
-            f"[INFO] Loaded {len(links)} link(s) from Render (offset={offset}->{next_offset} of {total}, click-weighted)."
+            f"[INFO] Loaded {len(links)} rotated + {len(decayed)} decayed link(s) "
+            f"(offset={offset}->{next_offset} of {total}, click-weighted)."
         )
         return combined[:MAX_CHECKS], next_offset
     except Exception as exc:
         print(f"[WARN] Failed fetching Render tracked_links: {exc}")
-        return [], offset
+        return decayed[:MAX_CHECKS], offset
 
 
 def load_watchlist(path: str, conn: sqlite3.Connection) -> list[dict]:
@@ -388,7 +411,7 @@ def check_products(
                 in_stock = (200 <= status < 400) and not any(
                     pat in lower for pat in OUT_OF_STOCK_PATTERNS
                 )
-                price = extract_price_from_page(page, body_text)
+                price, price_currency = extract_price_and_currency(page, body_text)
                 prev_price = get_previous_price(conn, url)
 
                 conn.execute(
@@ -430,11 +453,13 @@ def check_products(
                         "image_url": image_url,
                         "replacement_image_url": replacement_img,
                         "price": price,
+                        "price_currency": price_currency,
                         "prev_price": prev_price,
                         "is_price_drop": is_drop,
                         "drop_pct": drop_pct,
                         "in_stock": True,
-                        "swapped": was_tag_fixed,
+                        "swapped": False,
+                        "tag_fixed": was_tag_fixed,
                         "refresh_title": refresh_title,
                     }
                     if (

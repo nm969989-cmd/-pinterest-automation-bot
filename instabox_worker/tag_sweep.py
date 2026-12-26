@@ -83,10 +83,13 @@ def run_tag_sweep(base_url: str = "", token: str = "", page_size: int = 25, max_
 
         if isinstance(data, dict):
             rows = data.get("links") or data.get("items") or data.get("results") or []
+            next_offset = data.get("next_offset")
         elif isinstance(data, list):
             rows = data
+            next_offset = None
         else:
             rows = []
+            next_offset = None
 
         if not rows:
             break
@@ -112,9 +115,15 @@ def run_tag_sweep(base_url: str = "", token: str = "", page_size: int = 25, max_
                 })
                 print(f"[OK] Repaired tag ({region}) code={code}")
 
-        if len(rows) < page_size:
-            break
-        offset += page_size
+        if next_offset is not None:
+            next_off_int = int(next_offset)
+            if next_off_int == 0 or next_off_int <= offset:
+                break
+            offset = next_off_int
+        else:
+            if len(rows) < page_size:
+                break
+            offset += page_size
         page_num += 1
 
     posted_count = 0

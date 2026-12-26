@@ -607,16 +607,22 @@ def bridge_page(code):
         </div>
         """
 
-    # Fetch optional last_price for Pinterest Rich-Pin metadata
+    # Fetch optional last_price + real price_currency for Pinterest Rich-Pin metadata
     rich_price_meta = ""
     try:
         from database import _get_conn
         with _get_conn() as conn:
-            pr = conn.execute(
-                "SELECT last_price FROM tracked_links WHERE code = ?", (code,)
-            ).fetchone()
+            try:
+                pr = conn.execute(
+                    "SELECT last_price, price_currency FROM tracked_links WHERE code = ?", (code,)
+                ).fetchone()
+            except Exception:
+                pr = conn.execute(
+                    "SELECT last_price, '' FROM tracked_links WHERE code = ?", (code,)
+                ).fetchone()
             if pr and pr[0] and float(pr[0]) > 0:
-                p_cur = "INR" if is_india else "USD"
+                stored_cur = str(pr[1] or "").strip().upper()
+                p_cur = stored_cur if stored_cur in ("USD", "EUR", "GBP", "INR") else ("INR" if is_india else "USD")
                 rich_price_meta = (
                     f'\n  <meta property="product:price:amount" content="{float(pr[0]):.2f}" />'
                     f'\n  <meta property="product:price:currency" content="{p_cur}" />'
@@ -1632,6 +1638,7 @@ def api_sync_deals():
     updated = 0
     verified = 0
     swapped = 0
+    tags_fixed = 0
     created = 0
     skipped = 0
     price_drops = []
@@ -1665,6 +1672,8 @@ def api_sync_deals():
             title = str(item.get("title") or "Anime Merch").strip()[:160]
             image_url = str(item.get("image_url") or "").strip()
             was_swapped = bool(item.get("swapped", False))
+            was_tag_fixed = bool(item.get("tag_fixed", False))
+            price_currency = str(item.get("price_currency") or "").strip().upper()[:8]
             matched_title = str(item.get("matched_title") or "").strip()[:160]
             refresh_title = bool(item.get("refresh_title", False))
             price_val = item.get("price")
@@ -1697,16 +1706,26 @@ def api_sync_deals():
                         updated += 1
                         if was_swapped:
                             swapped += 1
+                        elif was_tag_fixed:
+                            tags_fixed += 1
                     # Update price history + optional matched product title / replacement thumbnail
                     replacement_img = str(item.get("replacement_image_url") or "").strip()
                     with _get_conn() as conn:
                         if price_num is not None:
-                            conn.execute(
-                                "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
-                                "is_price_drop = ?, drop_pct = ?, price_updated_at = CURRENT_TIMESTAMP "
-                                "WHERE code = ?",
-                                (price_num, prev_num, is_drop, drop_pct, code),
-                            )
+                            try:
+                                conn.execute(
+                                    "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
+                                    "is_price_drop = ?, drop_pct = ?, price_currency = ?, "
+                                    "price_updated_at = CURRENT_TIMESTAMP WHERE code = ?",
+                                    (price_num, prev_num, is_drop, drop_pct, price_currency, code),
+                                )
+                            except Exception:
+                                conn.execute(
+                                    "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
+                                    "is_price_drop = ?, drop_pct = ?, price_updated_at = CURRENT_TIMESTAMP "
+                                    "WHERE code = ?",
+                                    (price_num, prev_num, is_drop, drop_pct, code),
+                                )
                         if replacement_img.startswith(("https://", "http://")):
                             conn.execute(
                                 "UPDATE tracked_links SET image_url = ?, last_checked_at = CURRENT_TIMESTAMP "
@@ -1744,7 +1763,7 @@ def api_sync_deals():
         region_summary = payload.get("region_summary") if isinstance(payload.get("region_summary"), dict) else {}
 
         # Send a single concise Telegram alert only when something actionable happened
-        if price_drops or swapped or dead_images_cleared or warnings or deduped_count:
+        if price_drops or swapped or tags_fixed or dead_images_cleared or warnings or deduped_count:
             parts = ["InstaBox Automated Scan Alert"]
             if price_drops:
                 parts.append(f"• Price Drops (>=15%): {len(price_drops)}")
@@ -1752,6 +1771,8 @@ def api_sync_deals():
                     parts.append(f"  - {pd}")
             if swapped:
                 parts.append(f"• Out-of-Stock/Duplicate Auto-Swapped: {swapped}")
+            if tags_fixed:
+                parts.append(f"• Affiliate Tags Repaired: {tags_fixed}")
             if deduped_count:
                 parts.append(f"• Duplicate ASINs Diversified: {deduped_count}")
             if dead_images_cleared:
@@ -1767,6 +1788,7 @@ def api_sync_deals():
             "verified": verified,
             "updated": updated,
             "swapped": swapped,
+            "tags_fixed": tags_fixed,
             "deduped": deduped_count,
             "created": created,
             "skipped": skipped,
@@ -1875,7 +1897,7 @@ def api_backup_export():
 
         return jsonify({
             "ok": True,
-            "exported_at": datetime.datetime.utcnow().isoformat() + "Z",
+            "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "tracked_links": [dict(zip(tl_cols, row)) for row in tl_rows],
             "link_clicks": [dict(zip(lc_cols, row)) for row in lc_rows],
             "bot_metadata": metadata,
@@ -1889,6 +1911,7 @@ def api_restore_backup():
     """
     Protected additive restore endpoint accepting an InstaBox JSON backup snapshot.
     Uses INSERT OR IGNORE so existing live rows are never overwritten or deleted.
+    Restores tracked_links (including price columns), link_clicks, and bot_metadata.
     """
     from flask import request, jsonify
 
@@ -1901,10 +1924,12 @@ def api_restore_backup():
         return jsonify({"ok": False, "error": "Expected JSON backup object"}), 400
 
     links = payload.get("tracked_links") if isinstance(payload.get("tracked_links"), list) else []
+    clicks = payload.get("link_clicks") if isinstance(payload.get("link_clicks"), list) else []
     meta = payload.get("bot_metadata") if isinstance(payload.get("bot_metadata"), list) else []
     secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_")
 
     restored_links = 0
+    restored_clicks = 0
     restored_meta = 0
     try:
         from database import _get_conn
@@ -1916,19 +1941,70 @@ def api_restore_backup():
                 target = str(item.get("target_url") or "").strip()
                 if not code or not target.startswith(("https://", "http://")):
                     continue
-                cur = conn.execute(
-                    "INSERT OR IGNORE INTO tracked_links (code, target_url, anime_name, title, image_url) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (
-                        code,
-                        target,
-                        str(item.get("anime_name") or "Anime").strip()[:80],
-                        str(item.get("title") or "Anime Merch").strip()[:160],
-                        str(item.get("image_url") or "").strip(),
-                    ),
-                )
+                try:
+                    cur = conn.execute(
+                        "INSERT OR IGNORE INTO tracked_links "
+                        "(code, target_url, anime_name, title, image_url, last_price, prev_price, "
+                        "is_price_drop, drop_pct, price_currency) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            code,
+                            target,
+                            str(item.get("anime_name") or "Anime").strip()[:80],
+                            str(item.get("title") or "Anime Merch").strip()[:160],
+                            str(item.get("image_url") or "").strip(),
+                            item.get("last_price"),
+                            item.get("prev_price"),
+                            int(bool(item.get("is_price_drop"))),
+                            float(item.get("drop_pct") or 0),
+                            str(item.get("price_currency") or "").strip().upper()[:8],
+                        ),
+                    )
+                except Exception:
+                    cur = conn.execute(
+                        "INSERT OR IGNORE INTO tracked_links (code, target_url, anime_name, title, image_url) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (
+                            code,
+                            target,
+                            str(item.get("anime_name") or "Anime").strip()[:80],
+                            str(item.get("title") or "Anime Merch").strip()[:160],
+                            str(item.get("image_url") or "").strip(),
+                        ),
+                    )
                 if cur.rowcount and cur.rowcount > 0:
                     restored_links += 1
+
+            for cl in clicks[:2000]:
+                if not isinstance(cl, dict):
+                    continue
+                code = str(cl.get("code") or "").strip()
+                clicked_at = str(cl.get("clicked_at") or "").strip()
+                if not code or not clicked_at:
+                    continue
+                exists = conn.execute(
+                    "SELECT 1 FROM link_clicks WHERE code = ? AND clicked_at = ? LIMIT 1",
+                    (code, clicked_at),
+                ).fetchone()
+                if exists:
+                    continue
+                conn.execute(
+                    "INSERT INTO link_clicks (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename, clicked_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        code,
+                        str(cl.get("anime_name") or ""),
+                        str(cl.get("title") or ""),
+                        str(cl.get("user_agent") or ""),
+                        str(cl.get("referrer") or ""),
+                        str(cl.get("merchant") or "amazon"),
+                        str(cl.get("country") or ""),
+                        str(cl.get("image_url") or ""),
+                        str(cl.get("image_filename") or ""),
+                        clicked_at,
+                    ),
+                )
+                restored_clicks += 1
 
             for m in meta[:200]:
                 if not isinstance(m, dict):
@@ -1946,6 +2022,7 @@ def api_restore_backup():
         return jsonify({
             "ok": True,
             "restored_links": restored_links,
+            "restored_clicks": restored_clicks,
             "restored_meta": restored_meta,
         }), 200
     except Exception as e:

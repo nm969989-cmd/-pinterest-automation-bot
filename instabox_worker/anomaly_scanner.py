@@ -9,6 +9,7 @@ Checks:
   5. Recent run_history rows in /data/anime_deals/prices.db for warning spikes
 """
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -16,11 +17,13 @@ import requests
 
 DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
 DB_PATH = os.environ.get("DB_PATH", "/data/anime_deals/prices.db")
+FEED_CODE_RE = re.compile(r"/p/([A-Za-z0-9_.-]+)")
 
 
 def scan_anomalies(base_url: str) -> dict:
     base = base_url.rstrip("/")
     issues = []
+    sample_code = ""
 
     try:
         r = requests.get(f"{base}/health", timeout=15)
@@ -33,10 +36,14 @@ def scan_anomalies(base_url: str) -> dict:
 
     try:
         r = requests.get(f"{base}/feed.xml", timeout=15)
-        items_cnt = (r.text or "").count("<item>")
-        if not r.ok or "<rss" not in (r.text or "") or items_cnt == 0:
+        text = r.text or ""
+        items_cnt = text.count("<item>")
+        if not r.ok or "<rss" not in text or items_cnt == 0:
             issues.append(f"/feed.xml anomaly (HTTP {r.status_code}, items={items_cnt})")
         else:
+            m = FEED_CODE_RE.search(text)
+            if m:
+                sample_code = m.group(1)
             print(f"[OK] /feed.xml items={items_cnt}")
     except Exception as exc:
         issues.append(f"/feed.xml error: {exc}")
@@ -50,6 +57,30 @@ def scan_anomalies(base_url: str) -> dict:
                 print(f"[OK] {path} HTTP {r.status_code}")
         except Exception as exc:
             issues.append(f"{path} error: {exc}")
+
+    # Run OG Rich-Pin & redirect loop checks on the latest live RSS pin
+    if sample_code:
+        try:
+            try:
+                from og_validator import validate_og_tags
+            except ImportError:
+                from instabox_worker.og_validator import validate_og_tags
+            og_res = validate_og_tags(base, sample_code)
+            if not og_res.get("ok"):
+                issues.append(f"OG missing on /p/{sample_code}: {og_res.get('missing')}")
+        except Exception as exc:
+            print(f"[WARN] og_validator skipped: {exc}")
+
+        try:
+            try:
+                from redirect_guard import check_redirect_chain
+            except ImportError:
+                from instabox_worker.redirect_guard import check_redirect_chain
+            rg_res = check_redirect_chain(base, sample_code)
+            if rg_res.get("loop_detected") or rg_res.get("status", 0) >= 404 or rg_res.get("status", 0) == 0:
+                issues.append(f"Redirect issue on /p/{sample_code}: {rg_res.get('warning')}")
+        except Exception as exc:
+            print(f"[WARN] redirect_guard skipped: {exc}")
 
     if Path(DB_PATH).exists():
         try:
