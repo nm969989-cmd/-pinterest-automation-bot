@@ -61,9 +61,22 @@ def download_image(url: str, filename_hint: str) -> str | None:
         with open(filepath, "wb") as f:
             for chunk in response.iter_content(1024):
                 f.write(chunk)
+        if not os.path.exists(filepath) or os.path.getsize(filepath) <= 1024:
+            logger.warning(f"Downloaded image too small/empty from {url}; removing.")
+            try:
+                if os.path.exists(filepath):
+                    os.remove(filepath)
+            except Exception:
+                pass
+            return None
         return filepath
     except Exception as e:
         logger.error(f"Failed to download image from {url}: {e}")
+        try:
+            if os.path.exists(filepath):
+                os.remove(filepath)
+        except Exception:
+            pass
         return None
 
 
@@ -325,12 +338,13 @@ def _backlog_scrape(channel: str, max_posts: int = BACKLOG_MAX_POSTS):
                 else:
                     raw_char = title.strip().split()[0]
                 from amazon_search import clean_character_name
-                character_name = clean_character_name(raw_char)
+                character_name = clean_character_name(raw_char, anime_name=anime_name)
 
             amazon_link = generate_amazon_link(anime_name, character_name=character_name, title=title)
             description = desc_template.replace("##LINK_PLACEHOLDER##", amazon_link)
 
             # Apply Multi-Intent SEO description & hashtags (same as new images in main.py)
+            board_id = ""
             try:
                 from seo_matrix import build_multi_intent_description, generate_multi_intent_tags
                 from board_router import get_board_for_anime
@@ -344,7 +358,7 @@ def _backlog_scrape(channel: str, max_posts: int = BACKLOG_MAX_POSTS):
                 color_tags = []
                 try:
                     from image_processor import extract_image_color_tags
-                    color_tags = extract_image_color_tags(filepath)
+                    color_tags = extract_image_color_tags(processed_path)
                 except Exception:
                     pass
                 optimized_tags = generate_multi_intent_tags(
@@ -378,6 +392,7 @@ def _backlog_scrape(channel: str, max_posts: int = BACKLOG_MAX_POSTS):
                 link=amazon_link,
                 anime_name=anime_name,
                 image_url=stored_image_url,  # permanent URL (Cloudinary/Catbox) or CDN fallback
+                board_id=board_id,
             )
             if added:
                 backlog_added += 1
@@ -398,7 +413,13 @@ def _backlog_scrape(channel: str, max_posts: int = BACKLOG_MAX_POSTS):
                 pass
 
         if ids_on_page:
-            current_before = min(ids_on_page)
+            next_before = min(ids_on_page)
+            if next_before >= current_before:
+                logger.info(
+                    f"[Backlog] Pagination stopped (next_before={next_before} >= current_before={current_before})."
+                )
+                break
+            current_before = next_before
         else:
             break
 

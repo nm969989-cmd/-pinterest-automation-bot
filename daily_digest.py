@@ -22,8 +22,12 @@ from logger import get_logger
 
 logger = get_logger(__name__)
 
-# Default 7 platforms to inspect for circuit breaker status
-_PLATFORMS = ["bluesky", "mastodon", "pixelfed", "raindrop", "freeimage", "imghippo", "wallhaven", "deviantart", "imgbb", "imagekit", "imgpile"]
+# Platforms to inspect for circuit breaker status
+_PLATFORMS = [
+    "arena", "bluesky", "mastodon", "pixelfed", "raindrop",
+    "freeimage", "imghippo", "wallhaven", "deviantart",
+    "imgbb", "imagekit", "imgpile", "nostr", "diigo",
+]
 
 
 
@@ -58,7 +62,11 @@ def build_daily_digest_message(date_str: str = None) -> str:
         from database import count_posts_today, get_queue_counts, count_dead_letter_pins
 
         posts_today = count_posts_today(today_str)
-        max_posts = getattr(config, "MAX_POSTS_PER_DAY", 5)
+        try:
+            from scheduler import _get_max_posts
+            max_posts = _get_max_posts()
+        except Exception:
+            max_posts = getattr(config, "MAX_POSTS_PER_DAY", 5)
         queue_counts = get_queue_counts()
         q_total = queue_counts.get("total", 0)
         q_new = queue_counts.get("new", 0)
@@ -205,7 +213,7 @@ def build_daily_digest_message(date_str: str = None) -> str:
         from database import get_backlink_stats
         b_stats = get_backlink_stats()
         if b_stats.get("total", 0) > 0 or b_stats.get("today", 0) > 0:
-            lines.append(f"  • SEO Backlinks: *{b_stats.get('today', 0)}* today ({b_stats['total']} all-time across 7 platforms)")
+            lines.append(f"  • SEO Backlinks: *{b_stats.get('today', 0)}* today ({b_stats['total']} all-time across {len(_PLATFORMS)} platforms)")
     except Exception:
         pass
 

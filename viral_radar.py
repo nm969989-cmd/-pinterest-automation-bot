@@ -291,8 +291,8 @@ def _execute_check_and_notify() -> int:
         )
         return 0
 
-    # 2. Enforce global daily alert cap (max 3 alerts / day)
-    today_str = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+    # 2. Enforce global daily alert cap (max 3 alerts / day, IST date)
+    today_str = (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     daily_key = f"viral_alerts_daily_count_{today_str}"
     try:
         from database import get_metadata, set_metadata
@@ -359,9 +359,20 @@ def _execute_check_and_notify() -> int:
             )
             continue
 
-        # Update in-memory cache immediately to block any subsequent thread
+        # Update in-memory cache immediately and persist pruned cache to bot_metadata
         with _CACHE_LOCK:
-            _ALERT_CACHE[code] = time.time()
+            now_cache = time.time()
+            _ALERT_CACHE[code] = now_cache
+            pruned_cache = {
+                k: v for k, v in _ALERT_CACHE.items()
+                if (now_cache - v) < cooldown_seconds
+            }
+            _ALERT_CACHE.clear()
+            _ALERT_CACHE.update(pruned_cache)
+        try:
+            set_metadata("last_viral_alerts", json.dumps(pruned_cache))
+        except Exception:
+            pass
 
         base_url = (APP_BASE_URL or "").rstrip("/")
         bridge_url = f"{base_url}/p/{code}" if base_url else f"https://your-bot.onrender.com/p/{code}"
@@ -474,8 +485,20 @@ def generate_spinoff_pins(code: str, count: int = 2) -> dict:
         datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
     ).strftime("%Y-%m-%d")
 
-    # 3. If needed, generate fresh distinct angle variants
+    # 3. If needed, generate fresh distinct angle variants (only if public image_url is usable)
     needed = max(0, count - boosted_count)
+    has_valid_image_url = bool(
+        image_url
+        and image_url.startswith(("http://", "https://"))
+        and "telesco.pe" not in image_url
+        and "/t.me/" not in image_url
+    )
+    if needed > 0 and not has_valid_image_url:
+        logger.warning(
+            f"[ViralRadar] Skipping new spinoff creation for '{code}' ({anime_name}) — "
+            f"missing or expired Telegram CDN image_url."
+        )
+        needed = 0
     if needed > 0:
         from seo_matrix import (
             build_multi_intent_title,
@@ -535,9 +558,10 @@ def generate_spinoff_pins(code: str, count: int = 2) -> dict:
 
             # Ensure affiliate target URL exists
             if not target_url:
-                tag = AMAZON_AFFILIATE_TAG or "animeasthet06-21"
+                import config as _cfg
+                tag = getattr(_cfg, "AMAZON_AFFILIATE_TAG_US", "") or "animeasthet-20"
                 clean_q = anime_name.replace(" ", "+")
-                target_url = f"https://www.amazon.in/s?k={clean_q}+anime+figure+merchandise&tag={tag}&sort=review-rank"
+                target_url = f"https://www.amazon.com/s?k={clean_q}+anime+figure+merchandise&tag={tag}&sort=review-rank"
 
             # Register tracked link
             record_tracked_link(

@@ -128,18 +128,23 @@ def _parse_ai_response(raw, channel_name, caption=""):
         # Strip markdown code fences
         clean = re.sub(r'^```(?:json)?\s*', '', clean, flags=re.IGNORECASE)
         clean = re.sub(r'\s*```$', '', clean)
-        # Extract the outermost JSON object substring {...}
-        json_match = re.search(r'\{[\s\S]*\}', clean)
-        if not json_match:
+        # Extract the first valid JSON object (handles trailing text/braces)
+        brace_idx = clean.find('{')
+        if brace_idx == -1:
             logger.debug(f"[AI] No JSON block found in AI response: '{raw[:100]}...'")
             return None
-        clean = json_match.group(0)
-
-        data = json.loads(clean)
+        try:
+            data, _ = json.JSONDecoder().raw_decode(clean, brace_idx)
+        except json.JSONDecodeError:
+            json_match = re.search(r'\{[\s\S]*\}', clean)
+            if not json_match:
+                logger.debug(f"[AI] No JSON block found in AI response: '{raw[:100]}...'")
+                return None
+            data = json.loads(json_match.group(0))
         if not isinstance(data, dict):
             return None
 
-        if data.get("is_ad_or_marketing") is True or "rejection_reason" in data:
+        if data.get("is_ad_or_marketing") is True or bool(data.get("rejection_reason")):
             reason = data.get("rejection_reason") or "Identified as ad/marketing"
             logger.warning(f"[AI] Image classified as AD/MARKETING by Vision AI: {reason}")
             return "REJECTED_AD", reason, ""
@@ -280,6 +285,9 @@ def _openrouter_vision(image_path, caption, channel_name, api_key):
 
     except Exception as e:
         logger.warning(f"[VISION] Could not read image: {e}")
+    finally:
+        import gc
+        gc.collect()
 
     logger.warning("[VISION] All vision models failed, attempting text-based AI fallback...")
     return None
@@ -383,17 +391,6 @@ def generate_pin_content(
     api_key=None,
     openrouter_key=None
 ):
-    from image_processor import is_promotional_caption, is_marketing_or_ad_image
-    is_promo, promo_reason = is_promotional_caption(caption)
-    if is_promo:
-        logger.warning(f"[ContentGen] Aborting: caption contains promotional content ({promo_reason})")
-        return "REJECTED_AD", promo_reason, ""
-
-    if image_path:
-        is_ad, ad_reason = is_marketing_or_ad_image(image_path, caption)
-        if is_ad:
-            logger.warning(f"[ContentGen] Aborting: image detected as ad/marketing ({ad_reason})")
-            return "REJECTED_AD", ad_reason, ""
     """
     Generates (anime_name, title, description_template) for a Pinterest pin.
 
@@ -406,6 +403,18 @@ def generate_pin_content(
 
     description_template contains '##LINK_PLACEHOLDER##' for affiliate link injection.
     """
+    from image_processor import is_promotional_caption, is_marketing_or_ad_image
+    is_promo, promo_reason = is_promotional_caption(caption)
+    if is_promo:
+        logger.warning(f"[ContentGen] Aborting: caption contains promotional content ({promo_reason})")
+        return "REJECTED_AD", promo_reason, ""
+
+    if image_path:
+        is_ad, ad_reason = is_marketing_or_ad_image(image_path, caption)
+        if is_ad:
+            logger.warning(f"[ContentGen] Aborting: image detected as ad/marketing ({ad_reason})")
+            return "REJECTED_AD", ad_reason, ""
+
     if api_key and image_path and _GENAI_AVAILABLE:
         result = _gemini_vision(image_path, caption, channel_name, api_key)
         if result:
@@ -425,12 +434,5 @@ def generate_pin_content(
         result = _openrouter_text(caption, channel_name, openrouter_key)
         if result:
             return result
-
-    # Never generate generic fallback for an ad image
-    if image_path:
-        is_ad, ad_reason = is_marketing_or_ad_image(image_path, caption)
-        if is_ad:
-            logger.warning(f"[ContentGen] Aborting fallback: image is ad/marketing ({ad_reason})")
-            return "REJECTED_AD", ad_reason, ""
 
     return _fallback_generate(caption, channel_name)

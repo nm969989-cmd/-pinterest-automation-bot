@@ -86,12 +86,13 @@ def process_image(filepath, channel_name=None):
     """
     img = None
     resized_img = None
+    canvas_img = None
     try:
         logger.info(f"Processing image: {filepath}")
         img = Image.open(filepath)
         
-        # Convert to RGB if it's RGBA or P
-        if img.mode in ('RGBA', 'P'):
+        # Convert any non-RGB mode (RGBA, P, LA, CMYK, I;16, RGBa, etc.) to RGB before JPEG save
+        if img.mode != 'RGB':
             img = img.convert('RGB')
             
         img_w, img_h = img.size
@@ -114,7 +115,8 @@ def process_image(filepath, channel_name=None):
 
         # Apply Pinterest Smart 2:3 Canvas for horizontal/square artwork
         try:
-            target_to_save = create_pinterest_2_3_canvas(target_to_save)
+            canvas_img = create_pinterest_2_3_canvas(target_to_save)
+            target_to_save = canvas_img
             logger.info(f"Smart 2:3 Canvas applied: final size {target_to_save.size}")
         except Exception as _canvas_err:
             logger.warning(f"[SmartCanvas] Non-critical error applying 2:3 canvas: {_canvas_err}")
@@ -146,6 +148,8 @@ def process_image(filepath, channel_name=None):
     finally:
         # Strict memory cleanup for Render 512MB RAM limit
         try:
+            if canvas_img and canvas_img is not img and canvas_img is not resized_img:
+                canvas_img.close()
             if img:
                 img.close()
             if resized_img:

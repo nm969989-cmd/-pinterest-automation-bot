@@ -1,4 +1,5 @@
 import os
+import config  # Load .env and validate env vars before importing modules that read os.getenv
 from logger import get_logger
 from keep_alive import keep_alive
 from telegram_listener import start_listener, set_image_callback
@@ -13,7 +14,7 @@ from telegram_bot import start_bot, record_pin, send_pin_approval_request
 from jsonbin_sync import restore_db_from_cloud, start_sync_thread, save_cloud_state
 from crash_protection import init_crash_protection, cleanup_old_files
 from keyword_seo import build_seo_title, inject_keywords_into_description
-import config  # Ensure env vars are loaded and validated
+import runtime_config
 
 # Log AI status at startup
 if config.OPENROUTER_API_KEY:
@@ -22,12 +23,14 @@ else:
     print("[config] AI captions: DISABLED (regex fallback) - set OPENROUTER_API_KEY to enable")
 
 # Log Pinterest board status at startup
+_effective_webhook = runtime_config.get_effective_webhook_url()
 if config.PINTEREST_BOARD_ID:
     print(f"[config] Pinterest board: CONFIGURED (ID: {config.PINTEREST_BOARD_ID})")
-elif config.MAKE_WEBHOOK_URL:
-    print("[config] Pinterest board: Using Make.com default board (PINTEREST_BOARD_ID is empty in .env)")
+elif _effective_webhook:
+    _prov = runtime_config.get_webhook_provider_name(_effective_webhook)
+    print(f"[config] Pinterest board: Using {_prov} default board (PINTEREST_BOARD_ID is empty in .env)")
 else:
-    print("[config] Pinterest board: WARNING - No board ID or Make.com webhook configured")
+    print("[config] Pinterest board: WARNING - No board ID or webhook configured")
 
 logger = get_logger(__name__)
 
@@ -238,7 +241,7 @@ def handle_new_image(filepath, caption, channel_name, image_url=""):
         record_pin(anime_name, title, description, pin_link, processed_path)
 
         # 9. Queue with priority scheduling (new images always before backlog)
-        if config.MAKE_WEBHOOK_URL and not config.DRY_RUN and not config.AUTO_POST_MODE:
+        if runtime_config.get_effective_webhook_url() and not config.DRY_RUN and not config.AUTO_POST_MODE:
             logger.info("[Main] Sending pin to Telegram for approval...")
             send_pin_approval_request(processed_path, title, description, pin_link)
         else:

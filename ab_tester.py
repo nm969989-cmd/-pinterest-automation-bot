@@ -84,22 +84,31 @@ def maybe_enqueue_ab_test(
         if not getattr(config, "AB_TESTING_ENABLED", False):
             return False
 
-        from database import enqueue_pin, record_ab_test, record_tracked_link
+        from database import enqueue_pin, record_ab_test, record_tracked_link, get_tracked_target_url
 
         test_id = f"ab_{uuid.uuid4().hex[:8]}"
         title_b = _generate_b_title(title_a, anime_name, genre)
 
         base_url = (getattr(config, "APP_BASE_URL", "") or "").rstrip("/")
 
+        # Unwrap self-referential bridge/tracker URLs so A/B links don't double-redirect
+        real_target = link
+        if link and ("/r/" in link or "/p/" in link or "onrender.com" in link):
+            m = re.search(r"/(?:r|p)/([A-Za-z0-9_-]+)", link)
+            if m:
+                unwrapped = get_tracked_target_url(m.group(1))
+                if unwrapped and "/r/" not in unwrapped and "/p/" not in unwrapped:
+                    real_target = unwrapped
+
         for variant, title in [("A", title_a), ("B", title_b)]:
             code = f"{test_id}_{variant.lower()}"
-            bridge_url = f"{base_url}/p/{code}" if base_url else link
+            bridge_url = f"{base_url}/p/{code}" if base_url else real_target
             post_id = f"ab_{code}_{uuid.uuid4().hex[:4]}"
 
-            # Register tracked link
+            # Register tracked link pointing to real merchant URL
             record_tracked_link(
                 code=code,
-                target_url=link,
+                target_url=real_target,
                 anime_name=anime_name,
                 title=title,
                 image_url=image_url,
@@ -158,16 +167,12 @@ def refresh_ab_stats():
         with _get_conn() as conn:
             for t in tests:
                 code = t["code"]
-                row = conn.execute("""
-                    SELECT
-                        COUNT(DISTINCT bv.id),
-                        COUNT(DISTINCT lc.id)
-                    FROM bridge_visits bv
-                    LEFT JOIN link_clicks lc ON lc.code = bv.code
-                    WHERE bv.code = ?
-                """, (code,)).fetchone()
-                visits = row[0] or 0
-                clicks = row[1] or 0
+                visits = conn.execute(
+                    "SELECT COUNT(*) FROM bridge_visits WHERE code = ?", (code,)
+                ).fetchone()[0] or 0
+                clicks = conn.execute(
+                    "SELECT COUNT(*) FROM link_clicks WHERE code = ?", (code,)
+                ).fetchone()[0] or 0
                 update_ab_test_stats(code, visits, clicks)
     except Exception as e:
         logger.error(f"[A/B] refresh_ab_stats failed: {e}")

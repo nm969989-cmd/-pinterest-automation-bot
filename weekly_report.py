@@ -58,11 +58,13 @@ def build_weekly_report() -> str:
         from database import _get_conn
         with _get_conn() as conn:
             pins_posted = conn.execute("""
-                SELECT COUNT(*) FROM uploaded_files
+                SELECT COUNT(DISTINCT COALESCE(NULLIF(sha256, ''), NULLIF(image_url, ''), title))
+                FROM uploaded_files
                 WHERE date(uploaded_at, '+5 hours', '+30 minutes') >= ?
             """, (cutoff_7d,)).fetchone()[0]
             organic_count = conn.execute("""
-                SELECT COUNT(*) FROM uploaded_files
+                SELECT COUNT(DISTINCT COALESCE(NULLIF(sha256, ''), NULLIF(image_url, ''), title))
+                FROM uploaded_files
                 WHERE date(uploaded_at, '+5 hours', '+30 minutes') >= ?
                   AND is_organic = 1
             """, (cutoff_7d,)).fetchone()[0]
@@ -238,7 +240,7 @@ def send_weekly_report(force: bool = False) -> bool:
         return False
 
     now = _ist_now()
-    week_key = f"weekly_report_{now.strftime('%Y-W%W')}"
+    week_key = f"weekly_report_{now.strftime('%G-W%V')}"
 
     from database import get_metadata, set_metadata
 
@@ -277,7 +279,7 @@ def check_and_send_weekly_report() -> bool:
     target_day = int(getattr(config, "WEEKLY_REPORT_DAY", 6))  # 6=Sunday
     target_time = getattr(config, "WEEKLY_REPORT_TIME", "09:00").strip()
 
-    week_key = f"weekly_report_{now.strftime('%Y-W%W')}"
+    week_key = f"weekly_report_{now.strftime('%G-W%V')}"
     if _last_sent_week_key == week_key:
         return False
 

@@ -451,7 +451,7 @@ def wrap_with_tracker(raw_amazon_url: str, anime_name: str = "", title: str = ""
         return raw_amazon_url
 
 
-def generate_amazon_link(anime_name: str, character_name: str = "", title: str = "", image_url: str = "") -> str:
+def generate_amazon_link(anime_name: str, character_name: str = "", title: str = "", image_url: str = "", wrap: bool = True) -> str:
     """
     Generates a high-converting Amazon product link for a Pinterest pin.
 
@@ -490,7 +490,7 @@ def generate_amazon_link(anime_name: str, character_name: str = "", title: str =
         if asin and asin not in _DEAD_ASINS:
             deep_link = _build_deep_link(asin)
             logger.info(f"[Amazon] Deep product link generated: {deep_link}")
-            return wrap_with_tracker(deep_link, anime_name=clean_name, title=title, image_url=image_url)
+            return wrap_with_tracker(deep_link, anime_name=clean_name, title=title, image_url=image_url) if wrap else deep_link
         else:
             # *** CRITICAL: Never use search URLs — Pinterest error 2786 ***
             # Use a safe fallback ASIN (direct /dp/ link) instead of a search page.
@@ -499,14 +499,14 @@ def generate_amazon_link(anime_name: str, character_name: str = "", title: str =
             logger.info(
                 f"[Amazon] ASIN scrape failed for '{clean_name}' — using safe fallback ASIN: {fallback_asin}"
             )
-            return wrap_with_tracker(fallback_link, anime_name=clean_name, title=title, image_url=image_url)
+            return wrap_with_tracker(fallback_link, anime_name=clean_name, title=title, image_url=image_url) if wrap else fallback_link
 
     except Exception as e:
         logger.error(f"[Amazon] Unexpected error generating link: {e}")
         fallback_asin = random.choice(_SAFE_FALLBACK_ASINS)
         fallback_link = _build_deep_link(fallback_asin)
         logger.info(f"[Amazon] Exception fallback — using safe ASIN: {fallback_asin}")
-        return wrap_with_tracker(fallback_link, anime_name=anime_name, title=title, image_url=image_url)
+        return wrap_with_tracker(fallback_link, anime_name=anime_name, title=title, image_url=image_url) if wrap else fallback_link
 
 
 

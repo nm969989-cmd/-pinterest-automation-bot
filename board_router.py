@@ -13,6 +13,7 @@ Falls back to PINTEREST_BOARD_ID if genre-specific board not configured.
 """
 
 import os
+import re
 from dotenv import load_dotenv
 from logger import get_logger
 
@@ -64,7 +65,6 @@ _ANIME_GENRE = {
     "blue lock":                                "shonen",
     "vinland saga":                             "shonen",
     "solo leveling":                            "shonen",
-    "black clover":                             "shonen",
     "yu yu hakusho":                            "shonen",
     "inuyasha":                                 "shonen",
     "rurouni kenshin":                          "shonen",
@@ -221,9 +221,12 @@ def get_genre_for_anime(anime_name: str) -> str:
     if key in _ANIME_GENRE:
         return _ANIME_GENRE[key]
 
-    # Partial match — check if any known key is a substring of the anime name
+    # Partial match — word-boundary match for short keys (<= 5 chars) to prevent false hits
     for known_key, genre in _ANIME_GENRE.items():
-        if known_key in key:
+        if len(known_key) <= 5:
+            if re.search(r'\b' + re.escape(known_key) + r'\b', key):
+                return genre
+        elif known_key in key:
             return genre
 
     logger.info(f"[BoardRouter] No genre match for '{anime_name}' — defaulting to 'general'")

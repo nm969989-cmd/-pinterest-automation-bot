@@ -5,11 +5,9 @@ Detects dead Amazon product pages (404s, discontinued listings), automatically
 repairs them with fresh working search/product links, and notifies admin in Telegram.
 """
 
-import os
 import time
 import requests
 import datetime
-import urllib.parse
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -72,41 +70,40 @@ def check_link_health(url: str, use_cache: bool = True) -> tuple[bool, str]:
         return True, "Erroneous Watches category node 1350387031"
 
     try:
-        # Fast streaming GET request with tight timeout
-        res = requests.get(
+        # Fast streaming GET request with tight timeout (always closed via context manager)
+        with requests.get(
             url,
             headers=_CHECK_HEADERS,
             timeout=5,
             allow_redirects=True,
             stream=True
-        )
+        ) as res:
+            if res.status_code in (404, 410):
+                _HEALTH_CACHE[url] = (True, f"HTTP {res.status_code} Not Found", now)
+                return True, f"HTTP {res.status_code} Not Found"
 
-        if res.status_code in (404, 410):
-            _HEALTH_CACHE[url] = (True, f"HTTP {res.status_code} Not Found", now)
-            return True, f"HTTP {res.status_code} Not Found"
+            if res.status_code >= 500:
+                return False, f"Server HTTP {res.status_code} (Transient)"
 
-        if res.status_code >= 500:
-            return False, f"Server HTTP {res.status_code} (Transient)"
+            # Inspect up to 8KB of response body for dead dog / out of stock signatures
+            content = ""
+            for chunk in res.iter_content(chunk_size=4096, decode_unicode=True):
+                if chunk:
+                    if isinstance(chunk, bytes):
+                        content += chunk.decode("utf-8", errors="ignore")
+                    else:
+                        content += str(chunk)
+                if len(content) >= 8192:
+                    break
 
-        # Inspect up to 8KB of response body for dead dog / out of stock signatures
-        content = ""
-        for chunk in res.iter_content(chunk_size=4096, decode_unicode=True):
-            if chunk:
-                if isinstance(chunk, bytes):
-                    content += chunk.decode("utf-8", errors="ignore")
-                else:
-                    content += str(chunk)
-            if len(content) >= 8192:
-                break
+            body_lower = content.lower()
+            for signature in _DEAD_PAGE_SIGNATURES:
+                if signature in body_lower:
+                    _HEALTH_CACHE[url] = (True, f"Amazon '{signature.title()}'", now)
+                    return True, f"Amazon '{signature.title()}'"
 
-        body_lower = content.lower()
-        for signature in _DEAD_PAGE_SIGNATURES:
-            if signature in body_lower:
-                _HEALTH_CACHE[url] = (True, f"Amazon '{signature.title()}'", now)
-                return True, f"Amazon '{signature.title()}'"
-
-        _HEALTH_CACHE[url] = (False, "Active & Healthy", now)
-        return False, "Active & Healthy"
+            _HEALTH_CACHE[url] = (False, "Active & Healthy", now)
+            return False, "Active & Healthy"
 
     except requests.exceptions.Timeout:
         return False, "Request Timeout (Transient)"
@@ -128,9 +125,9 @@ def repair_dead_link(code: str, anime_name: str, title: str) -> str:
     character_name = ""
     if title:
         raw_char = title.split(" - ")[0].strip().split()[0] if " - " in title else title.strip().split()[0]
-        character_name = clean_character_name(raw_char)
+        character_name = clean_character_name(raw_char, anime_name=anime_name)
 
-    fresh_url = generate_amazon_link(anime_name, character_name=character_name, title=title)
+    fresh_url = generate_amazon_link(anime_name, character_name=character_name, title=title, wrap=False)
 
     # Update the destination in SQLite (marks is_healed=1 and increments heal_count)
     update_tracked_link_target(code, fresh_url)
@@ -158,8 +155,7 @@ def resolve_or_heal_link(code: str, fallback_anime: str = "", fallback_title: st
 
     if not target_url:
         from amazon_search import generate_amazon_link
-        target_url = generate_amazon_link(anime_name or "Anime", title=title or "Anime Merch")
-        return target_url
+        return generate_amazon_link(anime_name or "Anime", title=title or "Anime Merch", wrap=False)
 
     is_dead, reason = check_link_health(target_url, use_cache=True)
     if not is_dead:
@@ -203,32 +199,35 @@ def run_autonomous_stock_healer(batch_size: int = 25) -> dict:
         title      = item["title"]
         clicks     = item.get("click_count", 0)
 
-        is_dead, reason = check_link_health(target_url, use_cache=False)
+        try:
+            is_dead, reason = check_link_health(target_url, use_cache=False)
 
-        if is_dead:
-            repaired_count += 1
-            new_url = repair_dead_link(code, anime_name, title)
-            repaired_details.append({
-                "anime": anime_name,
-                "title": title,
-                "code": code,
-                "clicks": clicks,
-                "reason": reason,
-                "old_url": target_url,
-                "new_url": new_url,
-            })
-            # Mark health in DB with new URL
-            try:
-                mark_link_health(code, is_healthy=True, new_target_url=new_url)
-            except Exception as e:
-                logger.warning(f"[StockHealer] mark_link_health failed for {code}: {e}")
-        else:
-            healthy_count += 1
-            # Mark health in DB (updates last_checked_at)
-            try:
-                mark_link_health(code, is_healthy=True)
-            except Exception as e:
-                logger.warning(f"[StockHealer] mark_link_health failed for {code}: {e}")
+            if is_dead:
+                repaired_count += 1
+                new_url = repair_dead_link(code, anime_name, title)
+                repaired_details.append({
+                    "anime": anime_name,
+                    "title": title,
+                    "code": code,
+                    "clicks": clicks,
+                    "reason": reason,
+                    "old_url": target_url,
+                    "new_url": new_url,
+                })
+                # repair_dead_link() already updated target_url & incremented heal_count
+                try:
+                    mark_link_health(code, is_healthy=True)
+                except Exception as e:
+                    logger.warning(f"[StockHealer] mark_link_health failed for {code}: {e}")
+            else:
+                healthy_count += 1
+                # Mark health in DB (updates last_checked_at)
+                try:
+                    mark_link_health(code, is_healthy=True)
+                except Exception as e:
+                    logger.warning(f"[StockHealer] mark_link_health failed for {code}: {e}")
+        except Exception as e:
+            logger.warning(f"[StockHealer] Error healing link '{code}': {e}")
 
         time.sleep(0.4)
 
@@ -275,10 +274,10 @@ def check_and_run_autonomous_healer_cycle(app_ref=None, loop_ref=None, admin_cha
 
     # Interval reached — launch healer
     logger.info("[StockHealer] 6-hour interval reached. Launching autonomous stock healer cycle...")
-    set_metadata("last_stock_healer_run_time", str(now_ts))
 
     try:
         results = run_autonomous_stock_healer(batch_size=25)
+        set_metadata("last_stock_healer_run_time", str(now_ts))
         repaired = results.get("repaired_count", 0)
         scanned = results.get("total_scanned", 0)
 

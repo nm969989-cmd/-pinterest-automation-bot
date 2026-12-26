@@ -66,10 +66,10 @@ def is_cooling_down(platform: str) -> tuple[bool, str, float]:
         return False, "", 0.0
 
 
-def trip_breaker(platform: str, reason: str, cooldown_hours: float = DEFAULT_COOLDOWN_HOURS) -> bool:
+def trip_breaker(platform: str, reason: str, cooldown_hours: float = DEFAULT_COOLDOWN_HOURS, notify: bool = True) -> bool:
     """
     Trips the circuit breaker for a platform, pausing it for the specified duration.
-    Persists to SQLite bot_metadata and sends an alert to Telegram admin.
+    Persists to SQLite bot_metadata and optionally sends an alert to Telegram admin.
     """
     try:
         from database import set_metadata
@@ -89,18 +89,19 @@ def trip_breaker(platform: str, reason: str, cooldown_hours: float = DEFAULT_COO
         )
 
         # Notify admin on Telegram
-        try:
-            from telegram_bot import notify_admin
-            notify_admin(
-                f"🛡️ *Platform Circuit Breaker Activated*\n\n"
-                f"• *Platform*: `{plat.upper()}`\n"
-                f"• *Reason*: `{reason_clean}`\n"
-                f"• *Action*: Pausing uploads for *{cooldown_hours} hours* to protect your account against bans.\n"
-                f"• *Auto-Resumes*: `{resume_str}`\n\n"
-                f"_Other platforms will continue posting normally._"
-            )
-        except Exception:
-            pass
+        if notify:
+            try:
+                from telegram_bot import notify_admin
+                notify_admin(
+                    f"🛡️ *Platform Circuit Breaker Activated*\n\n"
+                    f"• *Platform*: `{plat.upper()}`\n"
+                    f"• *Reason*: `{reason_clean}`\n"
+                    f"• *Action*: Pausing uploads for *{cooldown_hours} hours* to protect your account against bans.\n"
+                    f"• *Auto-Resumes*: `{resume_str}`\n\n"
+                    f"_Other platforms will continue posting normally._"
+                )
+            except Exception:
+                pass
 
         return True
 
@@ -178,7 +179,7 @@ def trip_token_expired(platform: str, renew_instructions: str = "") -> bool:
         return False
 
     reason = f"Token expired (HTTP 401) — manual renewal required"
-    trip_breaker(platform, reason, cooldown_hours=1.0)
+    trip_breaker(platform, reason, cooldown_hours=1.0, notify=False)
     try:
         from telegram_bot import notify_admin
         msg = (
@@ -204,8 +205,8 @@ def get_all_cooldowns() -> dict:
     active = {}
     known_platforms = [
         "pinterest", "arena", "bluesky", "mastodon",
-        "pixelfed", "raindrop", "freeimage", "imghippo", "wallhaven", "deviantart", "imgbb", "imagekit", "imgpile"
-
+        "pixelfed", "raindrop", "freeimage", "imghippo", "wallhaven",
+        "deviantart", "imgbb", "imagekit", "imgpile", "nostr", "diigo",
     ]
     for p in known_platforms:
         # Ignore disabled platforms so stale breakers don't pollute health reports

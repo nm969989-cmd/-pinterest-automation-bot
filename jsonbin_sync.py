@@ -43,15 +43,23 @@ def _exclude_secrets() -> bool:
     return os.getenv("JSONBIN_EXCLUDE_SECRETS", "false").strip().lower() in ("true", "1", "yes")
 
 
+def _get_jsonbin_creds() -> tuple[str, str]:
+    api_key = (os.getenv("JSONBIN_API_KEY", "") or JSONBIN_API_KEY).strip()
+    bin_id = (os.getenv("JSONBIN_BIN_ID", "") or JSONBIN_BIN_ID).strip()
+    return api_key, bin_id
+
+
 def _headers() -> dict:
+    api_key, _ = _get_jsonbin_creds()
     return {
-        "X-Master-Key": JSONBIN_API_KEY,
+        "X-Master-Key": api_key,
         "Content-Type": "application/json",
     }
 
 
 def _is_configured() -> bool:
-    return bool(JSONBIN_API_KEY and JSONBIN_BIN_ID)
+    api_key, bin_id = _get_jsonbin_creds()
+    return bool(api_key and bin_id)
 
 
 # ── Read from JSONBin ─────────────────────────────────────────────────────────
@@ -64,9 +72,10 @@ def load_cloud_state() -> dict | None:
     """
     if not _is_configured():
         return None
+    _, bin_id = _get_jsonbin_creds()
     try:
         r = requests.get(
-            f"{_BASE_URL}/{JSONBIN_BIN_ID}/latest",
+            f"{_BASE_URL}/{bin_id}/latest",
             headers=_headers(),
             timeout=10
         )
@@ -126,10 +135,12 @@ def build_state_payload() -> tuple[dict, int]:
              "image_url": r[6], "board_id": r[7], "priority": r[8],
              "scheduled_date": r[9],
              "sha256": r[10] or "", "phash": r[11] or "",
-             "is_organic": r[12] or 0}
+             "is_organic": r[12] or 0,
+             "retry_count": r[13] or 0}
             for r in conn.execute(
                 "SELECT post_id, image_path, title, description, link, "
-                "anime_name, image_url, board_id, priority, scheduled_date, sha256, phash, is_organic FROM pin_queue"
+                "anime_name, image_url, board_id, priority, scheduled_date, "
+                "sha256, phash, is_organic, retry_count FROM pin_queue"
             ).fetchall()
         ]
         # Bot metadata (jitter, health check dates, etc.)
@@ -229,6 +240,18 @@ def build_state_payload() -> tuple[dict, int]:
             {"filename": r[0], "post_url": r[1], "title": r[2], "image_url": r[3], "posted_at": r[4]}
             for r in conn.execute(
                 "SELECT filename, post_url, title, image_url, posted_at FROM imgpile_posts ORDER BY id DESC LIMIT 25"
+            ).fetchall()
+        ]
+        nostr = [
+            {"filename": r[0], "post_url": r[1], "title": r[2], "image_url": r[3], "posted_at": r[4]}
+            for r in conn.execute(
+                "SELECT filename, post_url, title, image_url, posted_at FROM nostr_posts ORDER BY id DESC LIMIT 25"
+            ).fetchall()
+        ]
+        diigo = [
+            {"filename": r[0], "post_url": r[1], "title": r[2], "image_url": r[3], "posted_at": r[4]}
+            for r in conn.execute(
+                "SELECT filename, post_url, title, image_url, posted_at FROM diigo_posts ORDER BY id DESC LIMIT 25"
             ).fetchall()
         ]
         # Analytics, Revenue, A/B Testing, Evolved Keywords & Logs (compact slices for Render Free Tier persistence)
@@ -345,6 +368,8 @@ def build_state_payload() -> tuple[dict, int]:
         "imgbb_posts":        imgbb,
         "imagekit_posts":     imagekit,
         "imgpile_posts":      imgpile,
+        "nostr_posts":        nostr,
+        "diigo_posts":        diigo,
         "link_clicks":        link_clicks,
         "bridge_visits":      bridge_visits,
         "ab_tests":           ab_tests,
@@ -368,6 +393,7 @@ def build_state_payload() -> tuple[dict, int]:
             "arena_posts", "bluesky_posts", "raindrop_posts", "mastodon_posts",
             "pixelfed_posts", "freeimage_posts", "imghippo_posts", "wallhaven_posts",
             "deviantart_posts", "imgbb_posts", "imagekit_posts", "imgpile_posts",
+            "nostr_posts", "diigo_posts",
             "link_clicks", "bridge_visits", "stock_uploads", "dead_letter_queue",
             "ghost_revive_log", "backlink_ledger", "viral_surge_alerts",
         ]:
@@ -415,18 +441,18 @@ def build_state_payload() -> tuple[dict, int]:
     return payload, payload_bytes
 
 
-def _merge_with_cloud(payload: dict) -> dict:
+def _merge_with_cloud(payload: dict) -> dict | None:
     """
     Non-destructive save: never let a stale/shrunken local DB erase history stored in
     the cloud. uploaded_files and processed_posts are UNIONED with the cloud copy, and
     queue items whose image is already in uploaded_files are dropped, so a stale
     shutdown-save can no longer re-queue already-posted images.
+    Returns None if the cloud read fails (caller must skip PUT to avoid wiping cloud).
     """
     import json
-    try:
-        cloud = load_cloud_state() or {}
-    except Exception:
-        cloud = {}
+    cloud = load_cloud_state()
+    if cloud is None:
+        return None
 
     merged = {u.get("filename"): u for u in cloud.get("uploaded_files", []) if u.get("filename")}
     for u in payload.get("uploaded_files", []):
@@ -449,7 +475,7 @@ def _merge_with_cloud(payload: dict) -> dict:
     for q in payload.get("pin_queue", []):
         base = os.path.basename(q.get("image_path") or "").lower()
         pid = str(q.get("post_id") or "").lower()
-        repin = pid.startswith(("spinoff_", "revive_", "ab_"))
+        repin = pid.startswith(("spinoff_", "revive_", "ab_", "rescued_"))
         if not repin and (
             (base and base in fns)
             or (q.get("sha256") and q["sha256"] in shas)
@@ -493,7 +519,11 @@ def save_cloud_state() -> bool:
         try:
             import json
             payload, payload_bytes = build_state_payload()
-            payload = _merge_with_cloud(payload)
+            merged_payload = _merge_with_cloud(payload)
+            if merged_payload is None:
+                logger.warning("[JSONBin] Skipping cloud PUT because GET /latest failed (protecting cloud copy).")
+                return False
+            payload = merged_payload
             raw_json = json.dumps(payload, separators=(',', ':'))
             payload_bytes = len(raw_json.encode('utf-8'))
 
@@ -502,9 +532,10 @@ def save_cloud_state() -> bool:
                 return False
 
             logger.info(f"[JSONBin] Uploading budgeted payload ({payload_bytes / 1024:.1f}KB / 100KB free limit)")
+            _, bin_id = _get_jsonbin_creds()
 
             r = requests.put(
-                f"{_BASE_URL}/{JSONBIN_BIN_ID}",
+                f"{_BASE_URL}/{bin_id}",
                 data=raw_json,
                 headers=_headers(),
                 timeout=15
@@ -586,20 +617,20 @@ def restore_db_from_cloud():
                   u.get("is_organic", 0))
                  for u in uploads]
             )
-            # Restore pin queue (including board_id, fingerprints, and is_organic flag)
+            # Restore pin queue (including board_id, fingerprints, is_organic, and retry_count)
             queue = state.get("pin_queue", [])
             conn.executemany(
                 "INSERT OR IGNORE INTO pin_queue "
                 "(post_id, image_path, title, description, link, "
-                "anime_name, image_url, board_id, priority, scheduled_date, sha256, phash, is_organic) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "anime_name, image_url, board_id, priority, scheduled_date, sha256, phash, is_organic, retry_count) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [(q.get("post_id",""), q.get("image_path",""),
                   q.get("title",""), q.get("description",""),
                   q.get("link",""), q.get("anime_name",""),
                   q.get("image_url",""), q.get("board_id",""),
                   q.get("priority",0), q.get("scheduled_date",""),
                   q.get("sha256",""), q.get("phash",""),
-                  q.get("is_organic", 0))
+                  q.get("is_organic", 0), q.get("retry_count", 0))
                  for q in queue]
             )
             # Restore bot_metadata (jitter, health check dates, etc.)
@@ -740,11 +771,13 @@ def restore_db_from_cloud():
                      for d in deviantart_posts if d.get("filename")]
                 )
 
-            # Restore ImgBB / ImageKit / ImgPile posts (dedupe state; without this a Render
+            # Restore ImgBB / ImageKit / ImgPile / Nostr / Diigo posts (dedupe state; without this a Render
             # restart makes the dispatcher re-post everything to these platforms)
             for _tbl, _key in (
                 ("imgbb_posts", "imgbb_posts"),
                 ("imgpile_posts", "imgpile_posts"),
+                ("nostr_posts", "nostr_posts"),
+                ("diigo_posts", "diigo_posts"),
             ):
                 _rows = state.get(_key, [])
                 if _rows:
