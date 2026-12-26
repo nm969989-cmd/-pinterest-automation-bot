@@ -15,6 +15,7 @@ Mastodon REST API:
 import os
 import re
 import time
+import mimetypes
 import requests
 from logger import get_logger
 
@@ -140,17 +141,29 @@ def _upload_media(image_path: str = None, image_url: str = None, description: st
     # Alt text description (cap at 400 chars)
     alt_text = (description or "Anime Aesthetic Poster")[:400]
 
+    mime_type = mimetypes.guess_type(filename)[0] or "image/jpeg"
     files = {
-        "file": (filename, image_bytes, "image/jpeg"),
+        "file": (filename, image_bytes, mime_type),
     }
     data = {
         "description": alt_text,
     }
 
-    res = requests.post(media_url, headers=headers, files=files, data=data, timeout=30)
+    try:
+        res = requests.post(media_url, headers=headers, files=files, data=data, timeout=30)
+    except Exception as e:
+        logger.error(f"[Mastodon] Media upload exception: {e}")
+        return None
     if res.status_code in (200, 202):
-        media_data = res.json()
-        media_id = media_data.get("id")
+        try:
+            media_data = res.json()
+        except ValueError as e:
+            logger.error(f"[Mastodon] Media upload returned invalid JSON: {e}")
+            return None
+        media_id = media_data.get("id") if isinstance(media_data, dict) else None
+        if not media_id:
+            logger.error(f"[Mastodon] Media upload returned no id: {str(media_data)[:120]}")
+            return None
         logger.info(f"[Mastodon] Media uploaded successfully: ID={media_id}")
         return str(media_id)
     else:
@@ -237,7 +250,11 @@ def post_to_mastodon(image_url: str, title: str, description: str = "",
             elif res.status_code == 429:
                 from circuit_breaker import trip_breaker
                 trip_breaker("mastodon", f"HTTP 429 Rate Limit: {res.text[:80]}", cooldown_hours=6.0)
-                wait_sec = int(res.headers.get("Retry-After", 10))
+                raw_retry = str(res.headers.get("Retry-After", "10")).strip()
+                try:
+                    wait_sec = min(15, max(1, int(float(raw_retry))))
+                except ValueError:
+                    wait_sec = 10
                 logger.warning(f"[Mastodon] Rate limited. Breaker tripped. Waiting {wait_sec}s...")
                 time.sleep(wait_sec)
             elif res.status_code == 403:

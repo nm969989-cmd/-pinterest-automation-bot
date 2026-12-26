@@ -241,7 +241,7 @@ def get_top_pins(days: int = 7, metric: str = "visits", limit: int = 5) -> list[
                 LIMIT ?
             """, (cutoff, cutoff, limit)).fetchall()
 
-        return [
+        results = [
             {
                 "code":          r[0],
                 "anime":         r[1],
@@ -253,6 +253,9 @@ def get_top_pins(days: int = 7, metric: str = "visits", limit: int = 5) -> list[
             }
             for r in rows
         ]
+        sort_key = metric if metric in ("visits", "clicks", "ctr") else "visits"
+        results.sort(key=lambda item: item[sort_key], reverse=True)
+        return results
     except Exception as e:
         logger.error(f"[Analytics] get_top_pins failed: {e}")
         return []

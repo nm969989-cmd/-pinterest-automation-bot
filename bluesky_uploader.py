@@ -159,9 +159,9 @@ def _download_image(image_url: str) -> str:
             if "png" in ct: suffix = ".png"
             elif "webp" in ct: suffix = ".webp"
             
-            tmp = tempfile.mktemp(suffix=suffix)
-            with open(tmp, "wb") as f:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
                 f.write(r.content)
+                tmp = f.name
             return tmp
         else:
             logger.warning(f"[Bluesky] Image download failed: HTTP {r.status_code}")
@@ -186,17 +186,17 @@ def _upload_blob(image_path: str, access_jwt: str) -> dict:
         try:
             from PIL import Image
             import io
-            im = Image.open(image_path)
-            if im.mode in ("RGBA", "P"):
-                im = im.convert("RGB")
-            out = io.BytesIO()
-            quality = 85
-            im.save(out, format="JPEG", quality=quality, optimize=True)
-            while out.tell() > 950_000 and quality > 30:
-                quality -= 10
+            with Image.open(image_path) as im:
+                if im.mode != "RGB":
+                    im = im.convert("RGB")
                 out = io.BytesIO()
+                quality = 85
                 im.save(out, format="JPEG", quality=quality, optimize=True)
-            data = out.getvalue()
+                while out.tell() > 950_000 and quality > 30:
+                    quality -= 10
+                    out = io.BytesIO()
+                    im.save(out, format="JPEG", quality=quality, optimize=True)
+                data = out.getvalue()
             mime_type = "image/jpeg"
         except Exception as e:
             logger.warning(f"[Bluesky] Image compression warning: {e}")
@@ -275,9 +275,12 @@ def post_to_bluesky(image_url: str = "", title: str = "", caption: str = "",
         full_text = "\n\n".join(text_parts).strip()
         if len(full_text) > _MAX_TEXT_LEN:
             excess = len(full_text) - _MAX_TEXT_LEN + 4
-            clean_title = clean_title[:-excess] + "..."
-            text_parts[0] = clean_title
-            full_text = "\n\n".join(text_parts).strip()
+            if excess < len(clean_title):
+                clean_title = clean_title[:-excess].rstrip() + "..."
+                text_parts[0] = clean_title
+                full_text = "\n\n".join(text_parts).strip()[:_MAX_TEXT_LEN]
+            else:
+                full_text = full_text[:_MAX_TEXT_LEN - 3].rstrip() + "..."
 
     facets = _extract_facets(full_text)
 

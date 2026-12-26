@@ -94,8 +94,8 @@ def post_to_imghippo(image_path: str,
     if not clean_title:
         clean_title = f"{anime_name} Anime Art Poster" if anime_name else "Anime Aesthetic Poster"
 
-    is_url = image_path.startswith("http://") or image_path.startswith("https://")
-    if not is_url and not os.path.exists(image_path):
+    is_url = bool(image_path and image_path.startswith(("http://", "https://")))
+    if not is_url and (not image_path or not os.path.exists(image_path)):
         logger.error(f"[Imghippo] File not found: {image_path}")
         return None
 
@@ -135,10 +135,10 @@ def post_to_imghippo(image_path: str,
                         or data.get("success") == "success"
                     )
                     if is_success:
-                        file_url = (
-                            data.get("data", {}).get("url")
-                            or data.get("data", {}).get("view_url")
-                        )
+                        img_data = data.get("data")
+                        if not isinstance(img_data, dict):
+                            img_data = {}
+                        file_url = img_data.get("url") or img_data.get("view_url")
                         if file_url:
                             logger.info(f"[Imghippo] Upload successful -> {file_url}")
                             return file_url

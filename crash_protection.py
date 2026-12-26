@@ -192,6 +192,7 @@ def _start_health_monitor():
     def _loop():
         _iteration = 0
         _last_warn_time = 0.0
+        _last_disk_cleanup_time = 0.0
         while True:
             time.sleep(60)  # check every 60s
             _iteration += 1
@@ -207,11 +208,12 @@ def _start_health_monitor():
                         f"Image disk: {disk_mb:.1f}MB"
                     )
 
-                # Auto-cleanup if disk getting full
-                if disk_mb > 100:
+                # Auto-cleanup if disk getting full (cooldown: max once every 10 min)
+                if disk_mb > 100 and (now - _last_disk_cleanup_time) > 600:
                     logger.warning(f"[Health] Disk usage {disk_mb:.1f}MB — running cleanup...")
                     cleanup_old_files(max_age_hours=2)
                     gc.collect()
+                    _last_disk_cleanup_time = now
 
                 # ── Tier 3: Emergency self-restart (475MB — before Render's 512MB OOM kill) ──
                 if mem_mb > _MEM_RESTART_THRESHOLD:

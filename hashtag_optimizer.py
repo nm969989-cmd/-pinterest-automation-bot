@@ -80,7 +80,7 @@ _BASE_TAGS = ["#anime", "#animefan", "#otaku"]
 _ANIME_TAGS = {
     # Shonen
     "demon slayer":         ["#DemonSlayer", "#KimetsuNoYaiba", "#Tanjiro", "#Nezuko", "#Zenitsu", "#Inosuke"],
-    "naruto":               ["#Naruto", "#NarutoShippuden", "#Naruto", "#Sasuke", "#Kakashi", "#Hokage"],
+    "naruto":               ["#Naruto", "#NarutoShippuden", "#Uzumaki", "#Sasuke", "#Kakashi", "#Hokage"],
     "attack on titan":      ["#AttackOnTitan", "#ShingekiNoKyojin", "#SNK", "#Eren", "#Levi", "#Mikasa"],
     "my hero academia":     ["#MyHeroAcademia", "#BokuNoHeroAcademia", "#MHA", "#Deku", "#AllMight", "#Bakugo"],
     "one piece":            ["#OnePiece", "#Luffy", "#Zoro", "#Nami", "#Sanji", "#StrawHatPirates"],
@@ -92,7 +92,7 @@ _ANIME_TAGS = {
     "hunter x hunter":      ["#HunterXHunter", "#HxH", "#Gon", "#Killua", "#Kurapika", "#Hisoka"],
     "fullmetal alchemist":  ["#FullmetalAlchemist", "#FMA", "#FMAB", "#EdwardElric", "#Alphonse", "#RoyMustang"],
     "chainsaw man":         ["#ChainsawMan", "#Denji", "#PowerChainsawMan", "#Makima", "#AkiHayakawa"],
-    "tokyo revengers":      ["#TokyoRevengers", "#TakedaMikey", "#Draken", "#TokyoRevengers"],
+    "tokyo revengers":      ["#TokyoRevengers", "#TakedaMikey", "#Draken", "#Mikey"],
     "spy x family":         ["#SpyXFamily", "#Anya", "#Loid", "#Yor", "#SpyFamily"],
     "haikyuu":              ["#Haikyuu", "#Shoyo", "#Kageyama", "#Haikyu", "#VolleyballAnime"],
     "blue lock":            ["#BlueLock", "#IsagiYoichi", "#SoccerAnime", "#BlueLockAnime"],
@@ -268,9 +268,10 @@ def get_platform_tags(
     """
     Returns platform-tailored tags adhering to each network's culture and limits.
     """
-    plat = platform.lower()
-    anime_tags = list(_get_anime_specific_tags(anime_name))
-    anime_tag = anime_tags[0] if anime_tags else f"#{anime_name.replace(' ', '')}"
+    plat = (platform or "general").lower()
+    safe_anime = (anime_name or "Anime").strip()
+    anime_tags = list(_get_anime_specific_tags(safe_anime))
+    anime_tag = anime_tags[0] if anime_tags else f"#{safe_anime.replace(' ', '')}"
     if character_name and character_name.strip():
         char_tag = f"#{character_name.strip().split()[0].title()}"
     else:

@@ -289,7 +289,7 @@ def post_to_wallhaven(
     # Verify connectivity
     if not verify_wallhaven_token():
         logger.warning(f"[Wallhaven] Wallhaven endpoint currently unreachable.")
-        return profile_url
+        return None
 
     clean_title = (title or "").strip()
     if not clean_title:

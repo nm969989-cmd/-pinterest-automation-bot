@@ -180,7 +180,7 @@ def generate_multi_intent_tags(
     selected_tags.extend(random.sample(MERCH_INTENT_TAGS, k_merch))
 
     # 4. Fandom & Character Intent (Guarantee primary anime + character, sample 1-2 extra)
-    primary_anime_tag = _clean_tag(anime_name.replace(" ", ""))
+    primary_anime_tag = _clean_tag((anime_name or "").replace(" ", ""))
     if primary_anime_tag:
         selected_tags.append(primary_anime_tag)
 

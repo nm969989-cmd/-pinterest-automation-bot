@@ -28,11 +28,19 @@ def _fetch_raindrop_items() -> list:
     from raindrop_uploader import _get_headers
     items = []
     for page in range(0, 20):
-        res = requests.get(
-            f"https://api.raindrop.io/rest/v1/raindrops/0?perpage=50&page={page}",
-            headers=_get_headers(), timeout=20,
-        ).json()
-        batch = res.get("items", [])
+        try:
+            r = requests.get(
+                f"https://api.raindrop.io/rest/v1/raindrops/0?perpage=50&page={page}",
+                headers=_get_headers(), timeout=20,
+            )
+            if r.status_code != 200:
+                logger.warning(f"[Healer] Raindrop page {page} returned HTTP {r.status_code}; stopping fetch.")
+                break
+            res = r.json()
+        except Exception as e:
+            logger.warning(f"[Healer] Raindrop fetch failed on page {page}: {e}")
+            break
+        batch = res.get("items", []) if isinstance(res, dict) else []
         if not batch:
             break
         items.extend(batch)

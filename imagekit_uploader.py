@@ -11,7 +11,6 @@ Features:
 """
 
 import os
-import io
 import time
 import requests
 from logger import get_logger
@@ -161,9 +160,13 @@ def post_to_imagekit(image_path: str,
                 )
 
             if response.status_code == 200:
-                resp_json = response.json()
-                cdn_url = resp_json.get("url")
-                file_id = resp_json.get("fileId")
+                try:
+                    resp_json = response.json()
+                except Exception as json_err:
+                    logger.warning(f"[ImageKit] JSON parse error on HTTP 200: {json_err}")
+                    resp_json = {}
+                cdn_url = resp_json.get("url") if isinstance(resp_json, dict) else None
+                file_id = resp_json.get("fileId") if isinstance(resp_json, dict) else None
                 if cdn_url:
                     logger.info(f"[ImageKit] Upload successful (fileId={file_id}): {cdn_url}")
                     return cdn_url

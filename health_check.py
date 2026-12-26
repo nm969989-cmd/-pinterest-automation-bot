@@ -41,7 +41,8 @@ check("All required config keys present", test_config_keys)
 def test_config_values():
     import config
     assert config.AMAZON_AFFILIATE_TAG, "AMAZON_AFFILIATE_TAG is empty"
-    assert config.MAKE_WEBHOOK_URL, "MAKE_WEBHOOK_URL is empty"
+    if not (config.MAKE_WEBHOOK_URL or config.PINTEREST_ACCESS_TOKEN):
+        print("    [WARN] Neither MAKE_WEBHOOK_URL nor PINTEREST_ACCESS_TOKEN is set (RSS-only / /setwebhook mode)")
     assert config.MAX_POSTS_PER_DAY > 0, "MAX_POSTS_PER_DAY must be > 0"
 check("Critical config values are set", test_config_values)
 

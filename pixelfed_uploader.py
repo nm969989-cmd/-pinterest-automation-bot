@@ -19,6 +19,7 @@ Pixelfed utilizes the Mastodon-compatible REST API:
 import os
 import re
 import time
+import mimetypes
 import requests
 from logger import get_logger
 
@@ -222,8 +223,9 @@ def _upload_media(image_path: str = None, image_url: str = None, description: st
     # Alt text description (cap at 400 chars)
     alt_text = (description or "Anime Aesthetic Poster")[:400]
 
+    mime_type = mimetypes.guess_type(filename)[0] or "image/jpeg"
     files = {
-        "file": (filename, image_bytes, "image/jpeg"),
+        "file": (filename, image_bytes, mime_type),
     }
     data = {
         "description": alt_text,
@@ -232,7 +234,15 @@ def _upload_media(image_path: str = None, image_url: str = None, description: st
     try:
         res = requests.post(media_url, headers=headers, files=files, data=data, timeout=35)
         if res.status_code in (200, 201, 202):
-            media_id = res.json().get("id")
+            try:
+                media_data = res.json()
+            except ValueError as e:
+                logger.error(f"[Pixelfed] Media upload returned invalid JSON: {e}")
+                return None
+            media_id = media_data.get("id") if isinstance(media_data, dict) else None
+            if not media_id:
+                logger.error(f"[Pixelfed] Media upload returned no id: {str(media_data)[:120]}")
+                return None
             logger.info(f"[Pixelfed] Media uploaded successfully: ID={media_id}")
             return str(media_id)
         else:
@@ -316,6 +326,8 @@ def post_to_pixelfed(image_url: str, title: str, description: str = "",
         post_text_parts.append(hashtags)
 
     status_text = "\n\n".join(post_text_parts)
+    if len(status_text) > 490:
+        status_text = status_text[:487].rstrip() + "..."
 
     payload = {
         "status": status_text,

@@ -84,7 +84,8 @@ def simulate_bluesky_activity() -> bool:
             logger.debug(f"[HumanSim:Bluesky] Feed browse returned HTTP {r.status_code}")
             return False
 
-        posts = r.json().get("posts", [])
+        payload_json = r.json()
+        posts = payload_json.get("posts", []) if isinstance(payload_json, dict) else []
         if not posts:
             return False
 

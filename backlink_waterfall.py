@@ -2,7 +2,7 @@
 backlink_waterfall.py — Backlink SEO Waterfall & Dual-Anchor Syndication Engine
 ================================================================================
 Boosts Google and Bing search indexing and domain authority for Pinterest pins
-by syndicating high-authority backlinks across all 11 connected platforms:
+by syndicating high-authority backlinks across all 14 connected platforms:
   1. Bluesky (DA 90+)
   2. Mastodon (DA 85+)
   3. Raindrop.io (DA 80+)
@@ -14,6 +14,9 @@ by syndicating high-authority backlinks across all 11 connected platforms:
   9. DeviantArt (DA 90+)
   10. ImgBB (DA 70+)
   11. ImageKit.io (Global CDN)
+  12. ImgPile
+  13. Nostr (NIP-01 Relays)
+  14. Diigo (Social Bookmarking)
 
 Dual-Anchor Architecture:
   - Anchor 1 (Authority / Search Indexing): Backlinks to the live Pinterest Pin or
@@ -197,8 +200,8 @@ def record_waterfall_backlinks(
 
     platform_keys = [
         "bluesky", "mastodon", "raindrop", "arena",
-        "pixelfed", "wallhaven", "freeimage", "imghippo", "deviantart", "imgbb", "imagekit", "imgpile"
-
+        "pixelfed", "wallhaven", "freeimage", "imghippo", "deviantart",
+        "imgbb", "imagekit", "imgpile", "nostr", "diigo",
     ]
 
     for plat in platform_keys:

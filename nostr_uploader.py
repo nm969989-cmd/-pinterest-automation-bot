@@ -202,13 +202,18 @@ async def _publish_to_relay(session: aiohttp.ClientSession, relay_url: str, even
     try:
         async with session.ws_connect(relay_url, timeout=10) as ws:
             await ws.send_str(json.dumps(["EVENT", event]))
-            async for msg in ws:
-                if msg.type == aiohttp.WSMsgType.TEXT:
-                    data = json.loads(msg.data)
-                    if isinstance(data, list) and len(data) >= 3 and data[0] == "OK" and data[1] == event["id"]:
-                        return bool(data[2])
-                elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED):
-                    break
+
+            async def _wait_for_ok() -> bool:
+                async for msg in ws:
+                    if msg.type == aiohttp.WSMsgType.TEXT:
+                        data = json.loads(msg.data)
+                        if isinstance(data, list) and len(data) >= 3 and data[0] == "OK" and data[1] == event["id"]:
+                            return bool(data[2])
+                    elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED):
+                        break
+                return False
+
+            return await asyncio.wait_for(_wait_for_ok(), timeout=10)
     except Exception as e:
         logger.debug(f"[Nostr] Relay {relay_url} failed: {e}")
     return False
@@ -248,7 +253,12 @@ def post_to_nostr(
         logger.warning("[Nostr] Valid public image_url required.")
         return False, ""
 
-    clean_tags = [t.lstrip("#").lower() for t in (tags or ["anime", "animeart", "wallpaper", "4k"]) if t.strip()][:8]
+    clean_tags = [
+        "".join(ch for ch in t.lstrip("#").lower() if ch.isalnum() or ch == "_")
+        for t in (tags or ["anime", "animeart", "wallpaper", "4k"])
+        if t and t.strip()
+    ]
+    clean_tags = [t for t in clean_tags if t][:8]
     hashtag_line = " ".join(f"#{t}" for t in clean_tags)
 
     parts = []

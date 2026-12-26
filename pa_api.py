@@ -34,14 +34,15 @@ _PA_API_SERVICE   = "ProductAdvertisingAPI"
 _SEARCH_ENDPOINT  = "/paapi5/searchitems"
 _GETITEMS_ENDPOINT = "/paapi5/getitems"
 
-# ── Credentials (read from .env) ─────────────────────────────────────────────
-_ACCESS_KEY = os.getenv("AMAZON_PA_API_KEY", "").strip()
-_SECRET_KEY = os.getenv("AMAZON_PA_API_SECRET", "").strip()
-_PARTNER_TAG = os.getenv("AMAZON_PA_API_TAG", os.getenv("AMAZON_AFFILIATE_TAG", "")).strip()
+def _get_pa_creds() -> tuple[str, str, str]:
+    """Read PA-API credentials dynamically so import order never hides .env values."""
+    ak = os.getenv("AMAZON_PA_API_KEY", "").strip()
+    sk = os.getenv("AMAZON_PA_API_SECRET", "").strip()
+    pt = os.getenv("AMAZON_PA_API_TAG", os.getenv("AMAZON_AFFILIATE_TAG", "")).strip()
+    return ak, sk, pt
 
-_CREDS_AVAILABLE = bool(_ACCESS_KEY and _SECRET_KEY and _PARTNER_TAG)
 
-if _CREDS_AVAILABLE:
+if all(_get_pa_creds()):
     logger.info("[PA-API] Amazon PA-API credentials loaded. Using official API for product lookup.")
 else:
     logger.info("[PA-API] No PA-API credentials set. Will use HTML scraper fallback.")
@@ -61,11 +62,12 @@ def _get_signature_key(key: str, date_stamp: str) -> bytes:
     return k_signing
 
 
-def _build_signed_request(endpoint: str, payload: dict) -> tuple[str, dict]:
+def _build_signed_request(endpoint: str, payload: dict) -> tuple[str, dict, str]:
     """
     Builds a properly AWS Signature V4 signed HTTP request for PA-API v5.
-    Returns (url, headers) tuple ready to POST with requests.
+    Returns (url, headers, body) tuple ready to POST with requests.
     """
+    access_key, secret_key, _ = _get_pa_creds()
     now = datetime.datetime.utcnow()
     amz_date   = now.strftime("%Y%m%dT%H%M%SZ")
     date_stamp = now.strftime("%Y%m%d")
@@ -101,12 +103,12 @@ def _build_signed_request(endpoint: str, payload: dict) -> tuple[str, dict]:
         hashlib.sha256(canonical_request.encode("utf-8")).hexdigest(),
     ])
 
-    signing_key = _get_signature_key(_SECRET_KEY, date_stamp)
+    signing_key = _get_signature_key(secret_key, date_stamp)
     signature = hmac.new(signing_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
 
     auth_header = (
         f"AWS4-HMAC-SHA256 "
-        f"Credential={_ACCESS_KEY}/{credential_scope}, "
+        f"Credential={access_key}/{credential_scope}, "
         f"SignedHeaders={signed_headers}, "
         f"Signature={signature}"
     )
@@ -149,12 +151,13 @@ def search_items(keywords: str, search_index: str = "All",
         search_index: Amazon category ("All", "Books", "Apparel", "Toys")
         item_count:   Max results to return (1-10)
     """
-    if not _CREDS_AVAILABLE:
+    access_key, secret_key, partner_tag = _get_pa_creds()
+    if not (access_key and secret_key and partner_tag):
         return []
 
     payload = {
         "Keywords":     keywords,
-        "PartnerTag":   _PARTNER_TAG,
+        "PartnerTag":   partner_tag,
         "PartnerType":  "Associates",
         "Marketplace":  "www.amazon.in",
         "SearchIndex":  search_index,
@@ -224,7 +227,7 @@ def search_items(keywords: str, search_index: str = "All",
                     "price":     price,
                     "image_url": img,
                     "in_stock":  True,
-                    "url":       f"https://www.amazon.in/dp/{asin}?tag={_PARTNER_TAG}&linkCode=ogi&th=1&psc=1",
+                    "url":       f"https://www.amazon.in/dp/{asin}?tag={partner_tag}&linkCode=ogi&th=1&psc=1",
                 })
         logger.info(
             f"[PA-API] SearchItems '{keywords}': "
@@ -263,4 +266,4 @@ def get_best_asin(keywords: str) -> str | None:
 
 def is_available() -> bool:
     """Returns True if PA-API credentials are configured and ready to use."""
-    return _CREDS_AVAILABLE
+    return all(_get_pa_creds())

@@ -143,7 +143,10 @@ def post_to_arena(image_url: str, title: str, description: str, link: str = "") 
         try:
             res = requests.post(url, json=payload, headers=headers, timeout=25)
             if res.status_code in (200, 201):
-                block_id = res.json().get("id", "?")
+                try:
+                    block_id = res.json().get("id", "?")
+                except Exception:
+                    block_id = "?"
                 logger.info(
                     f"[Are.na] Block posted (id={block_id}): '{title[:60]}'"
                     + (f" (attempt {attempt})" if attempt > 1 else "")
@@ -155,11 +158,24 @@ def post_to_arena(image_url: str, title: str, description: str, link: str = "") 
                     pass
                 return True
 
+            elif res.status_code == 403 and "limit" in res.text.lower():
+                # Quota 403 = free 200-block channel limit reached (checked BEFORE generic 403)
+                logger.error(
+                    f"[Are.na] Quota/plan limit reached (HTTP {res.status_code}): {res.text[:120]} -- "
+                    "free plan allows 200 blocks per channel."
+                )
+                try:
+                    from circuit_breaker import trip_breaker
+                    trip_breaker("arena", f"HTTP {res.status_code}: Are.na quota exhausted (200-block free limit)", cooldown_hours=24.0)
+                except Exception:
+                    pass
+                return False   # Retrying won't lift the quota any sooner
             elif res.status_code == 403:
                 # 403 = Scope / permission error (token has Read-only instead of Read + Write)
                 err_msg = ""
                 try:
-                    err_msg = res.json().get("details", {}).get("message", res.text[:120])
+                    details = res.json().get("details")
+                    err_msg = details.get("message", res.text[:120]) if isinstance(details, dict) else res.text[:120]
                 except Exception:
                     err_msg = res.text[:120]
                 logger.error(
@@ -187,8 +203,8 @@ def post_to_arena(image_url: str, title: str, description: str, link: str = "") 
                 except Exception:
                     pass
                 return False
-            elif res.status_code == 402 or (res.status_code == 403 and "limit" in res.text.lower()):
-                # 402 / quota 403 = Paid-plan or free 200-block channel limit reached
+            elif res.status_code == 402:
+                # 402 = Paid-plan or free 200-block channel limit reached
                 logger.error(
                     f"[Are.na] Quota/plan limit reached (HTTP {res.status_code}): {res.text[:120]} -- "
                     "free plan allows 200 blocks per channel."

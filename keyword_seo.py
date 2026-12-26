@@ -227,11 +227,13 @@ def fetch_pinterest_keywords(anime_name: str, max_results: int = 10) -> list[str
 def _build_template_keywords(anime_name: str, character_name: str = "") -> list[str]:
     """Generate curated high-volume keyword phrases from templates."""
     keywords = []
-    clean = anime_name.strip().title()
-    char  = character_name.strip().title() if character_name else ""
+    clean = (anime_name or "").strip().title()
+    char  = (character_name or "").strip().title()
     for template in _KEYWORD_TEMPLATES:
+        if "{character}" in template and not char:
+            continue
         try:
-            kw = template.format(anime=clean, character=char or clean)
+            kw = template.format(anime=clean, character=char)
             keywords.append(kw)
         except KeyError:
             keywords.append(template.format(anime=clean))
@@ -353,14 +355,18 @@ def get_top_performing_keywords(limit: int = 10) -> list[dict]:
                 ORDER BY clicks DESC
                 LIMIT ?
             """, (limit,)).fetchall()
-        return [
-            {
-                "anime":    r[0],
-                "clicks":   r[1],
-                "keywords": json.loads(r[2])[:3] if r[2] else [],
-            }
-            for r in rows
-        ]
+        results = []
+        for r in rows:
+            kws = []
+            if r[2]:
+                try:
+                    parsed = json.loads(r[2])
+                    if isinstance(parsed, list):
+                        kws = parsed[:3]
+                except Exception:
+                    kws = []
+            results.append({"anime": r[0], "clicks": r[1], "keywords": kws})
+        return results
     except Exception as e:
         logger.error(f"[KeywordSEO] get_top_performing_keywords failed: {e}")
         return []

@@ -122,7 +122,11 @@ def post_to_raindrop(image_url: str, title: str, description: str,
         payload["cover"] = image_url
 
     if RAINDROP_COLLECTION_ID:
-        payload["collection"] = {"$id": int(RAINDROP_COLLECTION_ID)}
+        try:
+            payload["collection"] = {"$id": int(RAINDROP_COLLECTION_ID)}
+        except (TypeError, ValueError):
+            logger.error(f"[Raindrop] Invalid RAINDROP_COLLECTION_ID: {RAINDROP_COLLECTION_ID!r}")
+            return False
 
     try:
         headers = _get_headers()
@@ -141,8 +145,13 @@ def post_to_raindrop(image_url: str, title: str, description: str,
                 timeout=15,
             )
             if res.status_code in (200, 201):
-                item = res.json().get("item", {})
-                drop_id = item.get("_id")
+                try:
+                    data = res.json()
+                    item = data.get("item") if isinstance(data, dict) else {}
+                    drop_id = item.get("_id") if isinstance(item, dict) else None
+                except Exception as json_err:
+                    logger.warning(f"[Raindrop] JSON parse error on HTTP {res.status_code}: {json_err}")
+                    drop_id = None
                 logger.info(f"[Raindrop] Successfully posted bookmark #{drop_id}: '{title}'")
                 # Auto-clear circuit breaker if it was previously tripped
                 try:

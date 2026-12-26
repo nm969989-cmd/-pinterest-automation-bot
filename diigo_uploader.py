@@ -93,6 +93,12 @@ def post_to_diigo(
                 return False, profile_url
             if r.status_code in (401, 403):
                 logger.warning(f"[Diigo] Auth rejected (HTTP {r.status_code}): {r.text[:120]}")
+                try:
+                    from circuit_breaker import trip_breaker
+                    hours = 48.0 if r.status_code == 401 else 12.0
+                    trip_breaker("diigo", f"HTTP {r.status_code} Auth/Access Rejected: {r.text[:80]}", cooldown_hours=hours)
+                except Exception:
+                    pass
                 return False, profile_url
             logger.warning(f"[Diigo] Save failed (attempt {attempt}): HTTP {r.status_code} - {r.text[:120]}")
         except Exception as e:

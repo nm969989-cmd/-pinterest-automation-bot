@@ -24,7 +24,6 @@ Response returns JSON:
 """
 
 import os
-import io
 import time
 import requests
 from logger import get_logger
@@ -68,7 +67,7 @@ def verify_imgpile_token() -> bool:
             data=b"",
             timeout=8
         )
-        return res.status_code != 401
+        return res.status_code in (200, 201, 400)
     except Exception as e:
         logger.warning(f"[ImgPile] Connectivity check failed: {e}")
         return False
@@ -161,9 +160,12 @@ def post_to_imgpile(image_path: str,
             if res.status_code in (200, 201):
                 try:
                     data = res.json()
-                    item_data = data.get("data", {})
+                    item_data = data.get("data") if isinstance(data, dict) else {}
+                    if not isinstance(item_data, dict):
+                        item_data = {}
                     viewer_url = item_data.get("pageUrl")
-                    direct_url = item_data.get("urls", {}).get("original")
+                    urls_obj = item_data.get("urls")
+                    direct_url = urls_obj.get("original") if isinstance(urls_obj, dict) else None
                     final_url = viewer_url or direct_url
                     if final_url:
                         logger.info(f"[ImgPile] Upload successful -> {final_url} (direct: {direct_url})")

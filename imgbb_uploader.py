@@ -11,7 +11,6 @@ Every post generates:
 """
 
 import os
-import io
 import time
 import base64
 import requests
@@ -189,14 +188,18 @@ def post_to_imgbb(image_path: str,
                     payload["image"] = image_path
                     res = requests.post(_API_URL, data=payload, headers=_HEADERS, timeout=45)
             else:
-                # Local file exists: Base64 encode file bytes or multipart
+                # Local file exists: Base64 encode file bytes (multipart fallback only on read/encode error)
+                b64_str = None
                 try:
                     with open(image_path, "rb") as f:
                         file_bytes = f.read()
                     b64_str = base64.b64encode(file_bytes).decode("utf-8")
+                except Exception as enc_err:
+                    logger.debug(f"[ImgBB] Base64 encode failed, using multipart fallback: {enc_err}")
+                if b64_str is not None:
                     payload["image"] = b64_str
                     res = requests.post(_API_URL, data=payload, headers=_HEADERS, timeout=60)
-                except Exception:
+                else:
                     with open(image_path, "rb") as f:
                         files = {"image": (os.path.basename(image_path), f, "image/jpeg")}
                         res = requests.post(_API_URL, data=payload, files=files, headers=_HEADERS, timeout=60)
@@ -214,7 +217,9 @@ def post_to_imgbb(image_path: str,
             if res.status_code == 200:
                 try:
                     data = res.json()
-                    img_data = data.get("data", {})
+                    img_data = data.get("data") if isinstance(data, dict) else {}
+                    if not isinstance(img_data, dict):
+                        img_data = {}
                     viewer_url = img_data.get("url_viewer") or img_data.get("url")
                     if viewer_url:
                         logger.info(f"[ImgBB] Upload successful -> {viewer_url} (direct: {img_data.get('url')})")
