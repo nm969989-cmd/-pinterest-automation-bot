@@ -1327,7 +1327,11 @@ def deals_page():
     except Exception:
         rows = []
 
-    ad_slot = _build_ad_slot_html(code="", base=base)
+    try:
+        import config as _cfg
+        ad_slot = _build_ad_slot_html(_cfg, base=base, code="")
+    except Exception:
+        ad_slot = ""
     cards = []
     for r in rows:
         code = str(r[0] or "").strip()
