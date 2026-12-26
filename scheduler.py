@@ -34,6 +34,7 @@ def _get_max_posts() -> int:
 
 
 _last_empty_queue_alert_ts = 0.0
+_last_daily_limit_notice_day = ""
 
 MAX_POSTS_PER_DAY = _get_max_posts()
 
@@ -918,16 +919,18 @@ class PinScheduler:
 
                 if today_posted >= _get_max_posts():
                     logger.info("[Scheduler] Daily limit reached. Skipping slot.")
-                    try:
-                        from telegram_bot import notify_admin
-                        notify_admin(
-                            f"ℹ️ *Posting Slot Skipped*\n"
-                            f"⏰ Slot: `{slot_ist_h:02d}:{slot_ist_m:02d} IST`\n"
-                            f"📊 Reason: Daily limit of {_get_max_posts()} pins reached ({today_posted}/{_get_max_posts()} posted today).\n"
-                            f"⏳ Posting will automatically resume tomorrow morning at ~09:00 AM IST."
-                        )
-                    except Exception as _notify_err:
-                        logger.warning(f"[Scheduler] Failed to send slot skipped alert: {_notify_err}")
+                    global _last_daily_limit_notice_day
+                    if _last_daily_limit_notice_day != today_ist:
+                        _last_daily_limit_notice_day = today_ist
+                        try:
+                            from telegram_bot import notify_admin
+                            notify_admin(
+                                f"ℹ️ *Daily Limit Reached*\n"
+                                f"📊 Posted: {today_posted}/{_get_max_posts()} pins today.\n"
+                                f"⏳ Posting will automatically resume tomorrow morning at ~09:00 AM IST."
+                            )
+                        except Exception as _notify_err:
+                            logger.warning(f"[Scheduler] Failed to send daily limit notice: {_notify_err}")
                 else:
                     # Try DB queue first (priority: new > backlog)
                     pin = get_next_queued_pin(today_ist)
