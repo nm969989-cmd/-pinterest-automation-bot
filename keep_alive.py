@@ -1294,11 +1294,131 @@ def _check_sync_auth(req):
     return True, None
 
 
+@app.route('/deals')
+def deals_page():
+    """
+    Live Verified In-Stock Anime Merch & Price Drops hub served directly from
+    tracked_links, with active ad slot and geo-routed /r/<code> buttons.
+    """
+    import html as _html
+    import urllib.parse as _up
+
+    base = (os.environ.get("APP_BASE_URL") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    rows = []
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            try:
+                rows = conn.execute(
+                    "SELECT code, anime_name, title, image_url, last_price, "
+                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0) "
+                    "FROM tracked_links "
+                    "WHERE target_url IS NOT NULL AND target_url != '' "
+                    "ORDER BY is_price_drop DESC, COALESCE(last_checked_at, '') DESC, id DESC "
+                    "LIMIT 24"
+                ).fetchall()
+            except Exception:
+                rows = conn.execute(
+                    "SELECT code, anime_name, title, image_url, NULL, 0, 0 "
+                    "FROM tracked_links "
+                    "WHERE target_url IS NOT NULL AND target_url != '' "
+                    "ORDER BY id DESC LIMIT 24"
+                ).fetchall()
+    except Exception:
+        rows = []
+
+    ad_slot = _build_ad_slot_html(code="", base=base)
+    cards = []
+    for r in rows:
+        code = str(r[0] or "").strip()
+        if not code:
+            continue
+        anime = _html.escape(str(r[1] or "Anime"))
+        title = _html.escape(str(r[2] or "Anime Merch")[:90])
+        img_url = str(r[3] or "").strip()
+        last_price = r[4]
+        is_drop = bool(r[5])
+        drop_pct = float(r[6] or 0)
+        safe_href = _html.escape(f"{base}/r/{_up.quote(code, safe='')}", quote=True)
+        badge = (
+            f"<span class='badge drop'>-{int(round(drop_pct))}% DROP</span>"
+            if (is_drop and drop_pct >= 15)
+            else "<span class='badge ok'>VERIFIED</span>"
+        )
+        price_html = (
+            f"<span class='price'>{float(last_price):.2f}</span>"
+            if (last_price is not None and float(last_price) > 0)
+            else ""
+        )
+        img_html = (
+            f"<div class='thumb'><img src='{_html.escape(img_url, quote=True)}' alt='{title}' loading='lazy'></div>"
+            if img_url.startswith(("http://", "https://"))
+            else "<div class='thumb placeholder'>🎌</div>"
+        )
+        cards.append(
+            f"<a class='deal-card' href='{safe_href}' rel='sponsored noopener' target='_blank'>"
+            f"{img_html}<div class='meta'><div class='top'>{badge}{price_html}</div>"
+            f"<div class='anime'>{anime}</div><div class='title'>{title}</div></div></a>"
+        )
+
+    grid_html = "\n".join(cards) if cards else "<p class='empty'>No verified deals synced yet. Check back soon.</p>"
+    page_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Animanoizing — Verified Anime Merch &amp; Price Drops</title>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; background: #0b0b12; color: #f0f0f8; padding: 28px 16px 60px; }}
+    .wrap {{ max-width: 980px; margin: 0 auto; }}
+    header {{ text-align: center; margin-bottom: 22px; }}
+    h1 {{ font-size: 1.85rem; margin-bottom: 8px; }}
+    .sub {{ color: #a8a8c4; font-size: 0.95rem; }}
+    .ad-box {{ margin: 18px auto 26px; max-width: 728px; padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.12); text-align: center; min-height: 60px; }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }}
+    .deal-card {{ display: flex; flex-direction: column; text-decoration: none; color: inherit; background: #151522; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; overflow: hidden; transition: transform .15s ease, border-color .15s ease; }}
+    .deal-card:hover {{ transform: translateY(-2px); border-color: rgba(99,102,241,0.55); }}
+    .thumb {{ width: 100%; height: 170px; background: #0f0f1a; display: flex; align-items: center; justify-content: center; overflow: hidden; }}
+    .thumb img {{ width: 100%; height: 100%; object-fit: cover; }}
+    .thumb.placeholder {{ font-size: 2rem; }}
+    .meta {{ padding: 12px; display: flex; flex-direction: column; gap: 6px; }}
+    .top {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
+    .badge {{ font-size: 0.68rem; font-weight: 800; padding: 3px 7px; border-radius: 6px; letter-spacing: .04em; }}
+    .badge.ok {{ background: rgba(16,185,129,0.16); color: #34d399; }}
+    .badge.drop {{ background: rgba(239,68,68,0.2); color: #f87171; }}
+    .price {{ font-size: 0.85rem; font-weight: 700; color: #fbbf24; }}
+    .anime {{ font-size: 0.78rem; color: #818cf8; font-weight: 700; }}
+    .title {{ font-size: 0.88rem; color: #e6e6f5; line-height: 1.35; }}
+    .empty {{ text-align: center; color: #9d9db5; grid-column: 1 / -1; padding: 40px 0; }}
+    footer {{ text-align: center; margin-top: 34px; color: #7e7e99; font-size: 0.8rem; }}
+    footer a {{ color: #a5b4fc; text-decoration: none; margin: 0 8px; }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Verified Anime Merch &amp; Price Drops</h1>
+      <p class="sub">Auto-checked for stock and price drops twice daily. Links route automatically to your region.</p>
+    </header>
+    {f"<div class='ad-box'>{ad_slot}</div>" if ad_slot else ""}
+    <div class="grid">{grid_html}</div>
+    <footer>
+      <p>As an affiliate, we earn from qualifying purchases.</p>
+      <p><a href="{_html.escape(base, quote=True)}">Home</a> · <a href="{_html.escape(base, quote=True)}/feed.xml">RSS Feed</a> · <a href="{_html.escape(base, quote=True)}/privacy">Privacy</a></p>
+    </footer>
+  </div>
+</body>
+</html>"""
+    return page_html, 200, {"Content-Type": "text/html; charset=utf-8"}
+
+
 @app.route('/api/tracked_links', methods=['GET'])
 def api_tracked_links():
     """
     Protected endpoint for the InstaBox burst worker to fetch active
     tracked_links for real Playwright stock/price verification.
+    Supports click-weighted rotating pagination (?offset=0&limit=10).
     """
     from flask import request, jsonify
 
@@ -1307,25 +1427,42 @@ def api_tracked_links():
         return err_resp
 
     try:
-        limit = max(1, min(100, int(request.args.get("limit", "50"))))
+        limit = max(1, min(100, int(request.args.get("limit", "10"))))
     except ValueError:
-        limit = 50
+        limit = 10
+    try:
+        offset = max(0, int(request.args.get("offset", "0")))
+    except ValueError:
+        offset = 0
 
     try:
         from database import _get_conn
         with _get_conn() as conn:
+            total_row = conn.execute(
+                "SELECT COUNT(*) FROM tracked_links "
+                "WHERE target_url IS NOT NULL AND target_url != ''"
+            ).fetchone()
+            total = int(total_row[0]) if total_row else 0
+            if offset >= total and total > 0:
+                offset = 0
             try:
                 rows = conn.execute(
-                    "SELECT code, anime_name, title, target_url, image_url, "
-                    "last_price, COALESCE(is_price_drop, 0) "
-                    "FROM tracked_links ORDER BY id DESC LIMIT ?",
-                    (limit,),
+                    "SELECT tl.code, tl.anime_name, tl.title, tl.target_url, tl.image_url, "
+                    "tl.last_price, COALESCE(tl.is_price_drop, 0), "
+                    "COALESCE(lc.cnt, 0) AS click_count "
+                    "FROM tracked_links tl "
+                    "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
+                    "ON tl.code = lc.code "
+                    "WHERE tl.target_url IS NOT NULL AND tl.target_url != '' "
+                    "ORDER BY click_count DESC, COALESCE(tl.last_checked_at, '1970-01-01') ASC, tl.id DESC "
+                    "LIMIT ? OFFSET ?",
+                    (limit, offset),
                 ).fetchall()
             except Exception:
                 rows = conn.execute(
-                    "SELECT code, anime_name, title, target_url, image_url, NULL, 0 "
-                    "FROM tracked_links ORDER BY id DESC LIMIT ?",
-                    (limit,),
+                    "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0 "
+                    "FROM tracked_links ORDER BY id DESC LIMIT ? OFFSET ?",
+                    (limit, offset),
                 ).fetchall()
         links = []
         for r in rows:
@@ -1345,8 +1482,17 @@ def api_tracked_links():
                 "image_url": str(r[4] or "").strip(),
                 "last_price": r[5],
                 "is_price_drop": bool(r[6]),
+                "clicks": int(r[7] or 0),
             })
-        return jsonify({"ok": True, "count": len(links), "links": links}), 200
+        next_offset = (offset + limit) if (offset + limit) < total else 0
+        return jsonify({
+            "ok": True,
+            "total": total,
+            "offset": offset,
+            "next_offset": next_offset,
+            "count": len(links),
+            "links": links,
+        }), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
@@ -1471,15 +1617,21 @@ def api_sync_deals():
                 conn.commit()
                 dead_images_cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
+        # Optional metadata counters for weekly reporting
+        deduped_count = int(payload.get("deduped_count") or 0)
+        region_summary = payload.get("region_summary") if isinstance(payload.get("region_summary"), dict) else {}
+
         # Send a single concise Telegram alert only when something actionable happened
-        if price_drops or swapped or dead_images_cleared or warnings:
+        if price_drops or swapped or dead_images_cleared or warnings or deduped_count:
             parts = ["InstaBox Automated Scan Alert"]
             if price_drops:
                 parts.append(f"• Price Drops (>=15%): {len(price_drops)}")
                 for pd in price_drops[:5]:
                     parts.append(f"  - {pd}")
             if swapped:
-                parts.append(f"• Out-of-Stock Auto-Swapped: {swapped}")
+                parts.append(f"• Out-of-Stock/Duplicate Auto-Swapped: {swapped}")
+            if deduped_count:
+                parts.append(f"• Duplicate ASINs Diversified: {deduped_count}")
             if dead_images_cleared:
                 parts.append(f"• Dead Images Cleared (404/410): {dead_images_cleared}")
             if warnings:
@@ -1493,11 +1645,13 @@ def api_sync_deals():
             "verified": verified,
             "updated": updated,
             "swapped": swapped,
+            "deduped": deduped_count,
             "created": created,
             "skipped": skipped,
             "price_drops": len(price_drops),
             "dead_images_cleared": dead_images_cleared,
             "warnings": len(warnings),
+            "region_summary": region_summary,
         }), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500

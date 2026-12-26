@@ -1,9 +1,12 @@
 """
-InstaBox Burst Worker: verifies real product stock & prices with Playwright,
-auto-swaps out-of-stock links & matches generic anime pins to direct /dp/
-products (tagged search fallback), audits /feed.xml images (auto-clearing
-404/410 only and warning on slow/low-res items), tracks price history in
-SQLite (/data/prices.db), and syncs verified results to Render.
+InstaBox Burst Worker (Phase 2):
+  - Click-weighted rotating coverage cursor (persisted in /data/prices.db)
+  - Multi-region affiliate tag verifier (Amazon US / IN / DE)
+  - Duplicate ASIN deduper (diversifies repeated products)
+  - Auto-swap out-of-stock links & match generic anime pins to direct /dp/ products
+  - Price-drop detection (>= 15%) -> [Price Drop] RSS tag + Telegram alert
+  - Dead-image (404/410) auto-cleaner & slow/low-res warnings
+  - Run history saved for Sunday 09:30 AM IST weekly digest (/instabox_report)
 """
 import json
 import os
@@ -18,7 +21,8 @@ import requests
 from playwright.sync_api import sync_playwright
 
 from image_auditor import audit_images
-from product_matcher import find_verified_replacement, is_generic_title
+from product_matcher import ASIN_RE, find_verified_replacement, is_generic_title
+from region_checker import verify_and_repair_tag
 
 DB_PATH = os.environ.get("DB_PATH", "/data/prices.db")
 WATCHLIST_PATH = os.environ.get("WATCHLIST_PATH", "watchlist.json")
@@ -31,7 +35,11 @@ RENDER_LINKS_URL = os.environ.get(
     "https://pinterest-automation-bot.onrender.com/api/tracked_links",
 ).strip()
 SYNC_API_TOKEN = os.environ.get("SYNC_API_TOKEN", "").strip()
-AMAZON_AFFILIATE_TAG = os.environ.get("AMAZON_AFFILIATE_TAG", "animeasthet-20").strip()
+AMAZON_AFFILIATE_TAG = (
+    os.environ.get("AMAZON_AFFILIATE_TAG_US")
+    or os.environ.get("AMAZON_AFFILIATE_TAG")
+    or "animeasthet-20"
+).strip()
 PRICE_DROP_THRESHOLD = float(os.environ.get("PRICE_DROP_THRESHOLD", "15"))
 SLOW_LOAD_MS = int(os.environ.get("SLOW_LOAD_MS", "10000"))
 MAX_CHECKS = max(1, min(100, int(os.environ.get("MAX_CHECKS", "10"))))
@@ -77,8 +85,45 @@ def init_db(db_path: str) -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS worker_state (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS run_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_at TEXT NOT NULL,
+            checked INTEGER DEFAULT 0,
+            in_stock INTEGER DEFAULT 0,
+            swapped INTEGER DEFAULT 0,
+            deduped INTEGER DEFAULT 0,
+            drops INTEGER DEFAULT 0,
+            dead_images INTEGER DEFAULT 0,
+            warnings INTEGER DEFAULT 0,
+            tags_fixed INTEGER DEFAULT 0
+        )
+        """
+    )
     conn.commit()
     return conn
+
+
+def get_state(conn: sqlite3.Connection, key: str, default: str = "") -> str:
+    row = conn.execute("SELECT value FROM worker_state WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO worker_state (key, value) VALUES (?, ?)",
+        (key, str(value)),
+    )
+    conn.commit()
 
 
 def get_previous_price(conn: sqlite3.Connection, target_url: str):
@@ -139,37 +184,43 @@ def extract_price_from_page(page, body_text: str):
     return extract_price(body_text)
 
 
-def fetch_render_tracked_links(limit: int = 25) -> list[dict]:
+def fetch_render_tracked_links(conn: sqlite3.Connection, limit: int = 10) -> tuple[list[dict], int]:
     if not SYNC_API_TOKEN or not RENDER_LINKS_URL:
-        return []
+        return [], 0
+    try:
+        offset = int(get_state(conn, "cursor_offset", "0") or "0")
+    except ValueError:
+        offset = 0
     try:
         resp = requests.get(
-            f"{RENDER_LINKS_URL}?limit={limit}",
+            f"{RENDER_LINKS_URL}?limit={limit}&offset={offset}&sort=click_weighted",
             headers={"Authorization": f"Bearer {SYNC_API_TOKEN}"},
             timeout=25,
         )
         if not resp.ok:
             print(f"[WARN] Could not fetch Render tracked_links (HTTP {resp.status_code})")
-            return []
+            return [], offset
         data = resp.json()
         links = data.get("links") or []
-        links.sort(
-            key=lambda x: 0 if ("/dp/" in (x.get("target_url") or "") or "/gp/product/" in (x.get("target_url") or "")) else 1
+        total = int(data.get("total") or len(links))
+        next_offset = int(data.get("next_offset") or 0)
+        set_state(conn, "cursor_offset", str(next_offset))
+        print(
+            f"[INFO] Loaded {len(links)} link(s) from Render (offset={offset}->{next_offset} of {total}, click-weighted)."
         )
-        print(f"[INFO] Loaded {len(links)} live tracked link(s) from Render.")
-        return links[:MAX_CHECKS]
+        return links[:MAX_CHECKS], next_offset
     except Exception as exc:
         print(f"[WARN] Failed fetching Render tracked_links: {exc}")
-        return []
+        return [], offset
 
 
-def load_watchlist(path: str) -> list[dict]:
+def load_watchlist(path: str, conn: sqlite3.Connection) -> list[dict]:
     p = Path(path)
     if p.exists():
         data = json.loads(p.read_text(encoding="utf-8"))
         if data:
             return data[:MAX_CHECKS]
-    live_links = fetch_render_tracked_links(limit=max(25, MAX_CHECKS))
+    live_links, _ = fetch_render_tracked_links(conn, limit=MAX_CHECKS)
     if live_links:
         return live_links
     example = Path("watchlist.example.json")
@@ -180,10 +231,16 @@ def load_watchlist(path: str) -> list[dict]:
     return []
 
 
-def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[dict], list[str]]:
+def check_products(
+    items: list[dict], conn: sqlite3.Connection
+) -> tuple[list[dict], list[str], dict, int, int]:
     verified_deals = []
     warnings = []
+    region_summary = {"us": 0, "in": 0, "de": 0, "other": 0}
+    tags_fixed = 0
+    deduped_count = 0
     swaps_used = 0
+    seen_asins = set()
     now = datetime.now(timezone.utc).isoformat()
 
     with sync_playwright() as p:
@@ -203,14 +260,27 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[di
         page = context.new_page()
 
         for item in items:
-            url = str(item.get("target_url") or "").strip()
-            if not url.startswith(("http://", "https://")):
+            raw_url = str(item.get("target_url") or "").strip()
+            if not raw_url.startswith(("http://", "https://")):
                 continue
+
+            # 1. Verify / repair regional affiliate tag (US / IN / DE)
+            url, region, was_tag_fixed = verify_and_repair_tag(raw_url)
+            region_summary[region] = region_summary.get(region, 0) + 1
+            if was_tag_fixed:
+                tags_fixed += 1
+                print(f"[TAG] Repaired {region.upper()} tag on {item.get('code') or raw_url[:50]}")
 
             anime = str(item.get("anime") or "Anime").strip()
             title = str(item.get("title") or "Anime Merch").strip()
             code = str(item.get("code") or "").strip()
             image_url = str(item.get("image_url") or "").strip()
+
+            asin_m = ASIN_RE.search(url)
+            asin = asin_m.group(1) if asin_m else ""
+            is_duplicate_asin = bool(asin and asin in seen_asins)
+            if asin:
+                seen_asins.add(asin)
 
             try:
                 t0 = time.monotonic()
@@ -223,7 +293,6 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[di
                 if load_ms > SLOW_LOAD_MS:
                     warnings.append(f"Slow link ({round(load_ms/1000, 1)}s) on {code or anime}")
 
-                # Never overwrite a healthy link when hit by a CAPTCHA
                 if any(pat in lower for pat in CAPTCHA_PATTERNS):
                     print(f"[CAPTCHA] Skipped {anime} ({code}) — keeping existing URL")
                     warnings.append(f"CAPTCHA hit on {code or anime} (skipped swap)")
@@ -250,12 +319,12 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[di
                 is_drop = drop_pct >= PRICE_DROP_THRESHOLD
 
                 print(
-                    f"[CHECK] {anime} | status={status} | in_stock={in_stock} "
-                    f"| price={price} | prev={prev_price} | drop={drop_pct}% | {load_ms}ms"
+                    f"[CHECK] {anime} | {region.upper()} | status={status} | in_stock={in_stock} "
+                    f"| price={price} | prev={prev_price} | drop={drop_pct}% | dup={is_duplicate_asin} | {load_ms}ms"
                 )
 
                 needs_match = is_generic_title(title) or ("/s?k=" in url)
-                if in_stock:
+                if in_stock and not is_duplicate_asin:
                     deal = {
                         "code": code,
                         "anime": anime,
@@ -267,9 +336,8 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[di
                         "is_price_drop": is_drop,
                         "drop_pct": drop_pct,
                         "in_stock": True,
-                        "swapped": False,
+                        "swapped": was_tag_fixed,
                     }
-                    # Auto-match generic/search links to a direct /dp/ product when budget allows
                     if needs_match and swaps_used < MAX_SWAPS_PER_RUN and "/s?k=" in url:
                         rep = find_verified_replacement(
                             page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
@@ -283,12 +351,15 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[di
                             print(f"[MATCH] {anime} ({code}) -> direct /dp/ {rep['matched_title'][:60]}")
                     verified_deals.append(deal)
                 elif code and swaps_used < MAX_SWAPS_PER_RUN:
+                    reason = "DUP" if is_duplicate_asin else "OOS"
                     swaps_used += 1
                     rep = find_verified_replacement(
                         page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
                     )
+                    if is_duplicate_asin and rep.get("direct"):
+                        deduped_count += 1
                     print(
-                        f"[SWAP] {anime} ({code}) OOS -> direct={rep['direct']} {rep['target_url'][:80]}"
+                        f"[SWAP:{reason}] {anime} ({code}) -> direct={rep['direct']} {rep['target_url'][:80]}"
                     )
                     verified_deals.append(
                         {
@@ -310,10 +381,16 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[di
                 print(f"[WARN] Failed checking {url}: {exc}")
 
         browser.close()
-    return verified_deals, warnings
+    return verified_deals, warnings, region_summary, tags_fixed, deduped_count
 
 
-def sync_to_render(deals: list[dict], dead_image_codes: list[str], warnings: list[str]) -> int:
+def sync_to_render(
+    deals: list[dict],
+    dead_image_codes: list[str],
+    warnings: list[str],
+    region_summary: dict,
+    deduped_count: int,
+) -> int:
     if not deals and not dead_image_codes and not warnings:
         print("[INFO] Nothing to sync.")
         return 0
@@ -332,6 +409,8 @@ def sync_to_render(deals: list[dict], dead_image_codes: list[str], warnings: lis
             "deals": deals,
             "dead_image_codes": dead_image_codes,
             "warnings": warnings,
+            "region_summary": region_summary,
+            "deduped_count": deduped_count,
         },
         timeout=30,
     )
@@ -340,21 +419,43 @@ def sync_to_render(deals: list[dict], dead_image_codes: list[str], warnings: lis
 
 
 def main() -> int:
-    items = load_watchlist(WATCHLIST_PATH)
-    if not items:
-        return 1
     conn = init_db(DB_PATH)
     try:
+        items = load_watchlist(WATCHLIST_PATH, conn)
+        if not items:
+            return 1
         dead_image_codes, img_warnings = audit_images(items)
-        deals, scan_warnings = check_products(items, conn)
+        deals, scan_warnings, region_summary, tags_fixed, deduped_count = check_products(items, conn)
         all_warnings = (img_warnings + scan_warnings)[:20]
-        rc = sync_to_render(deals, dead_image_codes, all_warnings)
+        rc = sync_to_render(deals, dead_image_codes, all_warnings, region_summary, deduped_count)
         swapped_cnt = sum(1 for d in deals if d.get("swapped"))
         drops_cnt = sum(1 for d in deals if d.get("is_price_drop"))
+
+        conn.execute(
+            """
+            INSERT INTO run_history
+                (run_at, checked, in_stock, swapped, deduped, drops, dead_images, warnings, tags_fixed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                datetime.now(timezone.utc).isoformat(),
+                len(items),
+                len(deals),
+                swapped_cnt,
+                deduped_count,
+                drops_cnt,
+                len(dead_image_codes),
+                len(all_warnings),
+                tags_fixed,
+            ),
+        )
+        conn.commit()
+
         print(
             f"[SUMMARY] checked={len(items)} in_stock={len(deals)} "
-            f"swapped={swapped_cnt} drops={drops_cnt} "
-            f"dead_images={len(dead_image_codes)} warnings={len(all_warnings)} sync_exit={rc}"
+            f"swapped={swapped_cnt} deduped={deduped_count} tags_fixed={tags_fixed} "
+            f"drops={drops_cnt} dead_images={len(dead_image_codes)} "
+            f"warnings={len(all_warnings)} regions={region_summary} sync_exit={rc}"
         )
         return rc
     finally:

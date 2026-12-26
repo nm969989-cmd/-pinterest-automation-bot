@@ -153,6 +153,9 @@ def trigger_worker_scan(timeout_sec: int = 120) -> dict:
             "RENDER_LINKS_URL": f"{base}/api/tracked_links",
             "SYNC_API_TOKEN": sync_token,
             "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
+            "AMAZON_AFFILIATE_TAG_US": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
+            "AMAZON_AFFILIATE_TAG_IN": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "animeasthet06-21").strip(),
+            "AMAZON_AFFILIATE_TAG_DE": (os.environ.get("AMAZON_AFFILIATE_TAG_DE") or "").strip(),
             "PRICE_DROP_THRESHOLD": os.environ.get("PRICE_DROP_THRESHOLD", "15"),
             "MAX_CHECKS": os.environ.get("INSTABOX_MAX_CHECKS", "10"),
             "MAX_SWAPS_PER_RUN": os.environ.get("INSTABOX_MAX_SWAPS", "2"),
@@ -180,6 +183,59 @@ def trigger_worker_scan(timeout_sec: int = 120) -> dict:
             "exit_code": exit_code,
             "stdout": stdout[-1800:],
             "stderr": stderr[-600:],
+        }
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def fetch_weekly_price_digest(timeout_sec: int = 45) -> dict:
+    """Query InstaBox /data/anime_deals/prices.db for the 7-day real summary."""
+    ready = ensure_machine_running(timeout_sec=35)
+    if not ready.get("ok"):
+        return ready
+
+    api_key = _get_api_key()
+    machine_id = _get_machine_id()
+    py_script = """import sqlite3, datetime
+c = sqlite3.connect('/data/anime_deals/prices.db')
+cut = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).isoformat()
+tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+runs = c.execute(
+    "SELECT COUNT(*), COALESCE(SUM(checked),0), COALESCE(SUM(swapped),0), "
+    "COALESCE(SUM(deduped),0), COALESCE(SUM(drops),0), COALESCE(SUM(dead_images),0), "
+    "COALESCE(SUM(warnings),0), COALESCE(SUM(tags_fixed),0) FROM run_history WHERE run_at >= ?",
+    (cut,),
+).fetchone() if 'run_history' in tables else (0,0,0,0,0,0,0,0)
+cursor = c.execute("SELECT value FROM worker_state WHERE key='cursor_offset'").fetchone() if 'worker_state' in tables else None
+hist = c.execute("SELECT COUNT(*), COUNT(DISTINCT target_url) FROM price_history").fetchone()
+print("InstaBox Weekly Price-History Digest (7d)")
+print(f"• Burst Runs: {runs[0]}")
+print(f"• Links Checked: {runs[1]} (cursor offset: {cursor[0] if cursor else 0})")
+print(f"• OOS/Dup Auto-Swapped: {runs[2]} (duplicate ASINs: {runs[3]})")
+print(f"• Regional Tags Repaired: {runs[7]}")
+print(f"• Verified Price Drops (>=15%): {runs[4]}")
+print(f"• Dead Images Cleared (404/410): {runs[5]}")
+print(f"• Slow/Low-Res/CAPTCHA Warnings: {runs[6]}")
+print(f"• Total Price Snapshots: {hist[0]} across {hist[1]} unique URLs")
+"""
+    cmd = f"/data/workspace/venv/bin/python <<'PYEOF'\n{py_script}PYEOF"
+    try:
+        r = requests.post(
+            f"{INSTABOX_API_BASE}/v1/machines/{machine_id}/exec",
+            headers={
+                "X-API-Key": api_key,
+                "Content-Type": "application/json",
+            },
+            json={"cmd": cmd},
+            timeout=timeout_sec,
+        )
+        if not r.ok:
+            return {"ok": False, "error": f"InstaBox HTTP {r.status_code}"}
+        body = r.json()
+        return {
+            "ok": body.get("exitCode", -1) == 0,
+            "summary": (body.get("stdout") or "").strip(),
+            "error": (body.get("stderr") or "").strip(),
         }
     except Exception as e:
         return {"ok": False, "error": str(e)}

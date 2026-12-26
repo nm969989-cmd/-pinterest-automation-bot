@@ -911,6 +911,32 @@ class PinScheduler:
                                 target=_auto_instabox, daemon=True, name="AutoInstaBoxScan"
                             )
                             self._instabox_thread.start()
+
+                    # Weekly InstaBox Price-History Digest (Sunday 09:30 AM IST, deduplicated)
+                    _idg = getattr(self, "_instabox_digest_thread", None)
+                    if (
+                        _ist_now.weekday() == 6
+                        and _ist_now.hour == 9
+                        and 30 <= _ist_now.minute < 45
+                        and get_metadata("last_instabox_digest_week", "") != _iso_week
+                        and not (_idg and _idg.is_alive())
+                    ):
+                        set_metadata("last_instabox_digest_week", _iso_week)
+
+                        def _weekly_ib_digest(_wk=_iso_week):
+                            try:
+                                from instabox_bridge import fetch_weekly_price_digest
+                                from telegram_bot import notify_admin
+                                res = fetch_weekly_price_digest(timeout_sec=45)
+                                if res.get("ok") and res.get("summary"):
+                                    notify_admin(res["summary"])
+                            except Exception as _de:
+                                logger.warning(f"[InstaBox Digest] Failed: {_de}")
+
+                        self._instabox_digest_thread = threading.Thread(
+                            target=_weekly_ib_digest, daemon=True, name="WeeklyInstaBoxDigest"
+                        )
+                        self._instabox_digest_thread.start()
             except Exception as _wk_e:
                 logger.debug(f"[Scheduler] Weekly maintenance check skipped: {_wk_e}")
 

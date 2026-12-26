@@ -206,6 +206,19 @@ def make_growth_handlers(is_admin_fn):
                 f"InstaBox Scan Failed (exit {res.get('exit_code', 'err')})\n\n{err[:1500]}"
             )
 
+    async def cmd_instabox_report(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import fetch_weekly_price_digest
+
+        await update.message.reply_text("Fetching 7-day InstaBox price-history digest...")
+        res = await asyncio.to_thread(fetch_weekly_price_digest, 45)
+        if res.get("ok") and res.get("summary"):
+            await update.message.reply_text(res["summary"])
+        else:
+            await update.message.reply_text(f"Digest unavailable: {res.get('error', 'Unknown error')}")
+
     return [
         ("rss_status", cmd_rss_status),
         ("rss_feeds", cmd_rss_feeds),
@@ -216,4 +229,5 @@ def make_growth_handlers(is_admin_fn):
         ("hookstats", cmd_hookstats),
         ("instabox", cmd_instabox),
         ("run_instabox", cmd_run_instabox),
+        ("instabox_report", cmd_instabox_report),
     ]
