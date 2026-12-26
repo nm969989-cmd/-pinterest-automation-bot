@@ -112,6 +112,7 @@ def make_growth_handlers(is_admin_fn):
         lines = [
             "📡 Multi-Board Pinterest RSS Feeds",
             f"• Master ({counts.get('total', 0)} items): {base}/feed.xml",
+            f"• Price Drops (≥15% Deals Board): {base}/feed/drops.xml",
             "",
         ]
         for g in SUPPORTED_GENRES:
@@ -279,6 +280,48 @@ def make_growth_handlers(is_admin_fn):
             err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
             await update.message.reply_text(f"Restore Failed\n\n{err[:1500]}")
 
+    async def cmd_clean_titles(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import run_title_cleaner
+
+        await update.message.reply_text("Cleaning generic 'Anime' titles using real Amazon /dp/ product names...")
+        res = await asyncio.to_thread(run_title_cleaner, 90)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"Title Cleanup Complete (exit 0)\n\n{out}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(f"Title Cleanup Failed\n\n{err[:1500]}")
+
+    async def cmd_ia_status(update, context):
+        if not is_admin_fn(update):
+            return
+        import os
+        import asyncio
+        from involve_asia import has_api_credentials, fetch_conversions
+        ali = bool(runtime_config.get_effective_aliexpress_url())
+        shopee_lines = []
+        for cc in ("MY", "SG", "PH", "ID"):
+            u = runtime_config.get_effective_shopee_url(cc)
+            shopee_lines.append(f"• Shopee {cc}: {'ON' if u else 'PENDING / NOT SET'}")
+        api_ready = has_api_credentials()
+        api_detail = "PENDING APPROVAL (add INVOLVE_ASIA_API_KEY & SECRET on Render)"
+        if api_ready:
+            res = await asyncio.to_thread(fetch_conversions, 7)
+            if res.get("ok"):
+                api_detail = f"LIVE ({res['conversions']} conversions, {res['approved_commission']} {res.get('currency', 'USD')} approved)"
+            else:
+                api_detail = f"CONFIGURED (error: {res.get('error', 'unavailable')})"
+        lines = [
+            "🌏 Involve Asia Status",
+            f"• AliExpress Global: {'ON' if ali else 'NOT SET'}",
+            *shopee_lines,
+            f"• API Auto-Sync: {api_detail}",
+        ]
+        await update.message.reply_text("\n".join(lines))
+
     return [
         ("rss_status", cmd_rss_status),
         ("rss_feeds", cmd_rss_feeds),
@@ -294,4 +337,6 @@ def make_growth_handlers(is_admin_fn):
         ("backup_now", cmd_backup_now),
         ("restore_backup", cmd_restore_backup),
         ("check_ads", cmd_check_ads),
+        ("clean_titles", cmd_clean_titles),
+        ("ia_status", cmd_ia_status),
     ]

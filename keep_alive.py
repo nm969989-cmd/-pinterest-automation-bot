@@ -447,7 +447,13 @@ def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
         </a>""")
 
     if ad_raw:
-        parts.append(f'<div class="ad-slot">{ad_raw}</div>')
+        fallback_href = _html.escape(f"{base}/deals" if base else "/deals", quote=True)
+        fallback_link = (
+            f'<div class="ad-fallback" style="margin-top:6px;font-size:.78rem;color:#9d9db5;">'
+            f'<a href="{fallback_href}" style="color:#a5b4fc;text-decoration:none;font-weight:600;">'
+            f'🔥 Browse Verified Anime Deals &amp; Price Drops →</a></div>'
+        )
+        parts.append(f'<div class="ad-slot">{ad_raw}{fallback_link}</div>')
 
     return "\n".join(parts)
 

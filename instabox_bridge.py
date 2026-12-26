@@ -321,6 +321,15 @@ def run_anomaly_scan(timeout_sec: int = 45) -> dict:
     return _exec_worker_script("anomaly_scanner.py", timeout_sec=timeout_sec)
 
 
+def run_title_cleaner(timeout_sec: int = 90) -> dict:
+    """Replace generic 'Anime' titles with real Amazon /dp/ product titles."""
+    extra = {}
+    or_key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if or_key:
+        extra["OPENROUTER_API_KEY"] = or_key
+    return _exec_worker_script("title_cleaner.py", extra_envs=extra or None, timeout_sec=timeout_sec)
+
+
 def run_ad_check(timeout_sec: int = 60) -> dict:
     """Run headless Chromium ad-slot health check on /deals."""
     return _exec_worker_script("ad_checker.py", timeout_sec=timeout_sec)

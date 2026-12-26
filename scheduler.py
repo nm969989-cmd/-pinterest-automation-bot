@@ -969,6 +969,29 @@ class PinScheduler:
                         )
                         self._instabox_anomaly_thread.start()
 
+                    # One-time notification when Involve Asia API credentials become live
+                    if (
+                        os.environ.get("INVOLVE_ASIA_API_KEY")
+                        and os.environ.get("INVOLVE_ASIA_API_SECRET")
+                        and get_metadata("ia_api_notified", "") != "1"
+                    ):
+                        def _check_ia_live():
+                            try:
+                                from involve_asia import fetch_conversions
+                                from telegram_bot import notify_admin
+                                res = fetch_conversions(days=7)
+                                if res.get("ok"):
+                                    set_metadata("ia_api_notified", "1")
+                                    notify_admin(
+                                        f"✅ Involve Asia API is LIVE!\n"
+                                        f"• 7d Conversions: {res['conversions']}\n"
+                                        f"• Approved: {res['approved_commission']} {res.get('currency', 'USD')}"
+                                    )
+                            except Exception:
+                                pass
+
+                        threading.Thread(target=_check_ia_live, daemon=True, name="CheckInvolveAsiaAPI").start()
+
                     # Weekly InstaBox Price-History Digest (Sunday 09:30 AM IST, deduplicated)
                     _idg = getattr(self, "_instabox_digest_thread", None)
                     if (
