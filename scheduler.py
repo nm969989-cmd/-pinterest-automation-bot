@@ -1049,6 +1049,7 @@ class PinScheduler:
                                             f"Telegram CDN URL is expired (cannot re-download): "
                                             f"'{pin['title']}'. Use /fixqueue to prevent this."
                                         )
+                                        move_to_dead_letter(pin, fail_reason="Expired Telegram CDN image URL")
                                         remove_queued_pin(pin["id"])
                                         try:
                                             from telegram_bot import notify_admin

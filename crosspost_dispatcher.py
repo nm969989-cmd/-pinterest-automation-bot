@@ -645,6 +645,7 @@ def dispatch_all_crossposts(pin: dict, image_path: str, pin_url: str = "") -> di
         platform_tasks["diigo"] = lambda: _post_diigo(filename, title, description, link, public_img_url, is_stealth, config, pin_url=resolved_pin_url, anime_name=anime_name)
 
 
+    timed_out = False
     if platform_tasks:
         # Not a `with` block: its __exit__ waits for every worker, so one hung platform
         # would block here forever and defeat the 60s collection budget below.
@@ -672,6 +673,7 @@ def dispatch_all_crossposts(pin: dict, image_path: str, pin_url: str = "") -> di
                         results[f"{platform}_ok"] = False
                         results[f"{platform}_url"] = ""
             except concurrent.futures.TimeoutError:
+                timed_out = True
                 unfinished = sorted(p for f, p in future_to_platform.items() if not f.done())
                 logger.error(
                     "[Crosspost] Platform workers exceeded 60s collection budget; "
@@ -683,12 +685,17 @@ def dispatch_all_crossposts(pin: dict, image_path: str, pin_url: str = "") -> di
     elapsed = time.monotonic() - t_start
     logger.info(f"[Crosspost] All platform posts completed in {elapsed:.1f}s (parallel)")
 
-    # ── Cleanup temp file ─────────────────────────────────────────────────────
+    # ── Cleanup temp file (skip if late workers may still be reading it) ──────
     if temp_downloaded_file and os.path.exists(temp_downloaded_file):
-        try:
-            os.remove(temp_downloaded_file)
-        except Exception:
-            pass
+        if timed_out:
+            logger.debug(
+                f"[Crosspost] Deferring cleanup of temp file while timed-out workers finish: {temp_downloaded_file}"
+            )
+        else:
+            try:
+                os.remove(temp_downloaded_file)
+            except Exception:
+                pass
 
     # Strict URL sanitization: Ensure no non-HTTP or malformed string is ever returned in a *_url key
     for k in list(results.keys()):

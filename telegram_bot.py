@@ -924,7 +924,10 @@ async def cmd_healnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
             f"🔧 Healed/Swapped : *{repaired}*{repaired_block}\n"
             f"💡 All user clicks on `/r/<code>` and `/p/<code>` are automatically hot-swapped in real-time (<15ms) to live products."
         )
-        await update.message.reply_text(msg, parse_mode="Markdown")
+        try:
+            await update.message.reply_text(msg, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(msg)
         logger.info(f"[TG BOT] /healnow completed: {repaired}/{scanned} links healed.")
     except Exception as e:
         logger.error(f"[TG BOT] /healnow failed: {e}", exc_info=True)
@@ -963,7 +966,10 @@ async def cmd_linkstats(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
             f"⚡ *Latency SLA*: Sub-15ms cached hot-swap\n"
             f"⏱️ *Auto-Cycle*: Every 6 hours in background"
         )
-        await update.message.reply_text(msg, parse_mode="Markdown")
+        try:
+            await update.message.reply_text(msg, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(msg)
     except Exception as e:
         logger.error(f"[TG BOT] /linkstats failed: {e}", exc_info=True)
         await update.message.reply_text(f"❌ Error loading link stats: {e}")
@@ -1369,7 +1375,10 @@ async def cmd_seo(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
             f"{SEP}\n"
             f"💡 *Tip:* Test any anime using `/seo <Anime> - <Character>` (e.g. `/seo Naruto - Sasuke`)."
         )
-        await update.message.reply_text(msg, parse_mode="Markdown")
+        try:
+            await update.message.reply_text(msg, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(msg)
         logger.info(f"[TG BOT] /seo preview sent for '{subject_display}'")
     except Exception as e:
         await update.message.reply_text(f"❌ SEO preview error: {e}")
@@ -1427,7 +1436,10 @@ async def cmd_backlinks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
             f"pass domain citation authority, helping Google index and rank your Pinterest pins."
         )
 
-        await update.message.reply_text(msg, parse_mode="Markdown")
+        try:
+            await update.message.reply_text(msg, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(msg)
         logger.info("[TG BOT] /backlinks report sent.")
     except Exception as e:
         await update.message.reply_text(f"❌ Backlinks report error: {e}")
@@ -1481,16 +1493,19 @@ async def cmd_spinoff(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     try:
         from viral_radar import generate_spinoff_pins
         res = generate_spinoff_pins(code, count=2)
-        await update.message.reply_text(
+        _spinoff_msg = (
             f"🔥 *Spinoff Pins Activated!*\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🎨 Anime: *{res['anime_name']}*\n"
             f"⚡ Boosted from Queue: *{res['boosted']}* (Priority 2 Express)\n"
             f"✨ Generated Fresh: *{res['generated']}* (Priority 2 Express)\n"
             f"🚀 Total Active Spinoffs: *{res['total']}*\n\n"
-            f"Scheduled at Express Priority (#1) to ride the active Pinterest surge!",
-            parse_mode="Markdown"
+            f"Scheduled at Express Priority (#1) to ride the active Pinterest surge!"
         )
+        try:
+            await update.message.reply_text(_spinoff_msg, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(_spinoff_msg)
     except Exception as e:
         await update.message.reply_text(f"❌ Spinoff error: {e}")
         logger.error(f"[TG BOT] cmd_spinoff error: {e}")
@@ -1567,10 +1582,11 @@ async def cmd_stockstats(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
             f"💡 Uploads run automatically after each Pinterest post.",
         ]
 
-        await update.message.reply_text(
-            "\n".join(lines),
-            parse_mode="Markdown"
-        )
+        _dead_text = "\n".join(lines)
+        try:
+            await update.message.reply_text(_dead_text, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(_dead_text)
         logger.info("[TG BOT] /stockstats report sent.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error loading stock stats: {e}")
@@ -1616,10 +1632,11 @@ async def cmd_uptime(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         else:
             lines.append(f"\n_All platforms are posting normally._")
 
-        await update.message.reply_text(
-            "\n".join(lines),
-            parse_mode="Markdown"
-        )
+        _dead_text = "\n".join(lines)
+        try:
+            await update.message.reply_text(_dead_text, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(_dead_text)
         logger.info("[TG BOT] /uptime report sent.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error loading platform status: {e}")
@@ -2557,10 +2574,11 @@ async def cmd_deadqueue(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
             lines.append(f"\n_...and {total - 10} more. Showing latest 10._")
         lines.append(f"\n{'─' * 30}\n💡 Use /cleardead to flush this list.")
 
-        await update.message.reply_text(
-            "\n".join(lines),
-            parse_mode="Markdown"
-        )
+        _dead_text = "\n".join(lines)
+        try:
+            await update.message.reply_text(_dead_text, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(_dead_text)
         logger.info(f"[TG BOT] Dead-letter queue viewed by admin ({total} entries).")
     except Exception as e:
         await update.message.reply_text(f"Error reading dead-letter queue: {e}")
@@ -5567,10 +5585,16 @@ async def cmd_dedup_scan(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
             f"• *Total Fingerprinted Archive:* `{fingerprinted_uploads}/{total_uploads}` pins\n\n"
             "✨ *Status:* 4-Layer Guard (Source URL + Filename + SHA-256 + Visual dHash ≤ 4) is active across Scraper, Queue, and Scheduler."
         )
-        await status_msg.edit_text(report, parse_mode="Markdown")
+        try:
+            await status_msg.edit_text(report, parse_mode="Markdown")
+        except Exception:
+            await status_msg.edit_text(report)
     except Exception as e:
         logger.error(f"[TG BOT] cmd_dedup_scan error: {e}", exc_info=True)
-        await status_msg.edit_text(f"❌ *Deduplication Scan Failed:* `{e}`", parse_mode="Markdown")
+        try:
+            await status_msg.edit_text(f"❌ *Deduplication Scan Failed:* `{e}`", parse_mode="Markdown")
+        except Exception:
+            await status_msg.edit_text(f"❌ Deduplication Scan Failed: {e}")
 
 
 # --- A/B Title Split Testing Command ---

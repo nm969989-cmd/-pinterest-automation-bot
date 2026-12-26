@@ -611,9 +611,16 @@ def resolve_to_direct_link(link: str, anime_name: str = "", character_name: str 
     if "amazon.in/s?" in link or "amazon.in/s/" in link:
         logger.info(f"[DirectLink] Upgrading amazon.in search URL to amazon.com (Pinterest crawler fix): {link[:60]}")
         link = link.replace("amazon.in/s?", "amazon.com/s?").replace("amazon.in/s/", "amazon.com/s/")
-        # Strip UTM params that trigger Amazon bot detection
-        link = re.sub(r'&utm_source=[^&]*', '', link)
-        link = re.sub(r'&utm_medium=[^&]*', '', link)
+        # Strip UTM params (?utm_* or &utm_*) that trigger Amazon bot detection
+        parsed = urllib.parse.urlsplit(link)
+        q_params = [
+            (k, v) for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+            if not k.lower().startswith("utm_")
+        ]
+        link = urllib.parse.urlunsplit((
+            parsed.scheme, parsed.netloc, parsed.path,
+            urllib.parse.urlencode(q_params), parsed.fragment
+        ))
     if "amazon.com/s?" in link or "amazon.com/s/" in link:
         if f"tag={AMAZON_AFFILIATE_TAG}" not in link:
             sep = "&" if "?" in link else "?"

@@ -155,7 +155,7 @@ _resolved_board_id: str = ""
 
 # ── Webhook health tracking (keyed by provider name) ──────────────────────────
 # Counts consecutive webhook failures per provider across posting slots.
-# Resets to 0 on any success. Triggers a Telegram admin alert on failure so
+# Resets to 0 on any success. Triggers a Telegram admin alert after >= 1 failure so
 # the user knows to reactivate the scenario/applet — before a full day is missed.
 _webhook_consecutive_failures: dict[str, int] = {}
 _webhook_alert_sent: dict[str, bool] = {}  # Only send one alert per "down" period per provider
