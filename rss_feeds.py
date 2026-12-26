@@ -73,13 +73,23 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
     try:
         from database import _get_conn
         with _get_conn() as conn:
-            rows = conn.execute(
-                "SELECT code, anime_name, title, image_url, created_at "
-                "FROM tracked_links "
-                "WHERE image_url IS NOT NULL AND image_url != '' "
-                "ORDER BY created_at DESC LIMIT ?",
-                (fetch_limit,),
-            ).fetchall()
+            try:
+                rows = conn.execute(
+                    "SELECT code, anime_name, title, image_url, created_at, "
+                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0) "
+                    "FROM tracked_links "
+                    "WHERE image_url IS NOT NULL AND image_url != '' "
+                    "ORDER BY is_price_drop DESC, created_at DESC LIMIT ?",
+                    (fetch_limit,),
+                ).fetchall()
+            except Exception:
+                rows = conn.execute(
+                    "SELECT code, anime_name, title, image_url, created_at, 0, 0 "
+                    "FROM tracked_links "
+                    "WHERE image_url IS NOT NULL AND image_url != '' "
+                    "ORDER BY created_at DESC LIMIT ?",
+                    (fetch_limit,),
+                ).fetchall()
     except Exception as e:
         logger.debug(f"[RSS] Query failed: {e}")
         rows = []
@@ -93,14 +103,22 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
             row[3] or "",
             row[4],
         )
+        is_drop = bool(row[5]) if len(row) > 5 else False
+        drop_pct = float(row[6] or 0) if len(row) > 6 else 0.0
         if not image_url.startswith(("http://", "https://")):
             continue
         if g_filter and classify_pin_genre(anime_name, title) != g_filter:
             continue
 
         link_url = f"{base}/p/{code}"
-        safe_title = _html.escape(_clean_xml_text(title)[:100])
-        safe_desc = _html.escape(_clean_xml_text(f"{anime_name} — {title}. Curated 4K anime wallpaper & merch hub."))
+        display_title = _clean_xml_text(title)
+        desc_suffix = "Curated 4K anime wallpaper & merch hub."
+        if is_drop and drop_pct >= 15 and not display_title.startswith("[Price Drop"):
+            pct_int = int(round(drop_pct))
+            display_title = f"[Price Drop -{pct_int}%] {display_title}"
+            desc_suffix = f"Verified price drop (-{pct_int}%)! Curated 4K anime wallpaper & merch hub."
+        safe_title = _html.escape(display_title[:100])
+        safe_desc = _html.escape(_clean_xml_text(f"{anime_name} — {title}. {desc_suffix}"))
         safe_link = _html.escape(_clean_xml_text(link_url))
         safe_img = _html.escape(_clean_xml_text(image_url), quote=True)
         pub_dt = _dt.datetime.utcnow().replace(tzinfo=_dt.timezone.utc)

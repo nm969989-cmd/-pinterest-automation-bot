@@ -1312,11 +1312,24 @@ def api_tracked_links():
         limit = 50
 
     try:
-        from database import get_all_tracked_links
-        rows = get_all_tracked_links(limit=limit)
+        from database import _get_conn
+        with _get_conn() as conn:
+            try:
+                rows = conn.execute(
+                    "SELECT code, anime_name, title, target_url, image_url, "
+                    "last_price, COALESCE(is_price_drop, 0) "
+                    "FROM tracked_links ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            except Exception:
+                rows = conn.execute(
+                    "SELECT code, anime_name, title, target_url, image_url, NULL, 0 "
+                    "FROM tracked_links ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
         links = []
         for r in rows:
-            target = str(r.get("target_url") or "").strip()
+            target = str(r[3] or "").strip()
             if (
                 not target.startswith(("https://", "http://"))
                 or "/r/" in target
@@ -1325,10 +1338,13 @@ def api_tracked_links():
             ):
                 continue
             links.append({
-                "code": str(r.get("code") or "").strip(),
-                "anime": str(r.get("anime_name") or "Anime").strip(),
-                "title": str(r.get("title") or "Anime Merch").strip(),
+                "code": str(r[0] or "").strip(),
+                "anime": str(r[1] or "Anime").strip(),
+                "title": str(r[2] or "Anime Merch").strip(),
                 "target_url": target,
+                "image_url": str(r[4] or "").strip(),
+                "last_price": r[5],
+                "is_price_drop": bool(r[6]),
             })
         return jsonify({"ok": True, "count": len(links), "links": links}), 200
     except Exception as e:
@@ -1353,10 +1369,18 @@ def api_sync_deals():
         return jsonify({"ok": False, "error": "Expected JSON object with 'deals' list"}), 400
 
     deals = payload["deals"][:100]
+    raw_dead_codes = payload.get("dead_image_codes") if isinstance(payload.get("dead_image_codes"), list) else []
+    dead_codes = [str(c).strip() for c in raw_dead_codes[:100] if str(c).strip()]
+    raw_warnings = payload.get("warnings") if isinstance(payload.get("warnings"), list) else []
+    warnings = [str(w).strip()[:200] for w in raw_warnings[:20] if str(w).strip()]
+
     updated = 0
     verified = 0
+    swapped = 0
     created = 0
     skipped = 0
+    price_drops = []
+    dead_images_cleared = 0
 
     try:
         from database import (
@@ -1385,28 +1409,95 @@ def api_sync_deals():
             anime_name = str(item.get("anime") or "Anime").strip()[:80]
             title = str(item.get("title") or "Anime Merch").strip()[:160]
             image_url = str(item.get("image_url") or "").strip()
+            was_swapped = bool(item.get("swapped", False))
+            matched_title = str(item.get("matched_title") or "").strip()[:160]
+            price_val = item.get("price")
+            prev_val = item.get("prev_price")
+            try:
+                price_num = float(price_val) if price_val is not None else None
+            except (TypeError, ValueError):
+                price_num = None
+            try:
+                prev_num = float(prev_val) if prev_val is not None else None
+            except (TypeError, ValueError):
+                prev_num = None
+            drop_pct = 0.0
+            if price_num and prev_num and prev_num > 0 and price_num < prev_num:
+                drop_pct = round(((prev_num - price_num) / prev_num) * 100.0, 1)
+            is_drop = 1 if drop_pct >= 15.0 else 0
 
             if code:
                 with _get_conn() as conn:
                     row = conn.execute(
-                        "SELECT target_url FROM tracked_links WHERE code = ?", (code,)
+                        "SELECT target_url, title FROM tracked_links WHERE code = ?", (code,)
                     ).fetchone()
                 if row:
-                    if str(row[0] or "").strip() == target_url:
+                    old_url = str(row[0] or "").strip()
+                    old_title = str(row[1] or "").strip()
+                    if old_url == target_url:
                         mark_link_health(code, True)
                         verified += 1
                     elif update_tracked_link_target(code, target_url):
                         updated += 1
+                        if was_swapped:
+                            swapped += 1
+                    # Update price history + optional matched product title
+                    with _get_conn() as conn:
+                        if price_num is not None:
+                            conn.execute(
+                                "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
+                                "is_price_drop = ?, drop_pct = ?, price_updated_at = CURRENT_TIMESTAMP "
+                                "WHERE code = ?",
+                                (price_num, prev_num, is_drop, drop_pct, code),
+                            )
+                        if matched_title and old_title.lower() in ("", "anime", "anime merch", "anime merchandise", "anime art"):
+                            conn.execute(
+                                "UPDATE tracked_links SET title = ? WHERE code = ?",
+                                (matched_title, code),
+                            )
+                        conn.commit()
+                    if is_drop:
+                        price_drops.append(f"{anime_name}: -{int(round(drop_pct))}% ({prev_num:.2f} -> {price_num:.2f})")
                     continue
-            create_tracked_link(target_url, anime_name=anime_name, title=title, image_url=image_url)
+            create_tracked_link(target_url, anime_name=anime_name, title=matched_title or title, image_url=image_url)
             created += 1
+
+        if dead_codes:
+            with _get_conn() as conn:
+                cur = conn.executemany(
+                    "UPDATE tracked_links SET image_url = '' WHERE code = ? AND image_url != ''",
+                    [(c,) for c in dead_codes],
+                )
+                conn.commit()
+                dead_images_cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+
+        # Send a single concise Telegram alert only when something actionable happened
+        if price_drops or swapped or dead_images_cleared or warnings:
+            parts = ["InstaBox Automated Scan Alert"]
+            if price_drops:
+                parts.append(f"• Price Drops (>=15%): {len(price_drops)}")
+                for pd in price_drops[:5]:
+                    parts.append(f"  - {pd}")
+            if swapped:
+                parts.append(f"• Out-of-Stock Auto-Swapped: {swapped}")
+            if dead_images_cleared:
+                parts.append(f"• Dead Images Cleared (404/410): {dead_images_cleared}")
+            if warnings:
+                parts.append(f"• Slow/Low-Res Warnings: {len(warnings)}")
+                for w in warnings[:4]:
+                    parts.append(f"  - {w}")
+            _notify_telegram_admin_async("\n".join(parts))
 
         return jsonify({
             "ok": True,
             "verified": verified,
             "updated": updated,
+            "swapped": swapped,
             "created": created,
             "skipped": skipped,
+            "price_drops": len(price_drops),
+            "dead_images_cleared": dead_images_cleared,
+            "warnings": len(warnings),
         }), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500

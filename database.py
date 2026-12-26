@@ -172,8 +172,17 @@ def init_db():
         """)
 
         # Add columns to tracked_links if upgrading from older schema
-        for col in ["image_url TEXT DEFAULT ''", "last_checked_at TIMESTAMP",
-                    "is_healed INTEGER DEFAULT 0", "heal_count INTEGER DEFAULT 0"]:
+        for col in [
+            "image_url TEXT DEFAULT ''",
+            "last_checked_at TIMESTAMP",
+            "is_healed INTEGER DEFAULT 0",
+            "heal_count INTEGER DEFAULT 0",
+            "last_price REAL",
+            "prev_price REAL",
+            "is_price_drop INTEGER DEFAULT 0",
+            "drop_pct REAL DEFAULT 0",
+            "price_updated_at TIMESTAMP",
+        ]:
             try:
                 conn.execute(f"ALTER TABLE tracked_links ADD COLUMN {col}")
             except Exception:

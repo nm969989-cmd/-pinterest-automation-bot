@@ -888,6 +888,29 @@ class PinScheduler:
                             logger.debug(f"[DeadLetterRescuer] Weekly rescue failed: {_re}")
                     self._rescue_thread = threading.Thread(target=_weekly_rescue, daemon=True, name="WeeklyDeadRescue")
                     self._rescue_thread.start()
+
+                # Twice-daily InstaBox burst scan (03:00 & 15:00 IST, 15-min window, deduplicated)
+                _auto_ib = os.environ.get("INSTABOX_AUTO_ENABLED", "true").lower() in ("true", "1", "yes")
+                _it = getattr(self, "_instabox_thread", None)
+                if _auto_ib and os.environ.get("INSTABOX_API_KEY") and os.environ.get("SYNC_API_TOKEN"):
+                    _ist_now = now + timedelta(hours=5, minutes=30)
+                    if _ist_now.hour in (3, 15) and _ist_now.minute < 15:
+                        _ib_slot = f"{_ist_now.strftime('%Y-%m-%d')}_{_ist_now.hour:02d}"
+                        if get_metadata("last_instabox_slot", "") != _ib_slot and not (_it and _it.is_alive()):
+                            set_metadata("last_instabox_slot", _ib_slot)
+
+                            def _auto_instabox(_slot=_ib_slot):
+                                try:
+                                    from instabox_bridge import trigger_worker_scan
+                                    res = trigger_worker_scan(timeout_sec=150)
+                                    logger.info(f"[InstaBox Auto] Slot {_slot} done: ok={res.get('ok')} exit={res.get('exit_code')}")
+                                except Exception as _ie:
+                                    logger.warning(f"[InstaBox Auto] Slot {_slot} failed: {_ie}")
+
+                            self._instabox_thread = threading.Thread(
+                                target=_auto_instabox, daemon=True, name="AutoInstaBoxScan"
+                            )
+                            self._instabox_thread.start()
             except Exception as _wk_e:
                 logger.debug(f"[Scheduler] Weekly maintenance check skipped: {_wk_e}")
 

@@ -1,18 +1,24 @@
 """
 InstaBox Burst Worker: verifies real product stock & prices with Playwright,
-stores price history in SQLite (/data/prices.db), and syncs verified in-stock
-deals to Render's protected POST /api/sync_deals endpoint.
+auto-swaps out-of-stock links & matches generic anime pins to direct /dp/
+products (tagged search fallback), audits /feed.xml images (auto-clearing
+404/410 only and warning on slow/low-res items), tracks price history in
+SQLite (/data/prices.db), and syncs verified results to Render.
 """
 import json
 import os
 import re
 import sqlite3
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
 from playwright.sync_api import sync_playwright
+
+from image_auditor import audit_images
+from product_matcher import find_verified_replacement, is_generic_title
 
 DB_PATH = os.environ.get("DB_PATH", "/data/prices.db")
 WATCHLIST_PATH = os.environ.get("WATCHLIST_PATH", "watchlist.json")
@@ -25,16 +31,23 @@ RENDER_LINKS_URL = os.environ.get(
     "https://pinterest-automation-bot.onrender.com/api/tracked_links",
 ).strip()
 SYNC_API_TOKEN = os.environ.get("SYNC_API_TOKEN", "").strip()
+AMAZON_AFFILIATE_TAG = os.environ.get("AMAZON_AFFILIATE_TAG", "animeasthet-20").strip()
+PRICE_DROP_THRESHOLD = float(os.environ.get("PRICE_DROP_THRESHOLD", "15"))
+SLOW_LOAD_MS = int(os.environ.get("SLOW_LOAD_MS", "10000"))
 MAX_CHECKS = max(1, min(100, int(os.environ.get("MAX_CHECKS", "20"))))
+MAX_SWAPS_PER_RUN = max(1, min(20, int(os.environ.get("MAX_SWAPS_PER_RUN", "5"))))
 
+CAPTCHA_PATTERNS = (
+    "enter the characters you see below",
+    "make sure you're not a robot",
+    "sorry, we just need to make sure you're not a robot",
+)
 OUT_OF_STOCK_PATTERNS = (
     "currently unavailable",
     "out of stock",
     "temporarily out of stock",
     "sold out",
     "we couldn't find that page",
-    "enter the characters you see below",
-    "make sure you're not a robot",
 )
 PRICE_RE = re.compile(r"(?:\$|€|£|₹|USD|EUR|GBP|INR)\s*([0-9][0-9.,]*)|([0-9][0-9.,]*)\s*(?:€|EUR)")
 PRICE_SELECTORS = (
@@ -72,7 +85,7 @@ def get_previous_price(conn: sqlite3.Connection, target_url: str):
     row = conn.execute(
         """
         SELECT price FROM price_history
-        WHERE target_url = ? AND price IS NOT NULL
+        WHERE target_url = ? AND price IS NOT NULL AND price > 0
         ORDER BY id DESC LIMIT 1
         """,
         (target_url,),
@@ -84,7 +97,6 @@ def parse_price_value(raw: str):
     cleaned = (raw or "").strip()
     if not cleaned:
         return None
-    # Handle European format like "129,99" or "1.299,99"
     if "," in cleaned and "." in cleaned:
         if cleaned.rfind(",") > cleaned.rfind("."):
             cleaned = cleaned.replace(".", "").replace(",", ".")
@@ -141,7 +153,6 @@ def fetch_render_tracked_links(limit: int = 25) -> list[dict]:
             return []
         data = resp.json()
         links = data.get("links") or []
-        # Prioritize direct product pages (/dp/ or /gp/product/) before search URLs
         links.sort(
             key=lambda x: 0 if ("/dp/" in (x.get("target_url") or "") or "/gp/product/" in (x.get("target_url") or "")) else 1
         )
@@ -158,7 +169,6 @@ def load_watchlist(path: str) -> list[dict]:
         data = json.loads(p.read_text(encoding="utf-8"))
         if data:
             return data[:MAX_CHECKS]
-    # Prefer real live tracked links from Render when SYNC_API_TOKEN is configured
     live_links = fetch_render_tracked_links(limit=max(25, MAX_CHECKS))
     if live_links:
         return live_links
@@ -170,8 +180,10 @@ def load_watchlist(path: str) -> list[dict]:
     return []
 
 
-def check_products(items: list[dict], conn: sqlite3.Connection) -> list[dict]:
+def check_products(items: list[dict], conn: sqlite3.Connection) -> tuple[list[dict], list[str]]:
     verified_deals = []
+    warnings = []
+    swaps_used = 0
     now = datetime.now(timezone.utc).isoformat()
 
     with sync_playwright() as p:
@@ -201,10 +213,21 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> list[dict]:
             image_url = str(item.get("image_url") or "").strip()
 
             try:
+                t0 = time.monotonic()
                 resp = page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                load_ms = int((time.monotonic() - t0) * 1000)
                 status = resp.status if resp else 0
                 body_text = (page.inner_text("body") or "")[:15000]
                 lower = body_text.lower()
+
+                if load_ms > SLOW_LOAD_MS:
+                    warnings.append(f"Slow link ({round(load_ms/1000, 1)}s) on {code or anime}")
+
+                # Never overwrite a healthy link when hit by a CAPTCHA
+                if any(pat in lower for pat in CAPTCHA_PATTERNS):
+                    print(f"[CAPTCHA] Skipped {anime} ({code}) — keeping existing URL")
+                    warnings.append(f"CAPTCHA hit on {code or anime} (skipped swap)")
+                    continue
 
                 in_stock = (200 <= status < 400) and not any(
                     pat in lower for pat in OUT_OF_STOCK_PATTERNS
@@ -221,35 +244,78 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> list[dict]:
                 )
                 conn.commit()
 
-                dropped = (prev_price is not None and price is not None and price < prev_price)
+                drop_pct = 0.0
+                if prev_price and price and prev_price > 0 and price < prev_price:
+                    drop_pct = round(((prev_price - price) / prev_price) * 100.0, 1)
+                is_drop = drop_pct >= PRICE_DROP_THRESHOLD
+
                 print(
                     f"[CHECK] {anime} | status={status} | in_stock={in_stock} "
-                    f"| price={price} | prev={prev_price} | drop={dropped}"
+                    f"| price={price} | prev={prev_price} | drop={drop_pct}% | {load_ms}ms"
                 )
 
+                needs_match = is_generic_title(title) or ("/s?k=" in url)
                 if in_stock:
+                    deal = {
+                        "code": code,
+                        "anime": anime,
+                        "title": title,
+                        "target_url": url,
+                        "image_url": image_url,
+                        "price": price,
+                        "prev_price": prev_price,
+                        "is_price_drop": is_drop,
+                        "drop_pct": drop_pct,
+                        "in_stock": True,
+                        "swapped": False,
+                    }
+                    # Auto-match generic/search links to a direct /dp/ product when budget allows
+                    if needs_match and swaps_used < MAX_SWAPS_PER_RUN and "/s?k=" in url:
+                        rep = find_verified_replacement(
+                            page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
+                        )
+                        if rep.get("direct"):
+                            swaps_used += 1
+                            deal["target_url"] = rep["target_url"]
+                            deal["matched_title"] = rep["matched_title"]
+                            deal["price"] = rep["price"]
+                            deal["swapped"] = True
+                            print(f"[MATCH] {anime} ({code}) -> direct /dp/ {rep['matched_title'][:60]}")
+                    verified_deals.append(deal)
+                elif code and swaps_used < MAX_SWAPS_PER_RUN:
+                    swaps_used += 1
+                    rep = find_verified_replacement(
+                        page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
+                    )
+                    print(
+                        f"[SWAP] {anime} ({code}) OOS -> direct={rep['direct']} {rep['target_url'][:80]}"
+                    )
                     verified_deals.append(
                         {
                             "code": code,
                             "anime": anime,
                             "title": title,
-                            "target_url": url,
+                            "matched_title": rep.get("matched_title", ""),
+                            "target_url": rep["target_url"],
                             "image_url": image_url,
-                            "price": price,
-                            "prev_price": prev_price,
+                            "price": rep.get("price"),
+                            "prev_price": None,
+                            "is_price_drop": False,
+                            "drop_pct": 0.0,
                             "in_stock": True,
+                            "swapped": True,
                         }
                     )
             except Exception as exc:
                 print(f"[WARN] Failed checking {url}: {exc}")
 
         browser.close()
-    return verified_deals
+    return verified_deals, warnings
 
 
-def sync_to_render(deals: list[dict]) -> int:
-    if not deals:
-        print("[INFO] No verified in-stock deals to sync.")
+def sync_to_render(deals: list[dict], dead_image_codes: list[str], warnings: list[str]) -> int:
+    if not deals and not dead_image_codes and not warnings:
+        print("[INFO] Nothing to sync.")
         return 0
     if not SYNC_API_TOKEN:
         print("[WARN] SYNC_API_TOKEN not set; skipping Render sync (dry run).")
@@ -262,10 +328,14 @@ def sync_to_render(deals: list[dict]) -> int:
     resp = requests.post(
         RENDER_SYNC_URL,
         headers=headers,
-        json={"deals": deals},
+        json={
+            "deals": deals,
+            "dead_image_codes": dead_image_codes,
+            "warnings": warnings,
+        },
         timeout=30,
     )
-    print(f"[SYNC] HTTP {resp.status_code}: {resp.text[:300]}")
+    print(f"[SYNC] HTTP {resp.status_code}: {resp.text[:400]}")
     return 0 if resp.ok else 1
 
 
@@ -275,9 +345,17 @@ def main() -> int:
         return 1
     conn = init_db(DB_PATH)
     try:
-        deals = check_products(items, conn)
-        rc = sync_to_render(deals)
-        print(f"[SUMMARY] checked={len(items)} in_stock={len(deals)} sync_exit={rc}")
+        dead_image_codes, img_warnings = audit_images(items)
+        deals, scan_warnings = check_products(items, conn)
+        all_warnings = (img_warnings + scan_warnings)[:20]
+        rc = sync_to_render(deals, dead_image_codes, all_warnings)
+        swapped_cnt = sum(1 for d in deals if d.get("swapped"))
+        drops_cnt = sum(1 for d in deals if d.get("is_price_drop"))
+        print(
+            f"[SUMMARY] checked={len(items)} in_stock={len(deals)} "
+            f"swapped={swapped_cnt} drops={drops_cnt} "
+            f"dead_images={len(dead_image_codes)} warnings={len(all_warnings)} sync_exit={rc}"
+        )
         return rc
     finally:
         conn.close()

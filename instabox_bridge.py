@@ -49,6 +49,7 @@ def get_config_checklist() -> dict:
         "INSTABOX_API_KEY": bool(_get_api_key()),
         "INSTABOX_MACHINE_ID": bool(_get_machine_id()),
         "SYNC_API_TOKEN": bool(_get_sync_token()),
+        "INSTABOX_AUTO_ENABLED": (os.environ.get("INSTABOX_AUTO_ENABLED", "true")).lower() in ("true", "1", "yes"),
         "BRIDGE_MODE_ENABLED": bridge_on,
         "BRIDGE_AD_CONFIGURED": bool((os.environ.get("BRIDGE_AD_HTML") or "").strip() or ad_direct),
         "AMAZON_AFFILIATE_TAG_US": bool((os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "").strip()),
@@ -151,6 +152,8 @@ def trigger_worker_scan(timeout_sec: int = 120) -> dict:
             "RENDER_SYNC_URL": f"{base}/api/sync_deals",
             "RENDER_LINKS_URL": f"{base}/api/tracked_links",
             "SYNC_API_TOKEN": sync_token,
+            "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
+            "PRICE_DROP_THRESHOLD": os.environ.get("PRICE_DROP_THRESHOLD", "15"),
             "MAX_CHECKS": os.environ.get("INSTABOX_MAX_CHECKS", "20"),
         },
     }

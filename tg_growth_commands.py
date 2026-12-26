@@ -174,6 +174,7 @@ def make_growth_handlers(is_admin_fn):
             f"• INSTABOX_API_KEY: {flag(chk['INSTABOX_API_KEY'])}",
             f"• INSTABOX_MACHINE_ID: {flag(chk['INSTABOX_MACHINE_ID'])}",
             f"• SYNC_API_TOKEN: {flag(chk['SYNC_API_TOKEN'])}",
+            f"• Auto Schedule (03:00 & 15:00 IST): {flag(chk.get('INSTABOX_AUTO_ENABLED', True))}",
             f"• BRIDGE_MODE_ENABLED: {flag(chk['BRIDGE_MODE_ENABLED'])}",
             f"• Bridge Ad Unit: {flag(chk['BRIDGE_AD_CONFIGURED'])}",
             f"• Amazon US Tag: {flag(chk['AMAZON_AFFILIATE_TAG_US'])}",
