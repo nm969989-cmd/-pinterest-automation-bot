@@ -1274,6 +1274,73 @@ def deviantart_oauth_callback():
     return _render_da_oauth_html("DeviantArt Token Exchange Failed", info, ok=False), 400
 
 
+@app.route('/api/sync_deals', methods=['POST'])
+def api_sync_deals():
+    """
+    Protected endpoint for the InstaBox burst worker (or any trusted scraper)
+    to push verified in-stock product URLs into tracked_links.
+    Requires SYNC_API_TOKEN env var on Render and Bearer token in Authorization header.
+    """
+    import hmac
+    from flask import request, jsonify
+
+    expected_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+    if not expected_token:
+        return jsonify({"ok": False, "error": "SYNC_API_TOKEN not configured"}), 503
+
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    supplied_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else (request.headers.get("X-Sync-Token") or "").strip()
+    if not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("deals"), list):
+        return jsonify({"ok": False, "error": "Expected JSON object with 'deals' list"}), 400
+
+    deals = payload["deals"][:100]
+    updated = 0
+    created = 0
+    skipped = 0
+
+    try:
+        from database import update_tracked_link_target, create_tracked_link
+        for item in deals:
+            if not isinstance(item, dict):
+                skipped += 1
+                continue
+            target_url = str(item.get("target_url") or "").strip()
+            in_stock = bool(item.get("in_stock", True))
+            if (
+                not in_stock
+                or not target_url.startswith(("https://", "http://"))
+                or "/r/" in target_url
+                or "/p/" in target_url
+                or "onrender.com" in target_url
+            ):
+                skipped += 1
+                continue
+
+            code = str(item.get("code") or "").strip()
+            anime_name = str(item.get("anime") or "Anime").strip()[:80]
+            title = str(item.get("title") or "Anime Merch").strip()[:160]
+            image_url = str(item.get("image_url") or "").strip()
+
+            if code and update_tracked_link_target(code, target_url):
+                updated += 1
+            else:
+                create_tracked_link(target_url, anime_name=anime_name, title=title, image_url=image_url)
+                created += 1
+
+        return jsonify({
+            "ok": True,
+            "updated": updated,
+            "created": created,
+            "skipped": skipped,
+        }), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 def run():
     port = int(os.environ.get('PORT', 8080))
     app.run(host='0.0.0.0', port=port, threaded=True)

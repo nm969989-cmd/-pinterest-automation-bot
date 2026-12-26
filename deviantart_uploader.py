@@ -204,7 +204,9 @@ def post_to_deviantart(
     # Prepare caption & tags
     formatted_desc = description.strip()
     if link and link not in formatted_desc:
-        formatted_desc += f"<br><br><b>Download 4K Wallpaper & Merch:</b> <a href='{link}'>{link}</a>"
+        import html
+        safe_link = html.escape(link, quote=True)
+        formatted_desc += f"<br><br><b>Download 4K Wallpaper & Merch:</b> <a href='{safe_link}'>{safe_link}</a>"
 
     tags_list = tags or ["anime", "animeart", "wallpaper", "aesthetic", "4k"]
     tags_str = " ".join([t.lstrip("#").lower() for t in tags_list[:15]])

@@ -1021,11 +1021,22 @@ async def cmd_clicks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         top_countries_lines.append(f"  {i}. {flag} {name} ({cc}): {cnt} click(s)")
     top_countries_str = "\n".join(top_countries_lines) if top_countries_lines else "  No country data yet."
 
-    # Estimated revenue (USD from US/Global + INR from India)
-    usd_min = cstats.get('est_revenue_usd_min', round(cstats['est_revenue_min'] / 84, 2))
-    usd_max = cstats.get('est_revenue_usd_max', round(cstats['est_revenue_max'] / 84, 2))
-    est_rev = f"${usd_min:.2f} - ${usd_max:.2f} USD (~₹{cstats['est_revenue_min']} - ₹{cstats['est_revenue_max']} INR)"
-    est_orders = f"{cstats['est_orders_min']} - {cstats['est_orders_max']} items"
+    # Real earnings ONLY (no fake click-based estimates)
+    ia_line = "  • Involve Asia : Add INVOLVE_ASIA_API_KEY & SECRET on Render for live commissions."
+    try:
+        from involve_asia import has_api_credentials, fetch_conversions
+        if has_api_credentials():
+            ia = fetch_conversions(days=7)
+            if ia.get("ok"):
+                cur = ia.get("currency", "USD")
+                ia_line = (
+                    f"  • Involve Asia (7d) : {ia['approved_commission']} {cur} approved "
+                    f"({ia['pending_commission']} {cur} pending · {ia['conversions']} conversions)"
+                )
+            else:
+                ia_line = f"  • Involve Asia (7d) : {ia.get('error', 'Unavailable')}"
+    except Exception:
+        pass
 
     tbm = cstats.get("today_by_merchant", {})
     tbm_str = ""
@@ -1046,9 +1057,10 @@ async def cmd_clicks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         f"📈 Clicks This Week : {cstats['week']}\n"
         f"🌐 All-Time Clicks  : {cstats['total']}"
         f"{by_m_str}\n\n"
-        f"💰 Estimated Performance (7 Days):\n"
-        f"  • Estimated Orders  : {est_orders}\n"
-        f"  • Estimated Revenue : {est_rev}\n\n"
+        f"💰 Real Earnings (No Estimates):\n"
+        f"{ia_line}\n"
+        f"  • Amazon US : https://affiliate-program.amazon.com\n"
+        f"  • Amazon IN : https://affiliate-program.amazon.in\n\n"
         f"🌍 Top Visitor Countries:\n{top_countries_str}\n\n"
         f"🎌 Top Clicked Anime:\n{top_anime_str}\n\n"
         f"🔥 Top Clicked Pins:\n{top_pins_str}\n\n"
@@ -1675,15 +1687,13 @@ async def cmd_analytics(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     if stats["failed_retries"] > 0:
         retry_warning = f"\n[!] {stats['failed_retries']} pin(s) have failed uploads in queue.\n"
 
-    est_rev = f"₹{cstats['est_revenue_min']} - ₹{cstats['est_revenue_max']}"
-
     await update.message.reply_text(
-        f"7-Day Analytics & Revenue Report\n"
+        f"7-Day Analytics & Click Report\n"
         f"{'=' * 32}\n"
         f"📌 Pins Posted (Week) : {stats['total_week']}\n"
         f"📌 All-Time Pins      : {stats['total_all_time']}\n\n"
-        f"🖱️ Affiliate Clicks (Week): {cstats['week']} (Today: {cstats['today']})\n"
-        f"💰 Est. Commission (Week) : {est_rev}\n\n"
+        f"🖱️ Real Clicks (Week) : {cstats['week']} (Today: {cstats['today']})\n"
+        f"💰 Real Earnings      : Use /revenue (no click-based estimates)\n\n"
         f"Daily Pin Activity:\n{chart}\n\n"
         f"Top Anime Posted This Week:\n{top_str}"
         f"{retry_warning}\n"
@@ -1738,16 +1748,12 @@ async def _send_daily_report(chat_id):
         wallhaven_st   = get_wallhaven_stats(today_ist_str)
 
 
-        # Click & earnings stats
+        # Real click stats (no fake revenue estimates)
         try:
             clicks = get_click_stats()
             clicks_today = clicks.get("today", 0)
-            est_rev_min = clicks.get("est_revenue_min", 0)
-            est_rev_max = clicks.get("est_revenue_max", 0)
         except Exception:
             clicks_today = 0
-            est_rev_min = 0
-            est_rev_max = 0
 
         header = (
             f"🌙 Good Night! Daily Report — {today_display}\n"
@@ -1788,10 +1794,10 @@ async def _send_daily_report(chat_id):
 
 
         revenue_section = ""
-        if clicks_today > 0 or est_rev_max > 0:
+        if clicks_today > 0:
             revenue_section = (
-                f"💰 Affiliate Performance (Today):\n"
-                f"  • Clicks: {clicks_today}  |  Est. Revenue (7d): ₹{est_rev_min:,.0f} - ₹{est_rev_max:,.0f}\n\n"
+                f"🖱️ Tracked Clicks (Today): {clicks_today}\n"
+                f"  • Use /revenue for confirmed Involve Asia & Amazon links.\n\n"
             )
 
         if count == 0:
