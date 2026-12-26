@@ -476,13 +476,20 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
 
     if is_ifttt:
         # IFTTT Webhooks ("Receive a web request") expects value1/value2/value3
-        ifttt_desc = f"{title[:100]}\n\n{description[:380]}".strip() if description else title[:100]
+        try:
+            from ifttt_hooks import format_ifttt_description
+            ifttt_desc, hook_variant = format_ifttt_description(
+                title=title, description=description, anime_name=anime_name, record_impression=True
+            )
+        except Exception:
+            ifttt_desc = f"{title[:100]}\n\n{description[:380]}".strip() if description else title[:100]
+            hook_variant = "default"
         payload = {
             "value1": image_url,
             "value2": ifttt_desc[:500],
             "value3": pinterest_link,
         }
-        logger.info("[IFTTT] Sending pin payload (value1=image_url, value2=title+desc, value3=link)")
+        logger.info(f"[IFTTT] Sending pin payload (variant={hook_variant}, value1=image_url, value2=hook+desc, value3=link)")
     else:
         payload = {
             "title":           title[:100],

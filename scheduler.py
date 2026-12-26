@@ -1148,8 +1148,30 @@ class PinScheduler:
                                 if pin_status == "ifttt_cap_reached":
                                     logger.info(
                                         f"[Scheduler] IFTTT daily cap reached — leaving pin queued "
-                                        f"without retrying or dead-lettering: '{pin['title']}'"
+                                        f"and rescuing non-Pinterest cross-posts: '{pin['title']}'"
                                     )
+                                    # Cross-Post Rescue: run all 10 non-Pinterest platforms once per pin
+                                    try:
+                                        from database import get_metadata, set_metadata
+                                        _rescue_key = f"xpost_rescued_{pin['id']}"
+                                        if not get_metadata(_rescue_key, ""):
+                                            set_metadata(_rescue_key, "1")
+                                            def _run_xpost_rescue(_p=dict(pin), _img_path=image_path):
+                                                try:
+                                                    from crosspost_dispatcher import dispatch_all_crossposts
+                                                    dispatch_all_crossposts(
+                                                        pin=_p,
+                                                        image_path=_img_path,
+                                                    )
+                                                except Exception as _xp_e:
+                                                    logger.debug(f"[CrossPostRescue] Skipped: {_xp_e}")
+                                            threading.Thread(
+                                                target=_run_xpost_rescue,
+                                                daemon=True,
+                                                name=f"XPostRescue-{pin['id']}",
+                                            ).start()
+                                    except Exception as _rk_e:
+                                        logger.debug(f"[CrossPostRescue] Guard error: {_rk_e}")
                                     _pending_catchup_count = 0
                                     _last_pin_post_time = time.time()
                                     continue

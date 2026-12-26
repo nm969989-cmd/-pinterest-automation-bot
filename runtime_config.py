@@ -19,6 +19,7 @@ KEY_FALLBACK_WEBHOOK_URL = "runtime_fallback_webhook_url"
 KEY_BRIDGE_MODE          = "runtime_bridge_mode"
 KEY_AD_DIRECT_URL        = "runtime_ad_direct_url"
 KEY_IFTTT_MAX_DAILY      = "runtime_ifttt_max_daily"
+KEY_DOMAIN_VERIFY        = "runtime_pinterest_domain_verify"
 
 IFTTT_FREE_MONTHLY_CREDITS = 1000
 IFTTT_CREDITS_PER_PIN = 40  # 20 trigger + 20 action
@@ -115,6 +116,16 @@ def get_effective_ad_direct_url() -> str:
     if override:
         return override
     return (getattr(config, "BRIDGE_AD_DIRECT_URL", "") or os.getenv("BRIDGE_AD_DIRECT_URL", "")).strip()
+
+
+def get_effective_domain_verify() -> str:
+    """Return Pinterest p:domain_verify token (Telegram override first, else env)."""
+    override = get_setting(KEY_DOMAIN_VERIFY, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return os.getenv("PINTEREST_DOMAIN_VERIFY", "").strip()
 
 
 def get_ifttt_max_pins_per_day() -> int:

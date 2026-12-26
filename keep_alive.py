@@ -36,14 +36,53 @@ def _is_ip_rate_limited(ip: str, link_code: str, window_seconds: float = 60.0) -
 
 @app.route('/')
 def home():
+    import html as _html
+    from flask import request
     uptime = datetime.datetime.utcnow() - _start_time
     h = int(uptime.total_seconds() // 3600)
     m = int((uptime.total_seconds() % 3600) // 60)
+    verify_token = ""
+    try:
+        from runtime_config import get_effective_domain_verify
+        verify_token = get_effective_domain_verify()
+    except Exception:
+        pass
+    accept = (request.headers.get("Accept") or "").lower()
+    if verify_token and "text/html" in accept:
+        safe_tok = _html.escape(verify_token, quote=True)
+        html_home = (
+            "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8' />"
+            f"<meta name='p:domain_verify' content='{safe_tok}' />"
+            "<title>Animanoizing</title></head>"
+            f"<body><h1>Animanoizing</h1><p>Status: OK · Uptime: {h}h {m}m</p>"
+            "<p><a href='/feed.xml'>RSS Feed</a> · <a href='/privacy'>Privacy Policy</a></p>"
+            "</body></html>"
+        )
+        return html_home, 200, {"Content-Type": "text/html; charset=utf-8"}
     return jsonify({
         "status":  "ok",
         "service": "Animanoizing Pinterest Bot",
         "uptime":  f"{h}h {m}m",
     }), 200
+
+
+@app.route('/pinterest-<token>.html')
+def pinterest_verify_file(token):
+    """Serve Pinterest HTML-file domain verification when configured."""
+    import html as _html
+    try:
+        from runtime_config import get_effective_domain_verify
+        expected = get_effective_domain_verify()
+    except Exception:
+        expected = ""
+    if not expected or token != expected:
+        return "Not Found", 404
+    safe_tok = _html.escape(expected, quote=True)
+    body = (
+        f"<!DOCTYPE html><html><head><meta name='p:domain_verify' content='{safe_tok}'/></head>"
+        "<body>Pinterest domain verification</body></html>"
+    )
+    return body, 200, {"Content-Type": "text/html; charset=utf-8"}
 
 
 @app.route('/ping')
@@ -1058,13 +1097,14 @@ def rss_feed_route():
             f"      <guid isPermaLink=\"true\">{safe_link}</guid>\n"
             f"      <description>{safe_desc}</description>\n"
             f"      <enclosure url=\"{safe_img}\" type=\"image/jpeg\" length=\"0\" />\n"
+            f"      <media:content url=\"{safe_img}\" medium=\"image\" type=\"image/jpeg\" />\n"
             f"      <pubDate>{pub_str}</pubDate>\n"
             f"    </item>"
         )
 
     rss_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<rss version="2.0">\n'
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">\n'
         '  <channel>\n'
         '    <title>Animanoizing — Curated Anime Art &amp; 4K Wallpapers</title>\n'
         f'    <link>{_html.escape(base)}</link>\n'

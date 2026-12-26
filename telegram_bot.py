@@ -669,7 +669,11 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/setwebhook     - Set/clear live IFTTT/Make webhook\n"
         "/setfallback    - Set/clear backup failover webhook\n"
         "/toggle_bridge  - Toggle /p/ showcase mode live\n"
-        "/setmax_ifttt   - Set daily IFTTT pin cap (0-25)\n\n"
+        "/setmax_ifttt   - Set daily IFTTT pin cap (0-25)\n"
+        "/rss_status     - Pinterest Auto-Publish RSS status\n"
+        "/setverify      - Set/clear Pinterest domain verify code\n"
+        "/rescue_dead    - Rescue transient dead-letter pins\n"
+        "/hookstats      - IFTTT Hook A/B split results\n\n"
         "--- MOBILE UPLOAD ---\n"
         "Send any photo/image directly to this bot to queue it as a Pinterest pin! \U0001f4f2\n"
         "The bot will auto-detect the anime, generate captions, find Amazon link, and queue it.\n"
@@ -5786,6 +5790,11 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
             handlers.extend(make_config_handlers(_is_admin))
         except Exception as _cfg_err:
             logger.warning(f"[TG BOT] Could not register live config commands: {_cfg_err}")
+        try:
+            from tg_growth_commands import make_growth_handlers
+            handlers.extend(make_growth_handlers(_is_admin))
+        except Exception as _gr_err:
+            logger.warning(f"[TG BOT] Could not register growth commands: {_gr_err}")
 
         for cmd, handler in handlers:
             app.add_handler(CommandHandler(cmd, handler))
@@ -5814,6 +5823,10 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                 BotCommand("setfallback",   "Set/clear backup failover webhook"),
                 BotCommand("toggle_bridge", "Toggle /p/ showcase mode live"),
                 BotCommand("setmax_ifttt",  "Set daily IFTTT pin cap (0-25)"),
+                BotCommand("rss_status",    "Pinterest Auto-Publish RSS status"),
+                BotCommand("setverify",     "Set/clear Pinterest domain verify code"),
+                BotCommand("rescue_dead",   "Rescue transient dead-letter pins"),
+                BotCommand("hookstats",     "IFTTT Hook A/B split results"),
                 BotCommand("status",        "Bot status, mode and uptime"),
                 BotCommand("organic",       "80/20 Organic Trust Ratio & account health"),
                 BotCommand("summary",       "Today's multi-platform report (Auto: 10 PM)"),
