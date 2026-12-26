@@ -91,7 +91,13 @@ def check_products(items: list[dict], conn: sqlite3.Connection) -> list[dict]:
     now = datetime.now(timezone.utc).isoformat()
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        exec_path = os.environ.get("CHROMIUM_EXECUTABLE_PATH", "").strip()
+        if not exec_path and Path("/usr/bin/chromium").exists():
+            exec_path = "/usr/bin/chromium"
+        launch_kwargs = {"headless": True}
+        if exec_path:
+            launch_kwargs["executable_path"] = exec_path
+        browser = p.chromium.launch(**launch_kwargs)
         context = browser.new_context(
             user_agent=(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
