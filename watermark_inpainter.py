@@ -185,7 +185,7 @@ def clean_watermark(image_path: str, output_path: str = None) -> tuple[bool, str
         if not WATERMARK_CLEANER_ENABLED:
             return False, image_path
     except Exception:
-        pass
+        return False, image_path
 
     if not os.path.isfile(image_path):
         return False, image_path
@@ -213,7 +213,10 @@ def clean_watermark(image_path: str, output_path: str = None) -> tuple[bool, str
         inpainted = cv2.inpaint(img, mask, inpaintRadius=_INPAINT_RADIUS, flags=cv2.INPAINT_TELEA)
 
         # Save with high JPEG quality
-        cv2.imwrite(out_file, inpainted, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+        saved = cv2.imwrite(out_file, inpainted, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+        if not saved:
+            logger.warning(f"[Watermark Inpainter] cv2.imwrite failed for '{os.path.basename(out_file)}'")
+            return False, image_path
         logger.info(f"[Watermark Inpainter] Cleaned successfully -> '{os.path.basename(out_file)}'")
         return True, out_file
 

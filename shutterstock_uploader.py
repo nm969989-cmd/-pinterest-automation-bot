@@ -423,7 +423,7 @@ def _ftp_upload_file(image_path):
     filename = os.path.basename(image_path)
     logger.info(f"[SS FTP] Connecting to {SHUTTERSTOCK_FTP_HOST}...")
     try:
-        with ftplib.FTP(SHUTTERSTOCK_FTP_HOST) as ftp:
+        with ftplib.FTP(SHUTTERSTOCK_FTP_HOST, timeout=30) as ftp:
             ftp.login(SHUTTERSTOCK_FTP_USER, SHUTTERSTOCK_FTP_PASS)
             logger.info(f"[SS FTP] Connected. Uploading: {filename}")
             with open(image_path, "rb") as f:
@@ -507,11 +507,11 @@ def upload_image_via_ftp_auto(image_path, title, description, keywords, category
 
     if meta_ok:
         logger.info("[SS FTP] Complete! Image uploaded + metadata submitted automatically.")
+        return True
     else:
         logger.warning("[SS FTP] File uploaded via FTP but metadata needs manual entry.")
         logger.warning("[SS FTP] Visit: https://submit.shutterstock.com/edit")
-
-    return True  # FTP upload succeeded even if metadata step failed
+        return False
 
 
 # ─────────────────────────────────────────────────────────────────────────────

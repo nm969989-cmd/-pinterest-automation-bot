@@ -52,9 +52,10 @@ def get_logger(name):
         
         # File handler (with rotation)
         file_handler = RotatingFileHandler(
-            'logs/bot.log', 
+            'logs/bot.log',
             maxBytes=10*1024*1024, # 10MB
-            backupCount=5
+            backupCount=5,
+            encoding='utf-8'
         )
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)

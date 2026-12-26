@@ -40,7 +40,7 @@ class TestRuntimeConfigAndIFTTT(unittest.TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertIn("rss+xml", resp.headers.get("Content-Type", ""))
             body = resp.get_data(as_text=True)
-            self.assertIn("<rss version=\"2.0\">", body)
+            self.assertIn('<rss version="2.0"', body)
             self.assertIn("Naruto &amp; Sasuke &lt;4K&gt;", body)
             self.assertIn("https://example.com/img.jpg", body)
 

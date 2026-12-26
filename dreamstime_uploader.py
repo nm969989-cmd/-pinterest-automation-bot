@@ -19,7 +19,6 @@ import time
 import base64
 import ftplib
 import requests
-from PIL import Image
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -121,7 +120,8 @@ def upload_to_dreamstime(image_path, title=None, description=None, keywords=None
     processed_path = image_path
     try:
         from freepik_uploader import embed_metadata_in_image
-        temp_dir = os.path.join(os.path.dirname(image_path), "processed")
+        base_dir = os.path.dirname(os.path.abspath(image_path))
+        temp_dir = base_dir if os.path.basename(base_dir).lower() == "processed" else os.path.join(base_dir, "processed")
         os.makedirs(temp_dir, exist_ok=True)
         temp_file = os.path.join(temp_dir, f"dt_{os.path.basename(image_path)}")
         processed_path = embed_metadata_in_image(image_path, title, description, keywords, temp_file)

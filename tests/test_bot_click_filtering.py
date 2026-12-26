@@ -33,6 +33,7 @@ class TestBotAndFallbackFiltering(unittest.TestCase):
                 "image_url": "",
             }
             with patch.object(config, "BRIDGE_MODE_ENABLED", False), \
+                 patch("runtime_config.get_effective_bridge_mode", return_value=False), \
                  patch("database.get_tracked_link_data", return_value=fallback), \
                  patch("database.record_link_click") as mock_record, \
                  patch("database.count_clicks_today", return_value=1), \
@@ -53,6 +54,7 @@ class TestBotAndFallbackFiltering(unittest.TestCase):
             "image_url": "https://example.com/naruto.jpg",
         }
         with patch.object(config, "BRIDGE_MODE_ENABLED", False), \
+             patch("runtime_config.get_effective_bridge_mode", return_value=False), \
              patch.object(config, "CLICK_NOTIFICATION", True), \
              patch("database.get_tracked_link_data", return_value=known), \
              patch("database.record_link_click") as mock_record, \

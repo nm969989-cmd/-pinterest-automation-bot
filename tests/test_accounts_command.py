@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import runtime_config
 import telegram_bot
 
 
@@ -15,6 +16,12 @@ def test_build_accounts_message_contains_sections_and_no_secrets(monkeypatch):
     monkeypatch.setenv("BLUESKY_ENABLED", "true")
     monkeypatch.setenv("BLUESKY_HANDLE", "muthelyrics.bsky.social")
     monkeypatch.setenv("BLUESKY_APP_PASSWORD", "abcd-efgh-ijkl-mnop")
+    monkeypatch.setattr(runtime_config, "get_setting", lambda key, default="": default)
+    monkeypatch.setattr(
+        runtime_config,
+        "get_effective_webhook_url",
+        lambda: "https://hook.make.com/secret-token-value",
+    )
 
     msg = telegram_bot._build_accounts_message(
         bot_username="AnimanoizingBot",

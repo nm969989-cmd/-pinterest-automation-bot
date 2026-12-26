@@ -40,6 +40,9 @@ class TestGrowthSuite(unittest.TestCase):
             r_wrong = self.client.get("/pinterest-wrong.html")
             self.assertEqual(r_wrong.status_code, 404)
 
+            r_wrong_long = self.client.get("/pinterest-wrongtok123.html")
+            self.assertEqual(r_wrong_long.status_code, 404)
+
     def test_ifttt_hook_formatting_respects_500_char_limit(self):
         text, variant = ifttt_hooks.format_ifttt_description(
             title="Levi Ackerman " * 10,
