@@ -49,6 +49,8 @@ def verify_imghippo_token() -> bool:
             timeout=8
         )
         data = res.json()
+        if not isinstance(data, dict):
+            return False
         msg = str(data.get("message", "")).lower()
         # Message 'Please provide at least one file' confirms the key is authenticated
         return res.status_code == 400 and "please provide" in msg and "file" in msg
@@ -178,7 +180,10 @@ def post_to_imghippo(image_path: str,
                     remaining = 0
                     plan_credits = 0
                     try:
-                        err_data = res.json().get("data", {})
+                        raw_err = res.json()
+                        err_data = raw_err.get("data") if isinstance(raw_err, dict) else {}
+                        if not isinstance(err_data, dict):
+                            err_data = {}
                         remaining = err_data.get("remaining", 0)
                         plan_credits = err_data.get("plan_credits", 0)
                     except Exception:

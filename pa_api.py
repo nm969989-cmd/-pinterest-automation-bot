@@ -183,8 +183,17 @@ def search_items(keywords: str, search_index: str = "All",
             )
             return []
 
-        data = res.json()
-        items = data.get("SearchResult", {}).get("Items", [])
+        try:
+            data = res.json()
+        except ValueError as json_err:
+            logger.error(f"[PA-API] SearchItems returned invalid JSON: {json_err}")
+            return []
+        if not isinstance(data, dict):
+            return []
+        sr = data.get("SearchResult")
+        items = sr.get("Items", []) if isinstance(sr, dict) else []
+        if not isinstance(items, list):
+            return []
         results = []
         for item in items:
             asin  = item.get("ASIN", "")

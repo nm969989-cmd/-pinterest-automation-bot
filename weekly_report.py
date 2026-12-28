@@ -178,7 +178,7 @@ def build_weekly_report() -> str:
     except Exception as e:
         logger.warning(f"[WeeklyReport] Content performance error: {e}")
 
-    # 4. Amazon Associates Status (Real Data)
+    # 4. Real Earnings & Affiliate Status (zero fake estimates)
     from config import AMAZON_AFFILIATE_TAG, AMAZON_AFFILIATE_TAG_US, AMAZON_AFFILIATE_TAG_IN
     tag_us = AMAZON_AFFILIATE_TAG_US or AMAZON_AFFILIATE_TAG or "animeasthet-20"
     tag_in = AMAZON_AFFILIATE_TAG_IN or "animeasthet06-21"
@@ -190,29 +190,35 @@ def build_weekly_report() -> str:
         f"  • Verified Outbound Clicks: *{total_clicks}*",
     ]
 
-    if total_clicks > 0:
-        min_orders = max(1, int(round(total_clicks * 0.015)))
-        max_orders = max(min_orders, int(round(total_clicks * 0.035)))
-        min_est = round(min_orders * 2.50, 2)
-        max_est = round(max_orders * 5.50, 2)
-        lines += [
-            f"  • Expected Orders: *{min_orders} to {max_orders} orders* (at 1.5%–3.5% conversion)",
-            f"  • Estimated Commission: *${min_est:.2f} – ${max_est:.2f} USD*",
-        ]
-    else:
-        lines.append("  • Expected Orders: *0 orders* (Need more pin traffic)")
+    try:
+        from involve_asia import has_api_credentials, fetch_conversions
+        if has_api_credentials():
+            ia = fetch_conversions(days=7)
+            if ia.get("ok"):
+                cur = ia.get("currency", "USD")
+                lines.append(
+                    f"  • Involve Asia (7d): *{ia['approved_commission']} {cur}* approved "
+                    f"({ia['pending_commission']} {cur} pending · {ia['conversions']} conversions)"
+                )
+            else:
+                lines.append(f"  • Involve Asia (7d): _{ia.get('error', 'Unavailable')}_")
+        else:
+            lines.append("  • Involve Asia (7d): _Connect `INVOLVE_ASIA_API_KEY` & `SECRET` for live commissions._")
+    except Exception:
+        lines.append("  • Involve Asia (7d): _Unavailable_")
 
     lines += [
-        "  ℹ️ _Amazon credits commissions once customer orders physically ship._",
+        "  ℹ️ _Amazon provides no free earnings API; view confirmed orders in Associates Central._",
         "",
         "👉 *Live Finalized Balance & Shipped Items:*",
         "https://affiliate-program.amazon.com/home/reports",
+        "https://affiliate-program.amazon.in",
     ]
 
     # 5. System Health
     try:
         from crash_protection import get_memory_mb
-        mem = round(get_memory_mb(), 1)
+        mem = round(float(get_memory_mb() or 0.0), 1)
         lines += ["", "🛡️ *System Health*", f"  • RAM Usage: *{mem} MB*"]
     except Exception:
         pass

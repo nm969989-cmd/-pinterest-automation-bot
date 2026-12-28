@@ -56,11 +56,11 @@ def download_image(url: str, filename_hint: str) -> str | None:
     ext = os.path.splitext(urlparse(url).path)[1] or ".jpg"
     filepath = os.path.join("downloads", f"{filename_hint}{ext}")
     try:
-        response = requests.get(url, stream=True, timeout=10)
-        response.raise_for_status()
-        with open(filepath, "wb") as f:
-            for chunk in response.iter_content(1024):
-                f.write(chunk)
+        with requests.get(url, stream=True, timeout=10) as response:
+            response.raise_for_status()
+            with open(filepath, "wb") as f:
+                for chunk in response.iter_content(1024):
+                    f.write(chunk)
         if not os.path.exists(filepath) or os.path.getsize(filepath) <= 1024:
             logger.warning(f"Downloaded image too small/empty from {url}; removing.")
             try:

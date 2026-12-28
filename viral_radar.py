@@ -377,11 +377,14 @@ def _execute_check_and_notify() -> int:
         base_url = (APP_BASE_URL or "").rstrip("/")
         bridge_url = f"{base_url}/p/{code}" if base_url else f"https://your-bot.onrender.com/p/{code}"
 
+        import re as _re
+        safe_anime = _re.sub(r'([_*`\[\]])', r'\\\1', str(anime))
+        safe_title = _re.sub(r'([_*`\[\]])', r'\\\1', str(title)[:90])
         msg = (
             f"🚨 *VIRAL PIN SURGE DETECTED!*\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🎨 *{anime}*\n"
-            f"📌 Title: _{title[:90]}_\n"
+            f"🎨 *{safe_anime}*\n"
+            f"📌 Title: _{safe_title}_\n"
             f"🔗 Bridge: `{code}`\n\n"
             f"📊 *Surge Metrics (Last 24h)*:\n"
             f"  • Bridge Visits: *{visits}* (from Pinterest: *{pint_visits}* 🎯)\n"

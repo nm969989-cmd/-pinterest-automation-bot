@@ -51,7 +51,10 @@ def _check_maintenance_response(res: requests.Response | None) -> bool:
         return False
     if res.status_code == 400:
         try:
-            err = res.json().get("error", {})
+            raw_json = res.json()
+            err = raw_json.get("error") if isinstance(raw_json, dict) else {}
+            if not isinstance(err, dict):
+                err = {}
             msg = str(err.get("message", "")).lower()
             code = err.get("code")
             if "down for maintenance" in msg or "maintenance" in msg:
@@ -95,9 +98,14 @@ def verify_imgbb_token() -> bool:
         except Exception:
             return False
 
+        if not isinstance(data, dict):
+            return False
+        err = data.get("error")
+        if not isinstance(err, dict):
+            return False
         # Code 130 means "Empty upload source" -> Key is valid and authenticated!
         # Code 100 means "Invalid API v1 key" -> Rejected (unless maintenance)
-        return data.get("error", {}).get("code") == 130
+        return err.get("code") == 130
     except Exception as e:
         logger.warning(f"[ImgBB] Connectivity check failed: {e}")
         return False

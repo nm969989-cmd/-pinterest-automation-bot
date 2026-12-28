@@ -85,7 +85,12 @@ def _get_session() -> tuple:
     if res is None or res.status_code != 200:
         raise ValueError("Bluesky session creation failed after retries (network or rate limit)")
 
-    data = res.json()
+    try:
+        data = res.json()
+    except ValueError as e:
+        raise ValueError(f"Bluesky session returned invalid JSON: {e}")
+    if not isinstance(data, dict):
+        raise ValueError("Bluesky session returned non-object JSON")
     jwt = data.get("accessJwt", "")
     did = data.get("did", "")
     hdl = data.get("handle", handle)
@@ -208,7 +213,12 @@ def _upload_blob(image_path: str, access_jwt: str) -> dict:
     }
     res = requests.post(url, data=data, headers=headers, timeout=20)
     if res.status_code == 200:
-        return res.json().get("blob")
+        try:
+            blob_data = res.json()
+        except ValueError as e:
+            logger.error(f"[Bluesky] Blob upload returned invalid JSON: {e}")
+            return None
+        return blob_data.get("blob") if isinstance(blob_data, dict) else None
     else:
         logger.error(f"[Bluesky] Blob upload failed (HTTP {res.status_code}): {res.text[:150]}")
         return None

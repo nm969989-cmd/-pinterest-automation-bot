@@ -66,7 +66,12 @@ def _upload_to_cloudinary(image_path: str) -> str | None:
             )
 
         if res.status_code == 200:
-            url = res.json().get("secure_url", "")
+            try:
+                resp_json = res.json()
+            except ValueError as json_err:
+                logger.warning(f"[ImageHost] Cloudinary invalid JSON: {json_err}")
+                resp_json = {}
+            url = resp_json.get("secure_url", "") if isinstance(resp_json, dict) else ""
             if url:
                 logger.info(f"[ImageHost] Cloudinary upload success: {url}")
                 return url

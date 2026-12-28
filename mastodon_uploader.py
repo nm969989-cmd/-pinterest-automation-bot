@@ -237,8 +237,14 @@ def post_to_mastodon(image_url: str, title: str, description: str = "",
         try:
             res = requests.post(status_endpoint, headers=headers, json=payload, timeout=15)
             if res.status_code in (200, 201):
-                post_data = res.json()
-                post_url = post_data.get("url") or f"{base_url}/statuses/{post_data.get('id')}"
+                try:
+                    post_data = res.json()
+                except ValueError:
+                    post_data = {}
+                if not isinstance(post_data, dict):
+                    post_data = {}
+                post_id = post_data.get("id")
+                post_url = post_data.get("url") or (f"{base_url}/statuses/{post_id}" if post_id else base_url)
                 logger.info(f"[Mastodon] Successfully posted: {post_url}")
                 try:
                     from circuit_breaker import record_success
