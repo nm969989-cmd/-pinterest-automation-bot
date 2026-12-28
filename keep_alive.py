@@ -13,7 +13,7 @@ logger = get_logger(__name__)
 logging.getLogger('werkzeug').setLevel(logging.ERROR)
 
 app   = Flask(__name__)
-_start_time = datetime.datetime.utcnow()
+_start_time = datetime.datetime.now(datetime.timezone.utc)
 
 _IP_CLICK_CACHE: dict[tuple[str, str], float] = {}
 
@@ -38,7 +38,7 @@ def _is_ip_rate_limited(ip: str, link_code: str, window_seconds: float = 60.0) -
 def home():
     import html as _html
     from flask import request
-    uptime = datetime.datetime.utcnow() - _start_time
+    uptime = datetime.datetime.now(datetime.timezone.utc) - _start_time
     h = int(uptime.total_seconds() // 3600)
     m = int((uptime.total_seconds() % 3600) // 60)
     verify_token = ""
@@ -98,13 +98,13 @@ def health():
         from database import get_queue_counts, count_posts_today
         import datetime as dt
         # Use IST date — matches our count_posts_today IST offset fix
-        now_ist = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
+        now_ist = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=5, minutes=30)
         today_ist = now_ist.strftime("%Y-%m-%d")
         mem  = round(get_memory_mb(), 1)
         disk = round(get_disk_usage_mb("downloads") + get_disk_usage_mb("processed"), 1)
         q    = get_queue_counts()
         posted_today = count_posts_today(today_ist)
-        uptime = datetime.datetime.utcnow() - _start_time
+        uptime = datetime.datetime.now(datetime.timezone.utc) - _start_time
 
         return jsonify({
             "status":      "ok",
@@ -628,7 +628,7 @@ def bridge_page(code):
                 ).fetchone()
             if pr and pr[0] and float(pr[0]) > 0:
                 stored_cur = str(pr[1] or "").strip().upper()
-                p_cur = stored_cur if stored_cur in ("USD", "EUR", "GBP", "INR") else ("INR" if is_india else "USD")
+                p_cur = stored_cur if stored_cur in ("USD", "EUR", "GBP", "INR", "CAD", "JPY") else "USD"
                 rich_price_meta = (
                     f'\n  <meta property="product:price:amount" content="{float(pr[0]):.2f}" />'
                     f'\n  <meta property="product:price:currency" content="{p_cur}" />'
@@ -652,7 +652,7 @@ def bridge_page(code):
             <span class="btn-sub">20-Year Steel Canvas · Magnetic Wall Mount</span>
           </span>
         </a>"""
-    if country in ("MY", "SG", "PH"):
+    if country in ("MY", "SG", "PH", "ID"):
         secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
     else:
         secondary_merchants_html = f"{aliexpress_btn_html}\n{shopee_btn_html}\n{displate_btn_html}"
@@ -1391,7 +1391,7 @@ def _render_deals_page(genre: str = ""):
             try:
                 rows = conn.execute(
                     "SELECT code, anime_name, title, image_url, last_price, "
-                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0) "
+                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), COALESCE(price_currency, '') "
                     "FROM tracked_links "
                     "WHERE target_url IS NOT NULL AND target_url != '' "
                     "ORDER BY is_price_drop DESC, COALESCE(last_checked_at, '') DESC, id DESC "
@@ -1400,7 +1400,7 @@ def _render_deals_page(genre: str = ""):
                 ).fetchall()
             except Exception:
                 rows = conn.execute(
-                    "SELECT code, anime_name, title, image_url, NULL, 0, 0 "
+                    "SELECT code, anime_name, title, image_url, NULL, 0, 0, '' "
                     "FROM tracked_links "
                     "WHERE target_url IS NOT NULL AND target_url != '' "
                     "ORDER BY id DESC LIMIT ?",
@@ -1430,6 +1430,9 @@ def _render_deals_page(genre: str = ""):
         last_price = r[4]
         is_drop = bool(r[5])
         drop_pct = float(r[6] or 0)
+        cur_code = str(r[7] if len(r) > 7 and r[7] else "USD").strip().upper()
+        sym_map = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£", "CAD": "CA$", "JPY": "¥"}
+        price_prefix = sym_map.get(cur_code, f"{cur_code} ")
         safe_href = _html.escape(f"{base}/r/{_up.quote(code, safe='')}", quote=True)
         badge = (
             f"<span class='badge drop'>-{int(round(drop_pct))}% DROP</span>"
@@ -1437,7 +1440,7 @@ def _render_deals_page(genre: str = ""):
             else "<span class='badge ok'>VERIFIED</span>"
         )
         price_html = (
-            f"<span class='price'>{float(last_price):.2f}</span>"
+            f"<span class='price'>{_html.escape(price_prefix)}{float(last_price):.2f}</span>"
             if (last_price is not None and float(last_price) > 0)
             else ""
         )
@@ -1582,7 +1585,9 @@ def api_tracked_links():
             except Exception:
                 rows = conn.execute(
                     "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0 "
-                    "FROM tracked_links ORDER BY id DESC LIMIT ? OFFSET ?",
+                    "FROM tracked_links "
+                    "WHERE target_url IS NOT NULL AND target_url != '' "
+                    "ORDER BY id DESC LIMIT ? OFFSET ?",
                     (limit, offset),
                 ).fetchall()
         links = []
@@ -1738,8 +1743,7 @@ def api_sync_deals():
                                 "WHERE code = ?",
                                 (replacement_img, code),
                             )
-                            if code in dead_codes:
-                                dead_codes.remove(code)
+                            dead_codes = [c for c in dead_codes if c != code]
                         if matched_title and (
                             refresh_title
                             or old_title.lower() in ("", "anime", "anime merch", "anime merchandise", "anime art")
@@ -1765,7 +1769,10 @@ def api_sync_deals():
                 dead_images_cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
         # Optional metadata counters for weekly reporting
-        deduped_count = int(payload.get("deduped_count") or 0)
+        try:
+            deduped_count = int(payload.get("deduped_count") or 0)
+        except (TypeError, ValueError):
+            deduped_count = 0
         region_summary = payload.get("region_summary") if isinstance(payload.get("region_summary"), dict) else {}
 
         # Send a single concise Telegram alert only when something actionable happened
@@ -1894,7 +1901,7 @@ def api_backup_export():
                 "SELECT key, value, updated_at FROM bot_metadata ORDER BY key ASC"
             ).fetchall()
 
-        secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_")
+        secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_", "webhook")
         metadata = [
             {"key": str(r[0] or ""), "value": str(r[1] or ""), "updated_at": str(r[2] or "")}
             for r in meta_rows
@@ -1932,7 +1939,7 @@ def api_restore_backup():
     links = payload.get("tracked_links") if isinstance(payload.get("tracked_links"), list) else []
     clicks = payload.get("link_clicks") if isinstance(payload.get("link_clicks"), list) else []
     meta = payload.get("bot_metadata") if isinstance(payload.get("bot_metadata"), list) else []
-    secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_")
+    secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_", "webhook")
 
     restored_links = 0
     restored_clicks = 0

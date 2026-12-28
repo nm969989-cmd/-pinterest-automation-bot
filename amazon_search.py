@@ -107,7 +107,7 @@ def clean_character_name(character_name: str, anime_name: str = "") -> str:
 
 
 def _sanitize_anime_name(raw_name: str) -> str:
-    """
+    r"""
     Cleans up AI-generated anime names into clean, targeted search keywords.
     Strips fluff words, separators (/ | \), and handles original art / generic terms.
     """
@@ -622,9 +622,11 @@ def resolve_to_direct_link(link: str, anime_name: str = "", character_name: str 
             urllib.parse.urlencode(q_params), parsed.fragment
         ))
     if "amazon.com/s?" in link or "amazon.com/s/" in link:
-        if f"tag={AMAZON_AFFILIATE_TAG}" not in link:
+        import config as _cfg
+        us_tag = getattr(_cfg, "AMAZON_AFFILIATE_TAG_US", "") or AMAZON_AFFILIATE_TAG
+        if f"tag={us_tag}" not in link:
             sep = "&" if "?" in link else "?"
-            link = f"{link}{sep}tag={AMAZON_AFFILIATE_TAG}"
+            link = f"{link}{sep}tag={us_tag}"
         logger.info(f"[DirectLink] Valid Amazon product storefront link: {link[:80]}")
         return link
 

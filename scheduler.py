@@ -131,7 +131,7 @@ def _get_jittered_times_utc() -> list[tuple[int, int]]:
 
 def _ist_now() -> datetime.datetime:
     """Current time in IST (UTC+5:30)."""
-    return datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
 
 
 def _today_ist() -> str:
@@ -508,7 +508,7 @@ class PinScheduler:
         Slot window: fires within a ±6 minute window of the target time.
         Wider window ensures the slot fires even if bot is briefly slow/restarting.
         """
-        now = datetime.datetime.utcnow()
+        now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         for (h, m) in _get_jittered_times_utc():
             slot_start = now.replace(hour=h, minute=m, second=0, microsecond=0)
             diff = abs((now - slot_start).total_seconds())
@@ -518,7 +518,7 @@ class PinScheduler:
 
     def _minutes_to_next_slot(self) -> int:
         """Returns minutes until the next jittered posting slot (today or tomorrow)."""
-        now = datetime.datetime.utcnow()
+        now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         today = now.date()
         jittered = _get_jittered_times_utc()
         candidates = []
@@ -731,7 +731,7 @@ class PinScheduler:
         # ensures that between 00:00 AM IST and 05:30 AM IST (18:30..23:59 UTC of the
         # previous UTC date), today's IST slots are correctly seen as in the FUTURE
         # (0 slots passed) rather than falsely counting yesterday's 5 slots as missed.
-        now_startup = datetime.datetime.utcnow()
+        now_startup = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         today_ist_startup = _today_ist()
         today_ist_date = datetime.date.fromisoformat(today_ist_startup)
         jittered_startup = _get_jittered_times_utc()
@@ -781,7 +781,7 @@ class PinScheduler:
         _last_heartbeat_check = now_startup
 
         while self.is_running:
-            now = datetime.datetime.utcnow()
+            now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
             today_ist = _today_ist()
 
             # ── Make.com webhook health check (every 6 hours) ─────────────────
@@ -864,7 +864,7 @@ class PinScheduler:
 
             # Weekly RSS dead-image prune & transient dead-letter rescue (safe, idempotent)
             try:
-                _iso_week = now.strftime("%Y-W%W")
+                _iso_week = now.strftime("%G-W%V")
                 from database import get_metadata, set_metadata
                 _pt = getattr(self, "_prune_thread", None)
                 if get_metadata("last_image_prune_week", "") != _iso_week and not (_pt and _pt.is_alive()):
@@ -889,13 +889,58 @@ class PinScheduler:
                     self._rescue_thread = threading.Thread(target=_weekly_rescue, daemon=True, name="WeeklyDeadRescue")
                     self._rescue_thread.start()
 
-                # Twice-daily InstaBox burst scan (03:00 & 15:00 IST, 15-min window, deduplicated)
+                # Staggered InstaBox maintenance (single free-tier machine — zero overlap):
+                #   Backup:  02:50–02:59 IST
+                #   Scan:    03:00–03:14 & 15:00–15:14 IST
+                #   Anomaly: 03:20–03:29 IST
                 _auto_ib = os.environ.get("INSTABOX_AUTO_ENABLED", "true").lower() in ("true", "1", "yes")
                 _it = getattr(self, "_instabox_thread", None)
                 if _auto_ib and os.environ.get("INSTABOX_API_KEY") and os.environ.get("SYNC_API_TOKEN"):
                     ist_dt = now + datetime.timedelta(hours=5, minutes=30)
+                    _today_ib = ist_dt.strftime("%Y-%m-%d")
+
+                    # Daily InstaBox DB backup (02:50–02:59 IST, 5-min retry cooldown, max 1 alert/day)
+                    _ibt = getattr(self, "_instabox_backup_thread", None)
+                    try:
+                        _last_bk_try = float(get_metadata("last_instabox_backup_try_ts", "0") or 0)
+                    except ValueError:
+                        _last_bk_try = 0.0
+                    if (
+                        ist_dt.hour == 2
+                        and ist_dt.minute >= 50
+                        and get_metadata("last_instabox_backup_date", "") != _today_ib
+                        and (now_ts_loop - _last_bk_try) >= 300.0
+                        and not (_ibt and _ibt.is_alive())
+                    ):
+                        set_metadata("last_instabox_backup_try_ts", str(now_ts_loop))
+
+                        def _daily_ib_backup(_day=_today_ib):
+                            try:
+                                from instabox_bridge import run_daily_backup
+                                from telegram_bot import notify_admin
+                                res = run_daily_backup(timeout_sec=45)
+                                logger.info(
+                                    f"[InstaBox Backup] {_day} done: ok={res.get('ok')} exit={res.get('exit_code')}"
+                                )
+                                if res.get("ok"):
+                                    set_metadata("last_instabox_backup_date", _day)
+                                elif get_metadata("last_instabox_backup_alert_date", "") != _day:
+                                    set_metadata("last_instabox_backup_alert_date", _day)
+                                    notify_admin(
+                                        f"⚠️ InstaBox daily backup failed ({_day}): "
+                                        f"{res.get('error') or res.get('stderr') or 'unknown error'}"
+                                    )
+                            except Exception as _be:
+                                logger.warning(f"[InstaBox Backup] {_day} failed: {_be}")
+
+                        self._instabox_backup_thread = threading.Thread(
+                            target=_daily_ib_backup, daemon=True, name="DailyInstaBoxBackup"
+                        )
+                        self._instabox_backup_thread.start()
+
+                    # Twice-daily InstaBox burst scan (03:00–03:14 & 15:00–15:14 IST, deduplicated)
                     if ist_dt.hour in (3, 15) and ist_dt.minute < 15:
-                        _ib_slot = f"{ist_dt.strftime('%Y-%m-%d')}_{ist_dt.hour:02d}"
+                        _ib_slot = f"{_today_ib}_{ist_dt.hour:02d}"
                         if get_metadata("last_instabox_slot", "") != _ib_slot and not (_it and _it.is_alive()):
                             set_metadata("last_instabox_slot", _ib_slot)
 
@@ -912,46 +957,21 @@ class PinScheduler:
                             )
                             self._instabox_thread.start()
 
-                    # Daily InstaBox DB backup (03:00 AM IST, deduplicated on success)
-                    _ibt = getattr(self, "_instabox_backup_thread", None)
-                    _today_ib = ist_dt.strftime("%Y-%m-%d")
-                    if (
-                        ist_dt.hour == 3
-                        and ist_dt.minute < 15
-                        and get_metadata("last_instabox_backup_date", "") != _today_ib
-                        and not (_ibt and _ibt.is_alive())
-                    ):
-                        def _daily_ib_backup(_day=_today_ib):
-                            try:
-                                from instabox_bridge import run_daily_backup
-                                from telegram_bot import notify_admin
-                                res = run_daily_backup(timeout_sec=45)
-                                logger.info(
-                                    f"[InstaBox Backup] {_day} done: ok={res.get('ok')} exit={res.get('exit_code')}"
-                                )
-                                if res.get("ok"):
-                                    set_metadata("last_instabox_backup_date", _day)
-                                else:
-                                    notify_admin(
-                                        f"⚠️ InstaBox daily backup failed ({_day}): "
-                                        f"{res.get('error') or res.get('stderr') or 'unknown error'}"
-                                    )
-                            except Exception as _be:
-                                logger.warning(f"[InstaBox Backup] {_day} failed: {_be}")
-
-                        self._instabox_backup_thread = threading.Thread(
-                            target=_daily_ib_backup, daemon=True, name="DailyInstaBoxBackup"
-                        )
-                        self._instabox_backup_thread.start()
-
-                    # Daily InstaBox anomaly scanner (03:10 AM IST, deduplicated on success)
+                    # Daily InstaBox anomaly scanner (03:20–03:29 IST, 5-min retry cooldown, max 1 alert/day)
                     _ian = getattr(self, "_instabox_anomaly_thread", None)
+                    try:
+                        _last_an_try = float(get_metadata("last_anomaly_try_ts", "0") or 0)
+                    except ValueError:
+                        _last_an_try = 0.0
                     if (
                         ist_dt.hour == 3
-                        and 10 <= ist_dt.minute < 25
+                        and 20 <= ist_dt.minute < 30
                         and get_metadata("last_anomaly_scan_date", "") != _today_ib
+                        and (now_ts_loop - _last_an_try) >= 300.0
                         and not (_ian and _ian.is_alive())
                     ):
+                        set_metadata("last_anomaly_try_ts", str(now_ts_loop))
+
                         def _daily_ib_anomaly(_day=_today_ib):
                             try:
                                 from instabox_bridge import run_anomaly_scan
@@ -959,7 +979,8 @@ class PinScheduler:
                                 res = run_anomaly_scan(timeout_sec=45)
                                 if res.get("ok"):
                                     set_metadata("last_anomaly_scan_date", _day)
-                                else:
+                                elif get_metadata("last_anomaly_alert_date", "") != _day:
+                                    set_metadata("last_anomaly_alert_date", _day)
                                     notify_admin(f"InstaBox Anomaly Alert:\n{(res.get('stdout') or res.get('error') or '')[:1000]}")
                             except Exception as _ae:
                                 logger.warning(f"[InstaBox Anomaly] Failed: {_ae}")
@@ -969,12 +990,21 @@ class PinScheduler:
                         )
                         self._instabox_anomaly_thread.start()
 
-                    # One-time notification when Involve Asia API credentials become live
+                    # One-time notification when Involve Asia API credentials become live (6h cooldown)
+                    _ia_t = getattr(self, "_ia_thread", None)
+                    try:
+                        _last_ia_check = float(get_metadata("last_ia_check_ts", "0") or 0)
+                    except ValueError:
+                        _last_ia_check = 0.0
                     if (
                         os.environ.get("INVOLVE_ASIA_API_KEY")
                         and os.environ.get("INVOLVE_ASIA_API_SECRET")
                         and get_metadata("ia_api_notified", "") != "1"
+                        and (now_ts_loop - _last_ia_check) >= 21600.0
+                        and not (_ia_t and _ia_t.is_alive())
                     ):
+                        set_metadata("last_ia_check_ts", str(now_ts_loop))
+
                         def _check_ia_live():
                             try:
                                 from involve_asia import fetch_conversions
@@ -990,7 +1020,10 @@ class PinScheduler:
                             except Exception:
                                 pass
 
-                        threading.Thread(target=_check_ia_live, daemon=True, name="CheckInvolveAsiaAPI").start()
+                        self._ia_thread = threading.Thread(
+                            target=_check_ia_live, daemon=True, name="CheckInvolveAsiaAPI"
+                        )
+                        self._ia_thread.start()
 
                     # Weekly InstaBox Price-History Digest (Sunday 09:30 AM IST, deduplicated)
                     _idg = getattr(self, "_instabox_digest_thread", None)

@@ -184,6 +184,11 @@ def trigger_worker_scan(timeout_sec: int = 120) -> dict:
             "stdout": stdout[-1800:],
             "stderr": stderr[-600:],
         }
+    except requests.Timeout:
+        return {
+            "ok": False,
+            "error": "exec timed out (worker may still finish in background)",
+        }
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
@@ -296,6 +301,11 @@ def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeou
             "exit_code": exit_code,
             "stdout": stdout[-1800:],
             "stderr": stderr[-600:],
+        }
+    except requests.Timeout:
+        return {
+            "ok": False,
+            "error": "exec timed out (worker may still finish in background)",
         }
     except Exception as e:
         return {"ok": False, "error": str(e)}

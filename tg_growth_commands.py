@@ -101,7 +101,11 @@ def make_growth_handlers(is_admin_fn):
         if not is_admin_fn(update):
             return
         from ifttt_hooks import format_hook_stats_message
-        await update.message.reply_text(format_hook_stats_message(), parse_mode="Markdown")
+        msg = format_hook_stats_message()
+        try:
+            await update.message.reply_text(msg, parse_mode="Markdown")
+        except Exception:
+            await update.message.reply_text(msg)
 
     async def cmd_rss_feeds(update, context):
         if not is_admin_fn(update):
@@ -298,7 +302,6 @@ def make_growth_handlers(is_admin_fn):
     async def cmd_ia_status(update, context):
         if not is_admin_fn(update):
             return
-        import os
         import asyncio
         from involve_asia import has_api_credentials, fetch_conversions
         ali = bool(runtime_config.get_effective_aliexpress_url())

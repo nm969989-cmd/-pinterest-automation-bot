@@ -137,7 +137,9 @@ def generate_deeplink(target_url: str, offer_id: str = "", property_id: str = ""
             timeout=10,
         )
         payload = resp.json() if resp.content else {}
-        d = payload.get("data") or {}
+        d = payload.get("data")
+        if not isinstance(d, dict):
+            d = {}
         if resp.ok:
             return d.get("tracking_link") or d.get("shortened") or d.get("url") or ""
     except Exception as e:

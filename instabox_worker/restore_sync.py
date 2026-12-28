@@ -28,9 +28,21 @@ def run_restore(dry_run: bool = False) -> dict:
     if not files:
         print("[WARN] No backup snapshots found.")
         return {"ok": False, "error": "no snapshots"}
-    latest = files[0]
-    with gzip.open(latest, "rt", encoding="utf-8") as fh:
-        payload = json.load(fh)
+    latest = None
+    payload = None
+    for candidate in files:
+        try:
+            with gzip.open(candidate, "rt", encoding="utf-8") as fh:
+                parsed = json.load(fh)
+            if isinstance(parsed, dict):
+                latest = candidate
+                payload = parsed
+                break
+        except (OSError, EOFError, json.JSONDecodeError, ValueError) as exc:
+            print(f"[WARN] Skipping corrupt backup {candidate.name}: {exc}")
+    if latest is None or payload is None:
+        print("[WARN] All backup snapshots failed to load.")
+        return {"ok": False, "error": "all snapshots corrupt"}
     tl_cnt = len(payload.get("tracked_links") or [])
     meta_cnt = len(payload.get("bot_metadata") or [])
     if dry_run or not SYNC_API_TOKEN:

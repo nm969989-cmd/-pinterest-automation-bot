@@ -97,6 +97,12 @@ def check_link_health(url: str, use_cache: bool = True) -> tuple[bool, str]:
                     break
 
             body_lower = content.lower()
+            if (
+                "enter the characters you see below" in body_lower
+                or "make sure you're not a robot" in body_lower
+                or "sorry, we just need to make sure you're not a robot" in body_lower
+            ):
+                return False, "Amazon CAPTCHA / bot check (Transient)"
             for signature in _DEAD_PAGE_SIGNATURES:
                 if signature in body_lower:
                     _HEALTH_CACHE[url] = (True, f"Amazon '{signature.title()}'", now)

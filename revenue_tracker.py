@@ -91,13 +91,12 @@ def build_revenue_dashboard(days: int = 30) -> str:
 
         with _get_conn() as conn:
             today_row = conn.execute("""
-                SELECT COALESCE(SUM(clicks), 0), COALESCE(SUM(est_revenue), 0)
+                SELECT COALESCE(SUM(clicks), 0)
                 FROM revenue_log WHERE date_ist = ?
             """, (today_str,)).fetchone()
         today_clicks = today_row[0] if today_row else 0
-        today_rev = round(today_row[1], 2) if today_row else 0.0
     except Exception:
-        today_clicks, today_rev = 0, 0.0
+        today_clicks = 0
 
     lines = [
         "💰 *Real Clicks & Confirmed Earnings*",

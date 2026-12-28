@@ -8,7 +8,6 @@ optionally shortens messy titles (>90 chars) with OpenRouter AI if configured,
 and posts updates to POST /api/sync_deals with refresh_title=True.
 """
 
-import json
 import os
 import re
 import sys
@@ -103,7 +102,13 @@ def _fetch_all_links() -> list[dict]:
         )
         if not r.ok:
             break
-        data = r.json()
+        try:
+            data = r.json()
+        except ValueError as exc:
+            print(f"[WARN] Non-JSON response from tracked_links (offset={offset}): {exc}")
+            break
+        if not isinstance(data, dict):
+            break
         rows = data.get("links") or []
         if not rows:
             break

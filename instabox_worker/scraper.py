@@ -324,12 +324,13 @@ def extract_product_thumbnail(page) -> str:
 
 def check_products(
     items: list[dict], conn: sqlite3.Connection, dead_image_codes: set[str] | None = None
-) -> tuple[list[dict], list[str], dict, int, int]:
+) -> tuple[list[dict], list[str], dict, int, int, int]:
     verified_deals = []
     warnings = []
     region_summary = {"us": 0, "in": 0, "de": 0, "other": 0}
     tags_fixed = 0
     deduped_count = 0
+    checked_count = 0
     swaps_used = 0
     seen_asins = set()
     dead_set = dead_image_codes or set()
@@ -385,6 +386,7 @@ def check_products(
 
             try:
                 t0 = time.monotonic()
+                checked_count += 1
                 resp = page.goto(url, wait_until="domcontentloaded", timeout=25000)
                 load_ms = int((time.monotonic() - t0) * 1000)
                 status = resp.status if resp else 0
@@ -512,7 +514,7 @@ def check_products(
                 print(f"[WARN] Failed checking {url}: {exc}")
 
         browser.close()
-    return verified_deals, warnings, region_summary, tags_fixed, deduped_count
+    return verified_deals, warnings, region_summary, tags_fixed, deduped_count, checked_count
 
 
 def sync_to_render(
@@ -556,7 +558,7 @@ def main() -> int:
         if not items:
             return 1
         dead_image_codes, img_warnings = audit_images(items)
-        deals, scan_warnings, region_summary, tags_fixed, deduped_count = check_products(
+        deals, scan_warnings, region_summary, tags_fixed, deduped_count, checked_count = check_products(
             items, conn, dead_image_codes=set(dead_image_codes)
         )
         all_warnings = (img_warnings + scan_warnings)[:20]
@@ -572,7 +574,7 @@ def main() -> int:
             """,
             (
                 datetime.now(timezone.utc).isoformat(),
-                len(items),
+                checked_count,
                 len(deals),
                 swapped_cnt,
                 deduped_count,
@@ -585,7 +587,7 @@ def main() -> int:
         conn.commit()
 
         print(
-            f"[SUMMARY] checked={len(items)} in_stock={len(deals)} "
+            f"[SUMMARY] checked={checked_count} in_stock={len(deals)} "
             f"swapped={swapped_cnt} deduped={deduped_count} tags_fixed={tags_fixed} "
             f"drops={drops_cnt} dead_images={len(dead_image_codes)} "
             f"warnings={len(all_warnings)} regions={region_summary} sync_exit={rc}"
