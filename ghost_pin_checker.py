@@ -250,9 +250,10 @@ def run_ghost_check_and_notify(pin_url: str, title: str, board_url: str = "") ->
 
     try:
         from telegram_bot import notify_admin
+        safe_title = re.sub(r'([_*`\[\]])', r'\\\1', (title or "")[:60])
         notify_admin(
             f"{status_emoji} *Ghost Pin Detected!*\n\n"
-            f"Pin: *{title[:60]}*\n"
+            f"Pin: *{safe_title}*\n"
             f"Status: `{result['status']}`\n"
             f"Detail: {result['message']}\n\n"
             f"🔗 [View Pin]({pin_url})"

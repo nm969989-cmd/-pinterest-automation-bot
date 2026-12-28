@@ -97,7 +97,7 @@ def run_ghost_reviver(dry_run: bool = False) -> list[dict]:
             code = f"rv_{uuid.uuid4().hex[:6]}"
             try:
                 from amazon_search import generate_amazon_link
-                amazon_url = generate_amazon_link(anime, title=new_title)
+                amazon_url = generate_amazon_link(anime, title=new_title, wrap=False)
             except Exception:
                 amazon_url = f"https://www.amazon.com/s?k={anime.replace(' ', '+')}+anime+merch"
             bridge_url = f"{base_url}/p/{code}" if base_url else amazon_url

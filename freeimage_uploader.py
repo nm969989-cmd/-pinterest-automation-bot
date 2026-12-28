@@ -152,7 +152,9 @@ def post_to_freeimage(image_path: str,
             if res.status_code == 200:
                 try:
                     data = res.json()
-                    img_data = data.get("image", {})
+                    img_data = data.get("image") if isinstance(data, dict) else {}
+                    if not isinstance(img_data, dict):
+                        img_data = {}
                     viewer_url = img_data.get("url_viewer") or img_data.get("url_seo") or img_data.get("url")
                     if viewer_url:
                         logger.info(f"[Freeimage] Upload successful -> {viewer_url}")

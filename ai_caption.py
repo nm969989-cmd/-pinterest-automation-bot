@@ -12,6 +12,7 @@ import re
 import json
 import random
 import base64
+import threading
 import requests as http_requests
 from logger import get_logger
 
@@ -37,11 +38,24 @@ _VISION_MODELS = [
 ]
 
 _last_character_name = ""
+_char_name_local = threading.local()
+_char_name_lock = threading.Lock()
+
+
+def _set_last_character_name(value: str) -> None:
+    global _last_character_name
+    _char_name_local.value = value
+    with _char_name_lock:
+        _last_character_name = value
+
 
 def get_last_character_name() -> str:
-    """Returns the most recently AI-extracted character name, or empty string."""
-    global _last_character_name
-    return _last_character_name
+    """Returns the most recently AI-extracted character name for this thread, or fallback global."""
+    val = getattr(_char_name_local, "value", None)
+    if val is not None:
+        return val
+    with _char_name_lock:
+        return _last_character_name
 
 _VISION_PROMPT = (
     "You are a Pinterest content and safety expert specialising in anime merchandise marketing.\n"
@@ -119,7 +133,6 @@ def _inject_link(description_body, channel_name):
 
 def _parse_ai_response(raw, channel_name, caption=""):
     """Parse JSON from AI response, return (anime_name, title, description) or None."""
-    global _last_character_name
     if not raw or not isinstance(raw, str):
         return None
     try:
@@ -178,7 +191,7 @@ def _parse_ai_response(raw, channel_name, caption=""):
             title = f"{character} - {anime_name} Poster" if character else f"{anime_name} Aesthetic Poster"
 
         description = _inject_link(desc_body, channel_name)
-        _last_character_name = character
+        _set_last_character_name(character)
         logger.info(f"[AI] Anime: '{anime_name}' | Character: '{character}' | Title: '{title}'")
         return anime_name, title, description
     except Exception as e:
@@ -188,8 +201,7 @@ def _parse_ai_response(raw, channel_name, caption=""):
 
 def _fallback_generate(caption, channel_name):
     """Regex-based fallback. Always works, no API needed."""
-    global _last_character_name
-    _last_character_name = ""
+    _set_last_character_name("")
 
     from board_router import extract_canonical_anime_name
     clean_anime = extract_canonical_anime_name("", caption=caption)
@@ -256,9 +268,9 @@ def _openrouter_vision(image_path, caption, channel_name, api_key):
 
                 if res.status_code == 200:
                     res_json = res.json()
-                    choices = res_json.get('choices', [])
+                    choices = res_json.get('choices', []) if isinstance(res_json, dict) else []
                     raw = ""
-                    if choices and choices[0].get('message'):
+                    if choices and isinstance(choices[0], dict) and isinstance(choices[0].get('message'), dict):
                         msg = choices[0]['message']
                         c = msg.get('content')
                         if isinstance(c, list):
@@ -268,9 +280,6 @@ def _openrouter_vision(image_path, caption, channel_name, api_key):
                     result = _parse_ai_response(raw, channel_name, caption=caption)
                     if result:
                         logger.info(f"[VISION] Success with {model}!")
-                        del img_b64
-                        import gc
-                        gc.collect()
                         return result
                     logger.warning(f"[VISION] {model} returned unparseable JSON, trying next...")
                 elif res.status_code in (429, 503):
@@ -321,9 +330,9 @@ def _openrouter_text(caption, channel_name, api_key):
                 res = http_requests.post(_OPENROUTER_URL, json=payload, headers=headers, timeout=20)
                 if res.status_code == 200:
                     res_json = res.json()
-                    choices = res_json.get('choices', [])
+                    choices = res_json.get('choices', []) if isinstance(res_json, dict) else []
                     raw = ""
-                    if choices and choices[0].get('message'):
+                    if choices and isinstance(choices[0], dict) and isinstance(choices[0].get('message'), dict):
                         msg = choices[0]['message']
                         c = msg.get('content')
                         if isinstance(c, list):
@@ -352,9 +361,9 @@ def _gemini_vision(image_path, caption, channel_name, api_key):
         if _gemini_client is None:
             _gemini_client = _genai.Client(api_key=api_key)
         from PIL import Image
-        img = Image.open(image_path)
         prompt = _VISION_PROMPT.format(caption=caption or "(no caption)", channel_name=channel_name)
-        response = _gemini_client.models.generate_content(model=_GEMINI_MODEL, contents=[img, prompt])
+        with Image.open(image_path) as img:
+            response = _gemini_client.models.generate_content(model=_GEMINI_MODEL, contents=[img, prompt])
         raw = response.text if hasattr(response, 'text') else str(response)
         result = _parse_ai_response(raw, channel_name, caption=caption)
         if result:

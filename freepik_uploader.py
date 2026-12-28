@@ -28,7 +28,7 @@ import time
 import base64
 import ftplib
 import requests
-from PIL import Image, ExifTags
+from PIL import Image
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -232,7 +232,8 @@ def upload_to_freepik(
     # 2. Embed metadata into image so Freepik auto-populates title and tags
     processed_path = image_path
     try:
-        temp_dir = os.path.join(os.path.dirname(image_path), "processed")
+        base_dir = os.path.dirname(image_path)
+        temp_dir = base_dir if os.path.basename(base_dir).lower() == "processed" else os.path.join(base_dir, "processed")
         os.makedirs(temp_dir, exist_ok=True)
         temp_file = os.path.join(temp_dir, f"freepik_{os.path.basename(image_path)}")
         processed_path = embed_metadata_in_image(image_path, title, description, keywords, temp_file)

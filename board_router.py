@@ -289,9 +289,9 @@ def extract_canonical_anime_name(raw_name: str, caption: str = "") -> str:
     if raw_name:
         clean_raw = raw_name.lower().strip()
         for known in _SORTED_KNOWN_ANIME:
-            # Word boundary or substring match
+            # Word-boundary regex only for short keys (<= 5 chars) to prevent false hits
             pattern = r'(?:\b|[._\-])' + re.escape(known) + r'(?:\b|[._\-]|$)'
-            if re.search(pattern, clean_raw) or known in clean_raw:
+            if re.search(pattern, clean_raw) or (len(known) > 5 and known in clean_raw):
                 return known.title()
 
     # 3. If raw_name did not match, check caption if provided
@@ -299,7 +299,7 @@ def extract_canonical_anime_name(raw_name: str, caption: str = "") -> str:
         clean_cap = caption.lower().strip()
         for known in _SORTED_KNOWN_ANIME:
             pattern = r'(?:\b|[._\-])' + re.escape(known) + r'(?:\b|[._\-]|$)'
-            if re.search(pattern, clean_cap) or known in clean_cap:
+            if re.search(pattern, clean_cap) or (len(known) > 5 and known in clean_cap):
                 return known.title()
 
     # 4. If no taxonomy match, try to clean the raw_name

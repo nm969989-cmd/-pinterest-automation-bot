@@ -568,7 +568,12 @@ def exchange_deviantart_code(code: str, code_verifier: str, redirect_uri: str) -
     if resp.status_code != 200:
         return False, f"HTTP {resp.status_code}: {resp.text[:200]}"
 
-    t_data = resp.json()
+    try:
+        t_data = resp.json()
+    except ValueError:
+        return False, "Invalid JSON from DeviantArt token endpoint."
+    if not isinstance(t_data, dict):
+        return False, "Invalid JSON payload from DeviantArt token endpoint."
     acc = t_data.get("access_token", "")
     ref = t_data.get("refresh_token", "")
     if not acc:

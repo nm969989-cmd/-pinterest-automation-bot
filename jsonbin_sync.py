@@ -151,23 +151,49 @@ def build_state_payload() -> tuple[dict, int]:
             ).fetchall()
             if not (_exclude_secrets() and _SENSITIVE_KEY_RE.search(str(r[0] or "")))
         ]
-        # Tracked links (last 60 links for recent redirect continuity)
-        tracked = [
-            {
-                "code": r[0],
-                "target_url": r[1],
-                "anime_name": r[2],
-                "title": r[3],
-                "created_at": r[4],
-                "is_healed": r[5] or 0,
-                "heal_count": r[6] or 0,
-                "image_url": r[7] or "",
-            }
-            for r in conn.execute(
-                "SELECT code, target_url, anime_name, title, created_at, is_healed, heal_count, image_url "
+        # Tracked links (last 200 links including price/drop telemetry for /deals continuity)
+        try:
+            tl_rows = conn.execute(
+                "SELECT code, target_url, anime_name, title, created_at, is_healed, heal_count, image_url, "
+                "last_price, prev_price, is_price_drop, drop_pct, price_currency, last_checked_at "
                 "FROM tracked_links ORDER BY created_at DESC LIMIT 200"
             ).fetchall()
-        ]
+            tracked = [
+                {
+                    "code": r[0],
+                    "target_url": r[1],
+                    "anime_name": r[2],
+                    "title": r[3],
+                    "created_at": r[4],
+                    "is_healed": r[5] or 0,
+                    "heal_count": r[6] or 0,
+                    "image_url": r[7] or "",
+                    "last_price": r[8],
+                    "prev_price": r[9],
+                    "is_price_drop": r[10] or 0,
+                    "drop_pct": r[11] or 0.0,
+                    "price_currency": r[12] or "",
+                    "last_checked_at": r[13] or "",
+                }
+                for r in tl_rows
+            ]
+        except Exception:
+            tracked = [
+                {
+                    "code": r[0],
+                    "target_url": r[1],
+                    "anime_name": r[2],
+                    "title": r[3],
+                    "created_at": r[4],
+                    "is_healed": r[5] or 0,
+                    "heal_count": r[6] or 0,
+                    "image_url": r[7] or "",
+                }
+                for r in conn.execute(
+                    "SELECT code, target_url, anime_name, title, created_at, is_healed, heal_count, image_url "
+                    "FROM tracked_links ORDER BY created_at DESC LIMIT 200"
+                ).fetchall()
+            ]
         # Secondary platforms (keep last 25 items each for lightweight deduplication)
         arena = [
             {"filename": r[0], "block_id": r[1], "title": r[2], "image_url": r[3], "posted_at": r[4]}
@@ -640,26 +666,59 @@ def restore_db_from_cloud():
                     "INSERT OR REPLACE INTO bot_metadata (key, value) VALUES (?, ?)",
                     [(m.get("key",""), m.get("value","")) for m in metadata if m.get("key")]
                 )
-            # Restore tracked links
+            # Restore tracked links (including price/drop telemetry when columns exist)
             links = state.get("tracked_links", [])
             if links:
-                conn.executemany(
-                    "INSERT INTO tracked_links "
-                    "(code, target_url, anime_name, title, created_at, is_healed, heal_count, image_url) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(code) DO UPDATE SET "
-                    "target_url = excluded.target_url, "
-                    "is_healed = excluded.is_healed, "
-                    "heal_count = excluded.heal_count, "
-                    "image_url = COALESCE(NULLIF(excluded.image_url, ''), tracked_links.image_url)",
-                    [(l.get("code",""), l.get("target_url",""),
-                      l.get("anime_name",""), l.get("title",""),
-                      l.get("created_at") or "2000-01-01 00:00:00",
-                      l.get("is_healed", 0),
-                      l.get("heal_count", 0),
-                      l.get("image_url", ""))
-                     for l in links if l.get("code") and l.get("target_url")]
-                )
+                valid_links = [l for l in links if l.get("code") and l.get("target_url")]
+                try:
+                    conn.executemany(
+                        "INSERT INTO tracked_links "
+                        "(code, target_url, anime_name, title, created_at, is_healed, heal_count, image_url, "
+                        "last_price, prev_price, is_price_drop, drop_pct, price_currency, last_checked_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(code) DO UPDATE SET "
+                        "target_url = excluded.target_url, "
+                        "is_healed = excluded.is_healed, "
+                        "heal_count = excluded.heal_count, "
+                        "image_url = COALESCE(NULLIF(excluded.image_url, ''), tracked_links.image_url), "
+                        "last_price = COALESCE(excluded.last_price, tracked_links.last_price), "
+                        "prev_price = COALESCE(excluded.prev_price, tracked_links.prev_price), "
+                        "is_price_drop = CASE WHEN excluded.last_price IS NOT NULL THEN excluded.is_price_drop ELSE tracked_links.is_price_drop END, "
+                        "drop_pct = CASE WHEN excluded.last_price IS NOT NULL THEN excluded.drop_pct ELSE tracked_links.drop_pct END, "
+                        "price_currency = COALESCE(NULLIF(excluded.price_currency, ''), tracked_links.price_currency), "
+                        "last_checked_at = COALESCE(NULLIF(excluded.last_checked_at, ''), tracked_links.last_checked_at)",
+                        [(l.get("code",""), l.get("target_url",""),
+                          l.get("anime_name",""), l.get("title",""),
+                          l.get("created_at") or "2000-01-01 00:00:00",
+                          l.get("is_healed", 0),
+                          l.get("heal_count", 0),
+                          l.get("image_url", ""),
+                          l.get("last_price"),
+                          l.get("prev_price"),
+                          l.get("is_price_drop", 0),
+                          l.get("drop_pct", 0.0),
+                          l.get("price_currency", ""),
+                          l.get("last_checked_at", ""))
+                         for l in valid_links]
+                    )
+                except Exception:
+                    conn.executemany(
+                        "INSERT INTO tracked_links "
+                        "(code, target_url, anime_name, title, created_at, is_healed, heal_count, image_url) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(code) DO UPDATE SET "
+                        "target_url = excluded.target_url, "
+                        "is_healed = excluded.is_healed, "
+                        "heal_count = excluded.heal_count, "
+                        "image_url = COALESCE(NULLIF(excluded.image_url, ''), tracked_links.image_url)",
+                        [(l.get("code",""), l.get("target_url",""),
+                          l.get("anime_name",""), l.get("title",""),
+                          l.get("created_at") or "2000-01-01 00:00:00",
+                          l.get("is_healed", 0),
+                          l.get("heal_count", 0),
+                          l.get("image_url", ""))
+                         for l in valid_links]
+                    )
 
             # Restore Are.na posts
             arena_posts = state.get("arena_posts", [])

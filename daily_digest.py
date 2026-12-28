@@ -156,8 +156,11 @@ def build_daily_digest_message(date_str: str = None) -> str:
     # 4. Render Free-Tier Health
     try:
         from crash_protection import get_memory_mb, get_disk_usage_mb
-        mem_mb = round(get_memory_mb(), 1)
-        disk_mb = round(get_disk_usage_mb("downloads") + get_disk_usage_mb("processed"), 1)
+        raw_mem = get_memory_mb()
+        raw_dl = get_disk_usage_mb("downloads")
+        raw_pr = get_disk_usage_mb("processed")
+        mem_mb = round(float(raw_mem or 0.0), 1)
+        disk_mb = round(float(raw_dl or 0.0) + float(raw_pr or 0.0), 1)
         mem_pct = round((mem_mb / 512.0) * 100, 1) if mem_mb > 0 else 0.0
         mem_status = "🟢" if mem_mb < 350 else ("🟡" if mem_mb < 450 else "🔴 HIGH")
     except Exception as e:

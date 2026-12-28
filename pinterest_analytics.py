@@ -225,6 +225,9 @@ def get_top_pins(days: int = 7, metric: str = "visits", limit: int = 5) -> list[
             datetime.datetime.utcnow() - datetime.timedelta(days=days)
         ).strftime("%Y-%m-%d %H:%M:%S")
 
+        sort_key = metric if metric in ("visits", "clicks", "ctr") else "visits"
+        fetch_limit = limit if sort_key == "visits" else max(limit * 10, 100)
+
         with _get_conn() as conn:
             rows = conn.execute("""
                 SELECT bv.code, bv.anime_name, bv.title,
@@ -239,7 +242,7 @@ def get_top_pins(days: int = 7, metric: str = "visits", limit: int = 5) -> list[
                 GROUP BY bv.code
                 ORDER BY visits DESC
                 LIMIT ?
-            """, (cutoff, cutoff, limit)).fetchall()
+            """, (cutoff, cutoff, fetch_limit)).fetchall()
 
         results = [
             {
@@ -253,9 +256,8 @@ def get_top_pins(days: int = 7, metric: str = "visits", limit: int = 5) -> list[
             }
             for r in rows
         ]
-        sort_key = metric if metric in ("visits", "clicks", "ctr") else "visits"
         results.sort(key=lambda item: item[sort_key], reverse=True)
-        return results
+        return results[:limit]
     except Exception as e:
         logger.error(f"[Analytics] get_top_pins failed: {e}")
         return []
