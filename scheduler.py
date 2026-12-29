@@ -990,6 +990,42 @@ class PinScheduler:
                         )
                         self._instabox_anomaly_thread.start()
 
+                    # Daily peak-hour funnel smoke test (19:00–19:09 IST, 5-min retry cooldown, max 1 alert/day)
+                    _ism = getattr(self, "_instabox_smoke_thread", None)
+                    try:
+                        _last_sm_try = float(get_metadata("last_smoke_test_try_ts", "0") or 0)
+                    except ValueError:
+                        _last_sm_try = 0.0
+                    if (
+                        ist_dt.hour == 19
+                        and 0 <= ist_dt.minute < 10
+                        and get_metadata("last_smoke_test_date", "") != _today_ib
+                        and (now_ts_loop - _last_sm_try) >= 300.0
+                        and not (_ism and _ism.is_alive())
+                    ):
+                        set_metadata("last_smoke_test_try_ts", str(now_ts_loop))
+
+                        def _daily_ib_smoke(_day=_today_ib):
+                            try:
+                                from instabox_bridge import run_funnel_smoke
+                                from telegram_bot import notify_admin
+                                res = run_funnel_smoke(timeout_sec=60)
+                                if res.get("ok"):
+                                    set_metadata("last_smoke_test_date", _day)
+                                elif get_metadata("last_smoke_test_alert_date", "") != _day:
+                                    set_metadata("last_smoke_test_alert_date", _day)
+                                    notify_admin(
+                                        f"Funnel Smoke Test Alert:\n"
+                                        f"{(res.get('stdout') or res.get('error') or '')[:1000]}"
+                                    )
+                            except Exception as _se:
+                                logger.warning(f"[InstaBox Smoke] Failed: {_se}")
+
+                        self._instabox_smoke_thread = threading.Thread(
+                            target=_daily_ib_smoke, daemon=True, name="DailyInstaBoxSmoke"
+                        )
+                        self._instabox_smoke_thread.start()
+
                     # One-time notification when Involve Asia API credentials become live (6h cooldown)
                     _ia_t = getattr(self, "_ia_thread", None)
                     try:

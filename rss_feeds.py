@@ -76,20 +76,31 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
             try:
                 rows = conn.execute(
                     "SELECT code, anime_name, title, image_url, created_at, "
-                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0) "
+                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), "
+                    "COALESCE(is_lowest_30d, 0) "
                     "FROM tracked_links "
                     "WHERE image_url IS NOT NULL AND image_url != '' "
                     "ORDER BY is_price_drop DESC, created_at DESC LIMIT ?",
                     (fetch_limit,),
                 ).fetchall()
             except Exception:
-                rows = conn.execute(
-                    "SELECT code, anime_name, title, image_url, created_at, 0, 0 "
-                    "FROM tracked_links "
-                    "WHERE image_url IS NOT NULL AND image_url != '' "
-                    "ORDER BY created_at DESC LIMIT ?",
-                    (fetch_limit,),
-                ).fetchall()
+                try:
+                    rows = conn.execute(
+                        "SELECT code, anime_name, title, image_url, created_at, "
+                        "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), 0 "
+                        "FROM tracked_links "
+                        "WHERE image_url IS NOT NULL AND image_url != '' "
+                        "ORDER BY is_price_drop DESC, created_at DESC LIMIT ?",
+                        (fetch_limit,),
+                    ).fetchall()
+                except Exception:
+                    rows = conn.execute(
+                        "SELECT code, anime_name, title, image_url, created_at, 0, 0, 0 "
+                        "FROM tracked_links "
+                        "WHERE image_url IS NOT NULL AND image_url != '' "
+                        "ORDER BY created_at DESC LIMIT ?",
+                        (fetch_limit,),
+                    ).fetchall()
     except Exception as e:
         logger.debug(f"[RSS] Query failed: {e}")
         rows = []
@@ -105,6 +116,7 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
         )
         is_drop = bool(row[5]) if len(row) > 5 else False
         drop_pct = float(row[6] or 0) if len(row) > 6 else 0.0
+        is_lowest_30d = bool(row[7]) if len(row) > 7 else False
         if not image_url.startswith(("http://", "https://")):
             continue
         if g_filter and classify_pin_genre(anime_name, title) != g_filter:
@@ -113,10 +125,14 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
         link_url = f"{base}/p/{code}"
         display_title = _clean_xml_text(title)
         desc_suffix = "Curated 4K anime wallpaper & merch hub."
-        if is_drop and drop_pct >= 15 and not display_title.startswith("[Price Drop"):
+        if is_drop and drop_pct >= 15 and not display_title.startswith(("[Price Drop", "[Lowest in 30d")):
             pct_int = int(round(drop_pct))
-            display_title = f"[Price Drop -{pct_int}%] {display_title}"
-            desc_suffix = f"Verified price drop (-{pct_int}%)! Curated 4K anime wallpaper & merch hub."
+            if is_lowest_30d:
+                display_title = f"[Lowest in 30d -{pct_int}%] {display_title}"
+                desc_suffix = f"Lowest price in 30 days (-{pct_int}%)! Curated 4K anime wallpaper & merch hub."
+            else:
+                display_title = f"[Price Drop -{pct_int}%] {display_title}"
+                desc_suffix = f"Verified price drop (-{pct_int}%)! Curated 4K anime wallpaper & merch hub."
         safe_title = _html.escape(display_title[:100])
         safe_desc = _html.escape(_clean_xml_text(f"{anime_name} — {title}. {desc_suffix}"))
         safe_link = _html.escape(_clean_xml_text(link_url))
@@ -177,15 +193,27 @@ def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
             try:
                 rows = conn.execute(
                     "SELECT code, anime_name, title, image_url, created_at, "
-                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0) "
+                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), "
+                    "COALESCE(is_lowest_30d, 0) "
                     "FROM tracked_links "
                     "WHERE image_url IS NOT NULL AND image_url != '' "
                     "AND COALESCE(is_price_drop, 0) = 1 AND COALESCE(drop_pct, 0) >= 15 "
-                    "ORDER BY drop_pct DESC, created_at DESC LIMIT ?",
+                    "ORDER BY is_lowest_30d DESC, drop_pct DESC, created_at DESC LIMIT ?",
                     (limit,),
                 ).fetchall()
             except Exception:
-                rows = []
+                try:
+                    rows = conn.execute(
+                        "SELECT code, anime_name, title, image_url, created_at, "
+                        "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), 0 "
+                        "FROM tracked_links "
+                        "WHERE image_url IS NOT NULL AND image_url != '' "
+                        "AND COALESCE(is_price_drop, 0) = 1 AND COALESCE(drop_pct, 0) >= 15 "
+                        "ORDER BY drop_pct DESC, created_at DESC LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+                except Exception:
+                    rows = []
     except Exception as e:
         logger.debug(f"[RSS-Drops] Query failed: {e}")
         rows = []
@@ -200,18 +228,23 @@ def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
             row[4],
         )
         drop_pct = float(row[6] or 0) if len(row) > 6 else 0.0
+        is_lowest_30d = bool(row[7]) if len(row) > 7 else False
         if not image_url.startswith(("http://", "https://")) or drop_pct < 15:
             continue
 
         pct_int = int(round(drop_pct))
         link_url = f"{base}/p/{code}"
         raw_title = _clean_xml_text(title)
-        if not raw_title.startswith("[Price Drop"):
-            raw_title = f"[Price Drop -{pct_int}%] {raw_title}"
+        if not raw_title.startswith(("[Price Drop", "[Lowest in 30d")):
+            if is_lowest_30d:
+                raw_title = f"[Lowest in 30d -{pct_int}%] {raw_title}"
+            else:
+                raw_title = f"[Price Drop -{pct_int}%] {raw_title}"
         safe_title = _html.escape(raw_title[:100])
+        drop_label = "Lowest price in 30 days" if is_lowest_30d else "Verified price drop"
         safe_desc = _html.escape(
             _clean_xml_text(
-                f"{anime_name} — {title}. Verified price drop (-{pct_int}%)! Curated anime merch deal."
+                f"{anime_name} — {title}. {drop_label} (-{pct_int}%)! Curated anime merch deal."
             )
         )
         safe_link = _html.escape(_clean_xml_text(link_url))

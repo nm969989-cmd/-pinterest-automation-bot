@@ -260,6 +260,12 @@ def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeou
     machine_id = _get_machine_id()
     base = _get_app_base()
 
+    try:
+        import runtime_config
+        ek_url = runtime_config.get_effective_earnkaro_url() or "__CLEARED__"
+    except Exception:
+        ek_url = (os.environ.get("EARNKARO_IN_URL") or "").strip()
+
     envs = {
         "APP_BASE_URL": base,
         "RENDER_BASE_URL": base,
@@ -268,6 +274,7 @@ def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeou
         "RENDER_BACKUP_URL": f"{base}/api/backup_export",
         "RENDER_RESTORE_URL": f"{base}/api/restore_backup",
         "SYNC_API_TOKEN": sync_token,
+        "EARNKARO_IN_URL": ek_url,
         "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
         "AMAZON_AFFILIATE_TAG_US": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
         "AMAZON_AFFILIATE_TAG_IN": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "animeasthet06-21").strip(),
@@ -343,3 +350,8 @@ def run_title_cleaner(timeout_sec: int = 90) -> dict:
 def run_ad_check(timeout_sec: int = 60) -> dict:
     """Run headless Chromium ad-slot health check on /deals."""
     return _exec_worker_script("ad_checker.py", timeout_sec=timeout_sec)
+
+
+def run_funnel_smoke(timeout_sec: int = 60) -> dict:
+    """Run headless Chromium funnel smoke test on a live /p/<code> bridge page."""
+    return _exec_worker_script("funnel_smoke.py", timeout_sec=timeout_sec)

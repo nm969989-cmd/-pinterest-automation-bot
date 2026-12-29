@@ -181,6 +181,7 @@ def init_db():
             "prev_price REAL",
             "is_price_drop INTEGER DEFAULT 0",
             "drop_pct REAL DEFAULT 0",
+            "is_lowest_30d INTEGER DEFAULT 0",
             "price_currency TEXT DEFAULT ''",
             "price_updated_at TIMESTAMP",
         ]:

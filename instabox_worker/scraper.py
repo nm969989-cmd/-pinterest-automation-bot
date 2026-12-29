@@ -143,6 +143,32 @@ def get_previous_price(conn: sqlite3.Connection, target_url: str):
     return row[0] if row else None
 
 
+def get_price_stats(conn: sqlite3.Connection, target_url: str) -> tuple:
+    """
+    Return (high_price, low_price, prev_price, sample_count, window_days)
+    over the last 30 days of price_history, falling back to 7 days if <2 samples.
+    """
+    prev_price = get_previous_price(conn, target_url)
+    for window_days in (30, 7):
+        row = conn.execute(
+            """
+            SELECT MAX(price), MIN(price), COUNT(price) FROM price_history
+            WHERE target_url = ? AND price IS NOT NULL AND price > 0
+              AND checked_at >= datetime('now', ?)
+            """,
+            (target_url, f"-{window_days} days"),
+        ).fetchone()
+        if row and int(row[2] or 0) >= 2:
+            return (
+                float(row[0]) if row[0] is not None else None,
+                float(row[1]) if row[1] is not None else None,
+                prev_price,
+                int(row[2] or 0),
+                window_days,
+            )
+    return (prev_price, prev_price, prev_price, 1 if prev_price else 0, 7)
+
+
 def parse_price_value(raw: str):
     cleaned = (raw or "").strip()
     if not cleaned:
@@ -414,7 +440,7 @@ def check_products(
                     pat in lower for pat in OUT_OF_STOCK_PATTERNS
                 )
                 price, price_currency = extract_price_and_currency(page, body_text)
-                prev_price = get_previous_price(conn, url)
+                high_price, low_price, prev_price, sample_count, window_days = get_price_stats(conn, url)
 
                 conn.execute(
                     """
@@ -425,14 +451,25 @@ def check_products(
                 )
                 conn.commit()
 
+                ref_price = high_price if (high_price and sample_count >= 2) else prev_price
                 drop_pct = 0.0
-                if prev_price and price and prev_price > 0 and price < prev_price:
-                    drop_pct = round(((prev_price - price) / prev_price) * 100.0, 1)
+                if ref_price and price and ref_price > 0 and price < ref_price:
+                    drop_pct = round(((ref_price - price) / ref_price) * 100.0, 1)
                 is_drop = drop_pct >= PRICE_DROP_THRESHOLD
+                is_lowest_30d = bool(
+                    window_days == 30
+                    and low_price is not None
+                    and price is not None
+                    and price <= low_price
+                    and sample_count >= 2
+                )
+                if is_drop:
+                    tag = "Lowest in 30d" if is_lowest_30d else f"{window_days}d high"
+                    print(f"[DROP_30D] {anime} | -{drop_pct:.1f}% vs {tag} ({ref_price} -> {price})")
 
                 print(
                     f"[CHECK] {anime} | {region.upper()} | status={status} | in_stock={in_stock} "
-                    f"| price={price} | prev={prev_price} | drop={drop_pct}% | dup={is_duplicate_asin} | {load_ms}ms"
+                    f"| price={price} | ref={ref_price} ({window_days}d) | drop={drop_pct}% | dup={is_duplicate_asin} | {load_ms}ms"
                 )
 
                 oos_hits, vel_checks = get_stock_velocity(conn, url, window=5)
@@ -456,9 +493,10 @@ def check_products(
                         "replacement_image_url": replacement_img,
                         "price": price,
                         "price_currency": price_currency,
-                        "prev_price": prev_price,
+                        "prev_price": ref_price,
                         "is_price_drop": is_drop,
                         "drop_pct": drop_pct,
+                        "is_lowest_30d": is_lowest_30d,
                         "in_stock": True,
                         "swapped": False,
                         "tag_fixed": was_tag_fixed,

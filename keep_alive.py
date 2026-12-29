@@ -1749,6 +1749,7 @@ def api_sync_deals():
             if price_num and prev_num and prev_num > 0 and price_num < prev_num:
                 drop_pct = round(((prev_num - price_num) / prev_num) * 100.0, 1)
             is_drop = 1 if drop_pct >= 15.0 else 0
+            is_lowest_30d = 1 if (is_drop and bool(item.get("is_lowest_30d"))) else 0
 
             if code:
                 with _get_conn() as conn:
@@ -1774,17 +1775,25 @@ def api_sync_deals():
                             try:
                                 conn.execute(
                                     "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
-                                    "is_price_drop = ?, drop_pct = ?, price_currency = ?, "
+                                    "is_price_drop = ?, drop_pct = ?, is_lowest_30d = ?, price_currency = ?, "
                                     "price_updated_at = CURRENT_TIMESTAMP WHERE code = ?",
-                                    (price_num, prev_num, is_drop, drop_pct, price_currency, code),
+                                    (price_num, prev_num, is_drop, drop_pct, is_lowest_30d, price_currency, code),
                                 )
                             except Exception:
-                                conn.execute(
-                                    "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
-                                    "is_price_drop = ?, drop_pct = ?, price_updated_at = CURRENT_TIMESTAMP "
-                                    "WHERE code = ?",
-                                    (price_num, prev_num, is_drop, drop_pct, code),
-                                )
+                                try:
+                                    conn.execute(
+                                        "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
+                                        "is_price_drop = ?, drop_pct = ?, price_currency = ?, "
+                                        "price_updated_at = CURRENT_TIMESTAMP WHERE code = ?",
+                                        (price_num, prev_num, is_drop, drop_pct, price_currency, code),
+                                    )
+                                except Exception:
+                                    conn.execute(
+                                        "UPDATE tracked_links SET last_price = ?, prev_price = ?, "
+                                        "is_price_drop = ?, drop_pct = ?, price_updated_at = CURRENT_TIMESTAMP "
+                                        "WHERE code = ?",
+                                        (price_num, prev_num, is_drop, drop_pct, code),
+                                    )
                         if replacement_img.startswith(("https://", "http://")):
                             conn.execute(
                                 "UPDATE tracked_links SET image_url = ?, last_checked_at = CURRENT_TIMESTAMP "
@@ -1802,7 +1811,8 @@ def api_sync_deals():
                             )
                         conn.commit()
                     if is_drop:
-                        price_drops.append(f"{anime_name}: -{int(round(drop_pct))}% ({prev_num:.2f} -> {price_num:.2f})")
+                        low_tag = " (Lowest in 30d)" if is_lowest_30d else ""
+                        price_drops.append(f"{anime_name}: -{int(round(drop_pct))}%{low_tag} ({prev_num:.2f} -> {price_num:.2f})")
                     continue
             replacement_img = str(item.get("replacement_image_url") or "").strip()
             create_tracked_link(target_url, anime_name=anime_name, title=matched_title or title, image_url=replacement_img or image_url)

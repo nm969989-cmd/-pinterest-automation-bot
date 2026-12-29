@@ -12,12 +12,89 @@ import os
 import re
 import sqlite3
 import sys
+import urllib.parse
 from pathlib import Path
 import requests
 
 DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
 DB_PATH = os.environ.get("DB_PATH", "/data/anime_deals/prices.db")
 FEED_CODE_RE = re.compile(r"/p/([A-Za-z0-9_.-]+)")
+DEFAULT_EARNKARO_URL = "https://fktr.in/9VWVvVb"
+ALLOWED_IN_DOMAINS = ("flipkart.com", "myntra.com", "ajio.com", "ekaro.in", "fktr.in")
+
+
+def _host_allowed(url: str) -> bool:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return any(host == d or host.endswith(f".{d}") for d in ALLOWED_IN_DOMAINS)
+
+
+def check_indian_affiliate_links() -> list[str]:
+    """
+    Follow up to 4 hops on EarnKaro/India short links (never loops silently)
+    and verify each resolves to HTTP < 400 on an allowed Indian merchant domain.
+    """
+    issues: list[str] = []
+    raw_primary = (os.environ.get("EARNKARO_IN_URL") or DEFAULT_EARNKARO_URL).strip()
+    urls: list[str] = []
+    if raw_primary and raw_primary != "__CLEARED__":
+        urls.append(raw_primary)
+    extra = (os.environ.get("EXTRA_IN_SHORT_LINKS") or "").strip()
+    if extra:
+        for part in extra.split(","):
+            u = part.strip()
+            if u and u not in urls:
+                urls.append(u)
+
+    for start_url in urls:
+        if not start_url.startswith(("http://", "https://")):
+            issues.append(f"Invalid IN short link URL: {start_url}")
+            continue
+        cur = start_url
+        seen: set[str] = set()
+        ok = False
+        reason = ""
+        for _ in range(4):
+            if cur in seen:
+                reason = "redirect loop"
+                break
+            seen.add(cur)
+            try:
+                r = requests.get(
+                    cur,
+                    allow_redirects=False,
+                    timeout=10,
+                    stream=True,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; AnimanoizingCheck/1.0)"},
+                )
+                status = r.status_code
+                loc = r.headers.get("Location") or ""
+                r.close()
+                if status in (301, 302, 303, 307, 308) and loc:
+                    nxt = urllib.parse.urljoin(cur, loc)
+                    cur = nxt
+                    continue
+                if 200 <= status < 400:
+                    if _host_allowed(cur):
+                        ok = True
+                    else:
+                        reason = f"unexpected final host: {urllib.parse.urlparse(cur).hostname or cur}"
+                else:
+                    reason = f"HTTP {status}"
+                break
+            except Exception as exc:
+                reason = str(exc)
+                break
+        else:
+            if _host_allowed(cur):
+                ok = True
+            else:
+                reason = f"too many redirects (at {cur[:80]})"
+
+        if ok:
+            print(f"[OK] IN affiliate link {start_url} -> {urllib.parse.urlparse(cur).hostname or cur}")
+        else:
+            issues.append(f"IN affiliate link broken ({start_url}): {reason}")
+    return issues
 
 
 def scan_anomalies(base_url: str) -> dict:
@@ -96,6 +173,9 @@ def scan_anomalies(base_url: str) -> dict:
                 print(f"[OK] InstaBox recent warnings={total_w} across {len(rows)} run(s)")
         except Exception as exc:
             print(f"[WARN] Could not inspect run_history: {exc}")
+
+    # Check EarnKaro / Indian short-links health
+    issues.extend(check_indian_affiliate_links())
 
     ok = len(issues) == 0
     for issue in issues:
