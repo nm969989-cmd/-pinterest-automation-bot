@@ -180,8 +180,6 @@ services:
         sync: false
       - key: INSTABOX_MACHINE_ID
         sync: false
-      - key: ADSTERRA_API_TOKEN
-        sync: false
 
 
 

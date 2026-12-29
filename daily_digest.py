@@ -159,16 +159,6 @@ def build_daily_digest_message(date_str: str = None) -> str:
                     )
         except Exception:
             pass
-        try:
-            from adsterra_stats import has_api_token, fetch_adsterra_stats
-            if has_api_token():
-                ad = fetch_adsterra_stats(days=7)
-                if ad.get("ok"):
-                    real_parts.append(
-                        f"Adsterra (7d): ${ad['revenue']:.4f} USD ({ad['impressions']} impr · {ad['clicks']} clicks)"
-                    )
-        except Exception:
-            pass
         if real_parts:
             est_rev_str = " | ".join(real_parts)
 

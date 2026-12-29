@@ -145,25 +145,6 @@ def build_revenue_dashboard(days: int = 30) -> str:
     except Exception:
         lines.append("  • <i>Unavailable</i>")
 
-    lines.append("")
-    lines.append(f"📺 <b>Adsterra Live Earnings ({days}d)</b>")
-    try:
-        from adsterra_stats import has_api_token, fetch_adsterra_stats
-        if has_api_token():
-            ad = fetch_adsterra_stats(days=days)
-            if ad.get("ok"):
-                lines.append(
-                    f"  • Impressions: <b>{ad['impressions']}</b> | "
-                    f"Clicks: <b>{ad['clicks']}</b> | "
-                    f"Revenue: <b>${ad['revenue']:.4f} USD</b>"
-                )
-            else:
-                lines.append(f"  • Status: <i>{_html.escape(str(ad.get('error', 'Unavailable')))}</i>")
-        else:
-            lines.append("  • Add <code>ADSTERRA_API_TOKEN</code> on Render for live ad stats.")
-    except Exception:
-        lines.append("  • <i>Unavailable</i>")
-
     try:
         from runtime_config import (
             get_effective_earnkaro_url,

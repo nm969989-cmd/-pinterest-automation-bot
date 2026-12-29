@@ -558,7 +558,6 @@ def _build_accounts_message(
         f"• {'🟢' if _rc.get_effective_extrape_url() else '⚪'} ExtraPe India: {'ON' if _rc.get_effective_extrape_url() else 'Not Set'} · /setextrape",
         f"• {'🟢' if _rc.get_effective_impact_url() else '⚪'} Impact/Global: {'ON' if _rc.get_effective_impact_url() else 'Not Set'} · /setimpact",
         f"• {'🟢' if os.getenv('FLIPBOARD_MAGAZINE_URL') else '🟡'} Flipboard RSS: <a href=\"{_esc(app_base_url)}/feed.xml\">/feed.xml</a> · <a href=\"{_esc(app_base_url)}/feed/drops.xml\">/feed/drops.xml</a> · <a href=\"https://flipboard.com/\">Flipboard</a>",
-        f"• {'🟢' if os.getenv('ADSTERRA_API_TOKEN') else '⚪'} Adsterra API: {'Live' if os.getenv('ADSTERRA_API_TOKEN') else 'Not Set'} · <a href=\"https://beta.publishers.adsterra.com/statistics\">Stats</a>",
         f"• {'🟢' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else '⚪'} InstaBox Worker: {'Configured' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else 'Not Set'} · /instabox",
         f"• Bridge &amp; Ad Linker: {'🟢 Showcase ON (/p/)' if bridge_on else '⚪ Direct (/r/)'} · Ad Slot: {'🟢 Active' if ad_slot_on else '⚪ Optional'}",
         f"• AI Captions: <code>{_esc(ai_display)}</code> · <a href=\"https://openrouter.ai/activity\">OpenRouter</a>",
@@ -1072,18 +1071,6 @@ async def cmd_clicks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     except Exception:
         pass
 
-    ad_line = "  • Adsterra (30d) : Add ADSTERRA_API_TOKEN on Render"
-    try:
-        from adsterra_stats import has_api_token, fetch_adsterra_stats
-        if has_api_token():
-            ad = fetch_adsterra_stats(days=30)
-            if ad.get("ok"):
-                ad_line = f"  • Adsterra (30d) : ${ad['revenue']:.4f} USD ({ad['impressions']} impr · {ad['clicks']} clicks)"
-            else:
-                ad_line = f"  • Adsterra (30d) : {ad.get('error', 'Unavailable')}"
-    except Exception:
-        pass
-
     ek_line = "  • EarnKaro (IN) : Check https://earnkaro.com/my-earnings"
     try:
         from database import get_merchant_click_counts
@@ -1132,7 +1119,6 @@ async def cmd_clicks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         f"{by_m_str}\n\n"
         f"💰 Real Earnings (No Estimates):\n"
         f"{ia_line}\n"
-        f"{ad_line}\n"
         f"{ek_line}\n"
         f"    (Pays per delivered order, ₹0/click — https://earnkaro.com/my-earnings)\n"
         f"  • Amazon US : https://affiliate-program.amazon.com\n"
