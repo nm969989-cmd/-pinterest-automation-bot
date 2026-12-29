@@ -48,14 +48,18 @@ def home():
     except Exception as e:
         logger.debug(f"[KeepAlive] get_effective_domain_verify failed: {e}")
     accept = (request.headers.get("Accept") or "").lower()
-    if verify_token and "application/json" not in accept:
-        safe_tok = _html.escape(verify_token, quote=True)
+    if "application/json" not in accept:
+        p_meta = ""
+        if verify_token:
+            safe_tok = _html.escape(verify_token, quote=True)
+            p_meta = f"<meta name='p:domain_verify' content='{safe_tok}' />"
         html_home = (
             "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8' />"
-            f"<meta name='p:domain_verify' content='{safe_tok}' />"
+            '<meta name="cuelinks-verification" content="VERIFY-CL-UQH1XXPZ">'
+            f"{p_meta}"
             "<title>Animanoizing</title></head>"
             f"<body><h1>Animanoizing</h1><p>Status: OK · Uptime: {h}h {m}m</p>"
-            "<p><a href='/feed.xml'>RSS Feed</a> · <a href='/privacy'>Privacy Policy</a></p>"
+            "<p><a href='/feed.xml'>RSS Feed</a> · <a href='/deals'>Deals</a> · <a href='/privacy'>Privacy Policy</a></p>"
             "</body></html>"
         )
         return html_home, 200, {"Content-Type": "text/html; charset=utf-8"}
