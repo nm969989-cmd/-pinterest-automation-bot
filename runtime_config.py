@@ -25,6 +25,7 @@ KEY_DOMAIN_VERIFY        = "runtime_pinterest_domain_verify"
 KEY_ALIEXPRESS_URL       = "runtime_aliexpress_url"
 KEY_SHOPEE_URL_PREFIX    = "runtime_shopee_url_"
 KEY_KOFI_URL             = "runtime_kofi_url"
+KEY_EARNKARO_IN_URL      = "runtime_earnkaro_in_url"
 
 IFTTT_FREE_MONTHLY_CREDITS = 1000
 IFTTT_CREDITS_PER_PIN = 40  # 20 trigger + 20 action
@@ -165,6 +166,16 @@ def get_effective_kofi_url() -> str:
     if override:
         return override
     return (getattr(config, "KOFI_PACK_URL", "") or os.getenv("KOFI_PACK_URL", "")).strip()
+
+
+def get_effective_earnkaro_url() -> str:
+    """Return active EarnKaro India-only profit link (Telegram override first, else env/config)."""
+    override = get_setting(KEY_EARNKARO_IN_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "EARNKARO_IN_URL", "") or os.getenv("EARNKARO_IN_URL", "")).strip()
 
 
 def get_ifttt_max_pins_per_day() -> int:

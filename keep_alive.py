@@ -300,6 +300,16 @@ def redirect_link(code):
                 return redirect(shopee_url, code=302)
             # Fall back to Amazon below if Shopee offer URL is not configured
 
+        elif merchant == "earnkaro":
+            try:
+                from runtime_config import get_effective_earnkaro_url
+                ek_url = get_effective_earnkaro_url()
+            except Exception:
+                ek_url = os.getenv("EARNKARO_IN_URL", "").strip()
+            if ek_url and ek_url.startswith(("http://", "https://")):
+                return redirect(ek_url, code=302)
+            # Fall back to Amazon below if EarnKaro link is not configured
+
         elif merchant == "ad":
             import config as _cfg
             try:
@@ -570,6 +580,26 @@ def bridge_page(code):
           </span>
         </a>"""
 
+    earnkaro_btn_html = ""
+    if is_india:
+        try:
+            from runtime_config import get_effective_earnkaro_url
+            raw_ek = get_effective_earnkaro_url()
+        except Exception:
+            raw_ek = os.getenv("EARNKARO_IN_URL", "").strip()
+        if raw_ek and raw_ek.startswith(("http://", "https://")):
+            ek_cta = f"{base}/r/{encoded_code}?m=earnkaro" if base else raw_ek
+            safe_ek_cta = _html.escape(ek_cta, quote=True)
+            earnkaro_btn_html = f"""
+        <!-- EarnKaro India (Flipkart / Indian Deals) -->
+        <a class="btn-option btn-earnkaro" href="{safe_ek_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🇮🇳</span>
+          <span class="btn-text">
+            <span class="btn-title">Shop Anime Deals on Flipkart (₹)</span>
+            <span class="btn-sub">India Shipping · COD, UPI &amp; Bank Offers</span>
+          </span>
+        </a>"""
+
     wallpaper_cta = f"{base}/dl/{encoded_code}" if base else f"/dl/{encoded_code}"
     safe_wallpaper_cta = _html.escape(wallpaper_cta, quote=True)
 
@@ -657,6 +687,8 @@ def bridge_page(code):
         </a>"""
     if country in ("MY", "SG", "PH", "ID"):
         secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
+    elif is_india:
+        secondary_merchants_html = f"{earnkaro_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
     else:
         secondary_merchants_html = f"{aliexpress_btn_html}\n{shopee_btn_html}\n{displate_btn_html}"
 
@@ -832,6 +864,11 @@ def bridge_page(code):
     .btn-shopee {{
       background: linear-gradient(135deg, #fb5533, #ee4d2d);
       box-shadow: 0 8px 24px rgba(238,77,45,.30);
+    }}
+    /* Merchant 5: EarnKaro India */
+    .btn-earnkaro {{
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      box-shadow: 0 8px 24px rgba(22,163,74,.28);
     }}
     /* Option 3: Wallpaper */
     .btn-wallpaper {{

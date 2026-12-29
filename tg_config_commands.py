@@ -201,10 +201,33 @@ def make_config_handlers(is_admin_fn):
         runtime_config.set_setting(runtime_config.KEY_KOFI_URL, val)
         await update.message.reply_text(f"✅ Live Ko-fi link updated!\n{val}")
 
+    async def cmd_setearnkaro(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_earnkaro_url() or "(not set)"
+            await update.message.reply_text(
+                f"🇮🇳 Current EarnKaro India link:\n{cur}\n\n"
+                "Usage:\n/setearnkaro https://ekaro.in/...\n/setearnkaro clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_EARNKARO_IN_URL, "__CLEARED__")
+            await update.message.reply_text("✅ EarnKaro India link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_EARNKARO_IN_URL, val)
+        await update.message.reply_text(f"✅ Live EarnKaro India link updated!\n{val}")
+
     return [
         ("setad", cmd_setad),
         ("setali", cmd_setali),
         ("setshopee", cmd_setshopee),
+        ("setearnkaro", cmd_setearnkaro),
         ("setkofi", cmd_setkofi),
         ("setwebhook", cmd_setwebhook),
         ("setfallback", cmd_setfallback),
