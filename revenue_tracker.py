@@ -140,7 +140,7 @@ def build_revenue_dashboard(days: int = 30) -> str:
             else:
                 lines.append(f"  • Status: _{ia.get('error', 'Unavailable')}_")
         else:
-            lines.append("  • _Add `INVOLVE_ASIA_API_KEY` & `INVOLVE_ASIA_API_SECRET` on Render for live commissions._")
+            lines.append("  • Add `INVOLVE_ASIA_API_KEY` & `INVOLVE_ASIA_API_SECRET` on Render for live commissions.")
     except Exception:
         lines.append("  • _Unavailable_")
 
@@ -159,7 +159,7 @@ def build_revenue_dashboard(days: int = 30) -> str:
             else:
                 lines.append(f"  • Status: _{ad.get('error', 'Unavailable')}_")
         else:
-            lines.append("  • _Add `ADSTERRA_API_TOKEN` on Render for live ad stats._")
+            lines.append("  • Add `ADSTERRA_API_TOKEN` on Render for live ad stats.")
     except Exception:
         lines.append("  • _Unavailable_")
 
@@ -170,6 +170,6 @@ def build_revenue_dashboard(days: int = 30) -> str:
         "  • US: https://affiliate-program.amazon.com",
         "  • IN: https://affiliate-program.amazon.in",
         "",
-        "_Use `/revenue 7` for weekly view, `/revenue 30` for monthly._",
+        "Use `/revenue 7` for weekly view, `/revenue 30` for monthly.",
     ])
     return "\n".join(lines)
