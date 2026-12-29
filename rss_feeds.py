@@ -163,12 +163,14 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
 
     genre_label = f" ({g_filter.capitalize()})" if g_filter else ""
     channel_link = f"{base}/feed/{g_filter}.xml" if g_filter else base
+    self_link = f"{base}/feed/{g_filter}.xml" if g_filter else f"{base}/feed.xml"
     rss_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">\n'
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:atom="http://www.w3.org/2005/Atom">\n'
         '  <channel>\n'
         f'    <title>Animanoizing — Curated Anime Art{genre_label}</title>\n'
         f'    <link>{_html.escape(channel_link)}</link>\n'
+        f'    <atom:link href="{_html.escape(self_link, quote=True)}" rel="self" type="application/rss+xml" />\n'
         f'    <description>Latest curated anime artwork{genre_label}, 4K wallpapers, and collectible merch finds.</description>\n'
         '    <language>en-us</language>\n'
         + ("\n".join(items_xml) + "\n" if items_xml else "")
@@ -276,10 +278,11 @@ def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
     channel_link = f"{base}/feed/drops.xml"
     rss_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">\n'
+        '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:atom="http://www.w3.org/2005/Atom">\n'
         '  <channel>\n'
         '    <title>Animanoizing — Verified Anime Price Drops</title>\n'
         f'    <link>{_html.escape(channel_link)}</link>\n'
+        f'    <atom:link href="{_html.escape(channel_link, quote=True)}" rel="self" type="application/rss+xml" />\n'
         '    <description>Latest verified anime merch price drops (15%+ off).</description>\n'
         '    <language>en-us</language>\n'
         + ("\n".join(items_xml) + "\n" if items_xml else "")

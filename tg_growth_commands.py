@@ -122,6 +122,11 @@ def make_growth_handlers(is_admin_fn):
         ]
         for g in SUPPORTED_GENRES:
             lines.append(f"• {g.capitalize()} ({counts.get(g, 0)}): {base}/feed/{g}.xml")
+        lines.extend([
+            "",
+            "📰 Flipboard Magazine RSS (free extra traffic):",
+            f"• Add {base}/feed.xml & {base}/feed/drops.xml under Magazine Settings → RSS Feed.",
+        ])
         await update.message.reply_text("\n".join(lines))
 
     async def cmd_seed_rss(update, context):

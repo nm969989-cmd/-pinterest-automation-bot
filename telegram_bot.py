@@ -132,6 +132,9 @@ def get_queue_keyboard() -> "InlineKeyboardMarkup | None":
             InlineKeyboardButton("📈 Digest", callback_data="btn_digest"),
             InlineKeyboardButton("🩺 Doctor Check", callback_data="btn_doctor"),
         ],
+        [
+            InlineKeyboardButton("🔁 Repost Top Winner", callback_data="btn_repost_winner"),
+        ],
     ])
 
 
@@ -3602,6 +3605,38 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
         await cmd_slotstatus(update, context)
     elif data == "btn_healstate":
         await cmd_healstate(update, context)
+
+    elif data == "btn_repost_winner":
+        await query.answer("🔁 Finding top clicked winner...")
+        try:
+            from database import _get_conn
+            with _get_conn() as conn:
+                row = conn.execute(
+                    "SELECT lc.code, COUNT(*) AS cnt "
+                    "FROM link_clicks lc "
+                    "INNER JOIN tracked_links tl ON lc.code = tl.code "
+                    "WHERE lc.clicked_at >= datetime('now', '-30 days') "
+                    "GROUP BY lc.code ORDER BY cnt DESC LIMIT 1"
+                ).fetchone()
+            if not row or not row[0]:
+                await query.message.reply_text("ℹ️ No clicked winners recorded in the last 30 days yet.")
+            else:
+                top_code, top_cnt = str(row[0]), int(row[1] or 0)
+                from viral_radar import generate_spinoff_pins
+                res = generate_spinoff_pins(top_code, count=1)
+                reply = (
+                    f"🔁 <b>Top Winner Re-Queued!</b>\n"
+                    f"• Source: <code>{top_code}</code> ({top_cnt} click{'s' if top_cnt != 1 else ''}, 30d)\n"
+                    f"• Anime: <b>{res.get('anime_name', 'Anime')}</b>\n"
+                    f"• Boosted: <b>{res.get('boosted', 0)}</b> | Fresh SEO Variant: <b>{res.get('generated', 0)}</b>\n"
+                    f"• Total Queued: <b>{res.get('total', 0)}</b>"
+                )
+                try:
+                    await query.message.reply_text(reply, parse_mode="HTML")
+                except Exception:
+                    await query.message.reply_text(reply)
+        except Exception as e:
+            await query.message.reply_text(f"❌ Could not repost top winner: {e}")
 
     elif data.startswith("spinoff:"):
         code = data[8:]
