@@ -394,17 +394,20 @@ def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_
         )
         if _is_ip_rate_limited(client_ip, f"view_{code}_{page_label}", window_seconds=60.0):
             return
-        from database import count_clicks_today
-        from telegram_bot import notify_link_clicked
+        from database import count_clicks_today, count_bridge_visits_today
+        from telegram_bot import notify_bridge_view
         country = get_visitor_country(req)
         source = _extract_traffic_source(req.referrer or "")
-        today_total = count_clicks_today()
-        notify_link_clicked(
-            anime_name=f"{anime_name} ({page_label})",
+        views_today = count_bridge_visits_today()
+        clicks_today = count_clicks_today()
+        notify_bridge_view(
+            anime_name=anime_name,
             title=title,
-            today_count=today_total,
+            views_today=views_today,
+            clicks_today=clicks_today,
             source=source,
             country=country,
+            page_label=page_label,
         )
     except Exception:
         pass

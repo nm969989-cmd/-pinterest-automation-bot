@@ -2785,6 +2785,19 @@ def count_clicks_today() -> int:
         return row[0] if row else 0
 
 
+def count_bridge_visits_today() -> int:
+    """Returns number of real bridge/download page views received today (IST)."""
+    with _get_conn() as conn:
+        try:
+            row = conn.execute("""
+                SELECT COUNT(*) FROM bridge_visits
+                WHERE date(visited_at, '+5 hours', '+30 minutes') = date('now', '+5 hours', '+30 minutes')
+            """).fetchone()
+            return row[0] if row else 0
+        except Exception:
+            return 0
+
+
 def get_click_stats() -> dict:
     """
     Returns full click analytics and conversion estimates for Telegram commands,

@@ -3839,6 +3839,81 @@ def notify_link_clicked(anime_name: str, title: str, today_count: int, source: s
         pass
 
 
+_last_bridge_view_alerts: dict[str, float] = {}
+_last_global_bridge_alert: float = 0.0
+
+
+def notify_bridge_view(
+    anime_name: str,
+    title: str,
+    views_today: int,
+    clicks_today: int,
+    source: str = "Direct",
+    country: str = "",
+    page_label: str = "Bridge + Ad",
+):
+    """
+    Sends a throttled Telegram alert when a real human views /p/<code> or /dl/<code>.
+    Uses bridge_visits count (not link_clicks) so views are never mislabeled as
+    'Affiliate Link Clicked!' or stuck at 'Clicks Today : 1' (bypassing milestones).
+    """
+    import config
+    import time
+    if not config.CLICK_NOTIFICATION:
+        return
+    admin_id = _state.get("admin_chat_id") or os.getenv("TELEGRAM_ADMIN_CHAT_ID")
+    if not _app_ref or not admin_id or not _loop_ref:
+        return
+
+    global _last_global_bridge_alert
+    TIER1_COUNTRIES = {"US", "GB", "UK", "CA", "DE", "AU", "JP", "FR", "IN"}
+    alert_mode = getattr(config, "CLICK_ALERT_MODE", "smart").lower()
+    if alert_mode == "smart":
+        cc = (country or "").strip().upper()
+        if cc and cc not in TIER1_COUNTRIES:
+            return
+
+    now = time.time()
+    pin_key = f"{page_label}:{anime_name}:{title[:30]}"
+    if (now - _last_global_bridge_alert) < 60:
+        return
+    if (now - _last_bridge_view_alerts.get(pin_key, 0)) < 300:
+        return
+
+    _last_bridge_view_alerts[pin_key] = now
+    _last_global_bridge_alert = now
+    if len(_last_bridge_view_alerts) > 1000:
+        _last_bridge_view_alerts.clear()
+
+    headline = (
+        f"👁️ {page_label} Viewed via {source}"
+        if (source and source != "Direct")
+        else f"👁️ {page_label} Viewed"
+    )
+    loc_line = f"🌍 Location: {country_to_flag(country)} {country}\n" if country else ""
+    text = (
+        f"{headline}\n"
+        f"{'─' * 28}\n"
+        f"🎌 Anime : {anime_name or 'Anime'}\n"
+        f"{loc_line}"
+        f"📝 Pin   : {title[:60]}\n"
+        f"👁️ Bridge Views Today : {views_today}\n"
+        f"🖱️ Merchant Clicks Today : {clicks_today}\n"
+        f"Use /clicks to see all stats."
+    )
+
+    async def _send():
+        try:
+            await _app_ref.bot.send_message(chat_id=admin_id, text=text)
+        except Exception as e:
+            logger.warning(f"[TG BOT] Bridge view notification failed: {e}")
+
+    try:
+        asyncio.run_coroutine_threadsafe(_send(), _loop_ref)
+    except Exception:
+        pass
+
+
 async def handle_admin_photo_upload(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     """
     Direct Telegram Image Drop & Interactive Quick-Post Studio.
