@@ -125,6 +125,8 @@ def build_daily_digest_message(date_str: str = None) -> str:
             if tbm.get("earnkaro"): parts.append(f"🇮🇳 {tbm['earnkaro']} EarnKaro")
             if tbm.get("cuelinks"): parts.append(f"🏷️ {tbm['cuelinks']} Cuelinks")
             if tbm.get("grabcash"): parts.append(f"💸 {tbm['grabcash']} GrabCash")
+            if tbm.get("extrape"): parts.append(f"🪙 {tbm['extrape']} ExtraPe")
+            if tbm.get("impact"): parts.append(f"🌍 {tbm['impact']} Impact")
             if tbm.get("aliexpress"): parts.append(f"🛍️ {tbm['aliexpress']} AliExpress")
             shopee_cnt = sum(
                 int(v or 0) for k, v in tbm.items()

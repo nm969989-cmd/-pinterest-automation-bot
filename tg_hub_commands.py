@@ -55,14 +55,18 @@ def _render_hub_home() -> str:
 def _format_india_stack() -> str:
     ek = runtime_config.get_effective_earnkaro_url() or "Not set (/setearnkaro)"
     gc = runtime_config.get_effective_grabcash_url() or "Not set (/setgrabcash)"
+    ep = runtime_config.get_effective_extrape_url() or "Not set (/setextrape)"
     cl = runtime_config.get_effective_cuelinks_url() or "Pending approval (/setcuelinks)"
+    im = runtime_config.get_effective_impact_url() or "Not set (/setimpact)"
     return (
-        "🇮🇳 <b>India UPI / Direct Bank Stack</b>\n"
+        "🇮🇳 <b>India UPI/Bank &amp; Global Partner Stack</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"• EarnKaro (Flipkart, ₹10 min): <code>{_html.escape(ek)}</code>\n"
         f"• GrabCash (Ajio, ₹10 min): <code>{_html.escape(gc)}</code>\n"
+        f"• ExtraPe (₹100 min): <code>{_html.escape(ep)}</code>\n"
         f"• Cuelinks (₹500 min): <code>{_html.escape(cl)}</code>\n"
-        "• Amazon Associates IN: <b>LIVE</b>"
+        f"• Impact/Global (US/DE/GB): <code>{_html.escape(im)}</code>\n"
+        "• Amazon Associates US &amp; IN: <b>LIVE</b>"
     )
 
 

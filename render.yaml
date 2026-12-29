@@ -152,6 +152,10 @@ services:
         sync: false
       - key: GRABCASH_URL
         value: "https://grbcsh.in/f3louxs"
+      - key: EXTRAPE_URL
+        sync: false
+      - key: IMPACT_GLOBAL_URL
+        sync: false
       - key: FLIPBOARD_MAGAZINE_URL
         sync: false
       - key: TUMBLR_ENABLED

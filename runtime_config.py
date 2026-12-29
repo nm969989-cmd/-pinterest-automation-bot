@@ -28,6 +28,8 @@ KEY_KOFI_URL             = "runtime_kofi_url"
 KEY_EARNKARO_IN_URL      = "runtime_earnkaro_in_url"
 KEY_CUELINKS_URL         = "runtime_cuelinks_url"
 KEY_GRABCASH_URL         = "runtime_grabcash_url"
+KEY_EXTRAPE_URL          = "runtime_extrape_url"
+KEY_IMPACT_GLOBAL_URL    = "runtime_impact_global_url"
 KEY_EARNKARO_PROFIT_INR  = "runtime_earnkaro_profit_inr"
 KEY_EARNKARO_PROFIT_AT   = "runtime_earnkaro_profit_updated"
 
@@ -200,6 +202,26 @@ def get_effective_grabcash_url() -> str:
     if override:
         return override
     return (getattr(config, "GRABCASH_URL", "") or os.getenv("GRABCASH_URL", "")).strip()
+
+
+def get_effective_extrape_url() -> str:
+    """Return active ExtraPe India affiliate link (Telegram override first, else env/config)."""
+    override = get_setting(KEY_EXTRAPE_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "EXTRAPE_URL", "") or os.getenv("EXTRAPE_URL", "")).strip()
+
+
+def get_effective_impact_url() -> str:
+    """Return active Impact/Global anime partner link (Telegram override first, else env/config)."""
+    override = get_setting(KEY_IMPACT_GLOBAL_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "IMPACT_GLOBAL_URL", "") or os.getenv("IMPACT_GLOBAL_URL", "")).strip()
 
 
 def get_earnkaro_profit() -> tuple[float | None, str]:

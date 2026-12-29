@@ -334,6 +334,26 @@ def redirect_link(code):
                 return redirect(gc_url, code=302)
             # Fall back to Amazon below if GrabCash link is not configured
 
+        elif merchant == "extrape":
+            try:
+                from runtime_config import get_effective_extrape_url
+                ep_url = get_effective_extrape_url()
+            except Exception:
+                ep_url = os.getenv("EXTRAPE_URL", "").strip()
+            if ep_url and ep_url.startswith(("http://", "https://")):
+                return redirect(ep_url, code=302)
+            # Fall back to Amazon below if ExtraPe link is not configured
+
+        elif merchant == "impact":
+            try:
+                from runtime_config import get_effective_impact_url
+                im_url = get_effective_impact_url()
+            except Exception:
+                im_url = os.getenv("IMPACT_GLOBAL_URL", "").strip()
+            if im_url and im_url.startswith(("http://", "https://")):
+                return redirect(im_url, code=302)
+            # Fall back to Amazon below if Impact/Global link is not configured
+
         elif merchant == "ad":
             import config as _cfg
             try:
@@ -607,6 +627,26 @@ def bridge_page(code):
     earnkaro_btn_html = ""
     cuelinks_btn_html = ""
     grabcash_btn_html = ""
+    extrape_btn_html = ""
+    impact_btn_html = ""
+    if not is_india:
+        try:
+            from runtime_config import get_effective_impact_url
+            raw_im = get_effective_impact_url()
+        except Exception:
+            raw_im = os.getenv("IMPACT_GLOBAL_URL", "").strip()
+        if raw_im and raw_im.startswith(("http://", "https://")):
+            im_cta = f"{base}/r/{encoded_code}?m=impact" if base else raw_im
+            safe_im_cta = _html.escape(im_cta, quote=True)
+            impact_btn_html = f"""
+        <!-- Global Anime Partner (Impact / CJ / Awin) -->
+        <a class="btn-option btn-impact" href="{safe_im_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🌍</span>
+          <span class="btn-text">
+            <span class="btn-title">Official Anime Store Deals</span>
+            <span class="btn-sub">Worldwide Shipping · Collector Merch &amp; Figures</span>
+          </span>
+        </a>"""
     if is_india:
         try:
             from runtime_config import get_effective_earnkaro_url
@@ -659,6 +699,24 @@ def bridge_page(code):
           <span class="btn-text">
             <span class="btn-title">GrabCash Anime Deals (₹)</span>
             <span class="btn-sub">India Shopping · UPI &amp; Bank Checkout</span>
+          </span>
+        </a>"""
+
+        try:
+            from runtime_config import get_effective_extrape_url
+            raw_ep = get_effective_extrape_url()
+        except Exception:
+            raw_ep = os.getenv("EXTRAPE_URL", "").strip()
+        if raw_ep and raw_ep.startswith(("http://", "https://")):
+            ep_cta = f"{base}/r/{encoded_code}?m=extrape" if base else raw_ep
+            safe_ep_cta = _html.escape(ep_cta, quote=True)
+            extrape_btn_html = f"""
+        <!-- ExtraPe India (Deals & Offers) -->
+        <a class="btn-option btn-extrape" href="{safe_ep_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🪙</span>
+          <span class="btn-text">
+            <span class="btn-title">ExtraPe Anime Deals (₹)</span>
+            <span class="btn-sub">India Shopping · UPI &amp; Bank Offers</span>
           </span>
         </a>"""
 
@@ -748,11 +806,11 @@ def bridge_page(code):
           </span>
         </a>"""
     if country in ("MY", "SG", "PH", "ID"):
-        secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
+        secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{impact_btn_html}\n{displate_btn_html}"
     elif is_india:
-        secondary_merchants_html = f"{earnkaro_btn_html}\n{cuelinks_btn_html}\n{grabcash_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
+        secondary_merchants_html = f"{earnkaro_btn_html}\n{cuelinks_btn_html}\n{grabcash_btn_html}\n{extrape_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
     else:
-        secondary_merchants_html = f"{aliexpress_btn_html}\n{shopee_btn_html}\n{displate_btn_html}"
+        secondary_merchants_html = f"{impact_btn_html}\n{aliexpress_btn_html}\n{shopee_btn_html}\n{displate_btn_html}"
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -941,6 +999,16 @@ def bridge_page(code):
     .btn-grabcash {{
       background: linear-gradient(135deg, #f59e0b, #d97706);
       box-shadow: 0 8px 24px rgba(245,158,11,.28);
+    }}
+    /* Merchant 8: ExtraPe India */
+    .btn-extrape {{
+      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+      box-shadow: 0 8px 24px rgba(139,92,246,.28);
+    }}
+    /* Merchant 9: Impact / Global Anime Partner */
+    .btn-impact {{
+      background: linear-gradient(135deg, #ec4899, #be185d);
+      box-shadow: 0 8px 24px rgba(236,72,153,.28);
     }}
     /* Option 3: Wallpaper */
     .btn-wallpaper {{

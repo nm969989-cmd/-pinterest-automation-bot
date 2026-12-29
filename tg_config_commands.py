@@ -300,6 +300,50 @@ def make_config_handlers(is_admin_fn):
         runtime_config.set_setting(runtime_config.KEY_GRABCASH_URL, val)
         await update.message.reply_text(f"✅ Live GrabCash link updated!\n{val}")
 
+    async def cmd_setextrape(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_extrape_url() or "(not set)"
+            await update.message.reply_text(
+                f"🪙 Current ExtraPe India link:\n{cur}\n\n"
+                "Usage:\n/setextrape https://...\n/setextrape clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_EXTRAPE_URL, "__CLEARED__")
+            await update.message.reply_text("✅ ExtraPe link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_EXTRAPE_URL, val)
+        await update.message.reply_text(f"✅ Live ExtraPe India link updated!\n{val}")
+
+    async def cmd_setimpact(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_impact_url() or "(not set)"
+            await update.message.reply_text(
+                f"🌍 Current Impact/Global partner link:\n{cur}\n\n"
+                "Usage:\n/setimpact https://...\n/setimpact clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_IMPACT_GLOBAL_URL, "__CLEARED__")
+            await update.message.reply_text("✅ Impact/Global link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_IMPACT_GLOBAL_URL, val)
+        await update.message.reply_text(f"✅ Live Impact/Global partner link updated!\n{val}")
+
     return [
         ("setad", cmd_setad),
         ("setali", cmd_setali),
@@ -308,6 +352,8 @@ def make_config_handlers(is_admin_fn):
         ("setekprofit", cmd_setekprofit),
         ("setcuelinks", cmd_setcuelinks),
         ("setgrabcash", cmd_setgrabcash),
+        ("setextrape", cmd_setextrape),
+        ("setimpact", cmd_setimpact),
         ("setkofi", cmd_setkofi),
         ("setwebhook", cmd_setwebhook),
         ("setfallback", cmd_setfallback),
