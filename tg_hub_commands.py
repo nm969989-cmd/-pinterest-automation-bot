@@ -42,11 +42,14 @@ def _render_hub_home() -> str:
     tot_str = f"₹{tot:.2f}" if tot is not None else "Not logged"
     ek_on = "ON" if runtime_config.get_effective_earnkaro_url() else "OFF"
     gc_on = "ON" if runtime_config.get_effective_grabcash_url() else "OFF"
+    ep_on = "ON" if runtime_config.get_effective_extrape_url() else "OFF"
     cl_on = "ON" if runtime_config.get_effective_cuelinks_url() else "Pending"
+    im_on = "ON" if runtime_config.get_effective_impact_url() else "OFF"
     return (
         "🎛️ <b>Animanoizing Control Hub</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        f"🇮🇳 EarnKaro: <b>{ek_on}</b> · GrabCash: <b>{gc_on}</b> · Cuelinks: <b>{cl_on}</b>\n"
+        f"🇮🇳 EarnKaro: <b>{ek_on}</b> · GrabCash: <b>{gc_on}</b> · ExtraPe: <b>{ep_on}</b> · Cuelinks: <b>{cl_on}</b>\n"
+        f"🌍 Impact/Global: <b>{im_on}</b>\n"
         f"💰 Logged India Total: <b>{_html.escape(tot_str)}</b>\n\n"
         "Tap any button below:"
     )
@@ -76,7 +79,7 @@ def _format_profit_summary() -> str:
         "💰 <b>Real India UPI/Bank Profits (Manual Log)</b>",
         "━━━━━━━━━━━━━━━━━━━━",
     ]
-    for key, label in (("earnkaro", "EarnKaro"), ("grabcash", "GrabCash"), ("cuelinks", "Cuelinks")):
+    for key, label in (("earnkaro", "EarnKaro"), ("grabcash", "GrabCash"), ("extrape", "ExtraPe"), ("cuelinks", "Cuelinks")):
         val, ts = p.get(key, (None, ""))
         if val is not None:
             lines.append(f"• {label}: <b>₹{val:.2f}</b> <i>({ _html.escape(ts) })</i>")
@@ -89,6 +92,7 @@ def _format_profit_summary() -> str:
         "Update anytime with:",
         "<code>/setprofit earnkaro 30</code>",
         "<code>/setprofit grabcash 0</code>",
+        "<code>/setprofit extrape 0</code>",
         "<code>/setprofit cuelinks 0</code>",
         "<code>/setprofit earnkaro clear</code>",
     ])
@@ -120,9 +124,9 @@ def make_hub_handlers(is_admin_fn):
             )
             return
         plat = args[0].strip().lower()
-        if plat not in ("earnkaro", "grabcash", "cuelinks"):
+        if plat not in ("earnkaro", "grabcash", "extrape", "cuelinks"):
             await update.message.reply_text(
-                "❌ Platform must be one of: earnkaro, grabcash, cuelinks"
+                "❌ Platform must be one of: earnkaro, grabcash, extrape, cuelinks"
             )
             return
         raw = args[1].strip().lstrip("₹").replace(",", "")
@@ -156,7 +160,10 @@ def make_hub_callback_handler(is_admin_fn):
 
     async def handle_hub_callback(update, context):
         query = update.callback_query
-        if not query or not is_admin_fn(update):
+        if not query:
+            return
+        if not is_admin_fn(update):
+            await query.answer("Admin only", show_alert=True)
             return
         data = (query.data or "").strip()
         if not data.startswith("hub:"):
@@ -218,7 +225,7 @@ def make_hub_callback_handler(is_admin_fn):
             from revenue_tracker import build_revenue_dashboard
             txt = await asyncio.to_thread(build_revenue_dashboard, 30)
             try:
-                await query.message.reply_text(txt, parse_mode="Markdown", disable_web_page_preview=True)
+                await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
             except Exception:
                 await query.message.reply_text(txt, disable_web_page_preview=True)
         elif action == "digest":

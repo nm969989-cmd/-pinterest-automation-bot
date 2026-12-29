@@ -16,6 +16,20 @@ app   = Flask(__name__)
 _start_time = datetime.datetime.now(datetime.timezone.utc)
 
 _IP_CLICK_CACHE: dict[tuple[str, str], float] = {}
+_IP_CLICK_LOCK = threading.Lock()
+
+
+def _fallback_cfg_url(attr_name: str) -> str:
+    """Read a merchant URL from config.<attr_name>, falling back to os.getenv."""
+    try:
+        import config as _cfg
+        val = getattr(_cfg, attr_name, "")
+        if val:
+            return str(val).strip()
+    except Exception:
+        pass
+    return os.getenv(attr_name, "").strip()
+
 
 def _is_ip_rate_limited(ip: str, link_code: str, window_seconds: float = 60.0) -> bool:
     """Prevents same client IP from spamming click records and alerts within window_seconds."""
@@ -23,15 +37,16 @@ def _is_ip_rate_limited(ip: str, link_code: str, window_seconds: float = 60.0) -
         return False
     now = time.time()
     key = (ip, link_code)
-    last = _IP_CLICK_CACHE.get(key, 0.0)
-    if (now - last) < window_seconds:
-        return True
-    _IP_CLICK_CACHE[key] = now
-    if len(_IP_CLICK_CACHE) > 5000:
-        cutoff = now - window_seconds
-        to_del = [k for k, ts in _IP_CLICK_CACHE.items() if ts < cutoff]
-        for k in to_del:
-            _IP_CLICK_CACHE.pop(k, None)
+    with _IP_CLICK_LOCK:
+        last = _IP_CLICK_CACHE.get(key, 0.0)
+        if (now - last) < window_seconds:
+            return True
+        _IP_CLICK_CACHE[key] = now
+        if len(_IP_CLICK_CACHE) > 5000:
+            cutoff = now - window_seconds
+            to_del = [k for k, ts in _IP_CLICK_CACHE.items() if ts < cutoff]
+            for k in to_del:
+                _IP_CLICK_CACHE.pop(k, None)
     return False
 
 @app.route('/')
@@ -309,7 +324,7 @@ def redirect_link(code):
                 from runtime_config import get_effective_earnkaro_url
                 ek_url = get_effective_earnkaro_url()
             except Exception:
-                ek_url = os.getenv("EARNKARO_IN_URL", "").strip()
+                ek_url = _fallback_cfg_url("EARNKARO_IN_URL")
             if ek_url and ek_url.startswith(("http://", "https://")):
                 return redirect(ek_url, code=302)
             # Fall back to Amazon below if EarnKaro link is not configured
@@ -319,7 +334,7 @@ def redirect_link(code):
                 from runtime_config import get_effective_cuelinks_url
                 cl_url = get_effective_cuelinks_url()
             except Exception:
-                cl_url = os.getenv("CUELINKS_URL", "").strip()
+                cl_url = _fallback_cfg_url("CUELINKS_URL")
             if cl_url and cl_url.startswith(("http://", "https://")):
                 return redirect(cl_url, code=302)
             # Fall back to Amazon below if Cuelinks link is not configured
@@ -329,7 +344,7 @@ def redirect_link(code):
                 from runtime_config import get_effective_grabcash_url
                 gc_url = get_effective_grabcash_url()
             except Exception:
-                gc_url = os.getenv("GRABCASH_URL", "").strip()
+                gc_url = _fallback_cfg_url("GRABCASH_URL")
             if gc_url and gc_url.startswith(("http://", "https://")):
                 return redirect(gc_url, code=302)
             # Fall back to Amazon below if GrabCash link is not configured
@@ -339,7 +354,7 @@ def redirect_link(code):
                 from runtime_config import get_effective_extrape_url
                 ep_url = get_effective_extrape_url()
             except Exception:
-                ep_url = os.getenv("EXTRAPE_URL", "").strip()
+                ep_url = _fallback_cfg_url("EXTRAPE_URL")
             if ep_url and ep_url.startswith(("http://", "https://")):
                 return redirect(ep_url, code=302)
             # Fall back to Amazon below if ExtraPe link is not configured
@@ -349,7 +364,7 @@ def redirect_link(code):
                 from runtime_config import get_effective_impact_url
                 im_url = get_effective_impact_url()
             except Exception:
-                im_url = os.getenv("IMPACT_GLOBAL_URL", "").strip()
+                im_url = _fallback_cfg_url("IMPACT_GLOBAL_URL")
             if im_url and im_url.startswith(("http://", "https://")):
                 return redirect(im_url, code=302)
             # Fall back to Amazon below if Impact/Global link is not configured
@@ -634,7 +649,7 @@ def bridge_page(code):
             from runtime_config import get_effective_impact_url
             raw_im = get_effective_impact_url()
         except Exception:
-            raw_im = os.getenv("IMPACT_GLOBAL_URL", "").strip()
+            raw_im = _fallback_cfg_url("IMPACT_GLOBAL_URL")
         if raw_im and raw_im.startswith(("http://", "https://")):
             im_cta = f"{base}/r/{encoded_code}?m=impact" if base else raw_im
             safe_im_cta = _html.escape(im_cta, quote=True)
@@ -652,7 +667,7 @@ def bridge_page(code):
             from runtime_config import get_effective_earnkaro_url
             raw_ek = get_effective_earnkaro_url()
         except Exception:
-            raw_ek = os.getenv("EARNKARO_IN_URL", "").strip()
+            raw_ek = _fallback_cfg_url("EARNKARO_IN_URL")
         if raw_ek and raw_ek.startswith(("http://", "https://")):
             ek_cta = f"{base}/r/{encoded_code}?m=earnkaro" if base else raw_ek
             safe_ek_cta = _html.escape(ek_cta, quote=True)
@@ -670,7 +685,7 @@ def bridge_page(code):
             from runtime_config import get_effective_cuelinks_url
             raw_cl = get_effective_cuelinks_url()
         except Exception:
-            raw_cl = os.getenv("CUELINKS_URL", "").strip()
+            raw_cl = _fallback_cfg_url("CUELINKS_URL")
         if raw_cl and raw_cl.startswith(("http://", "https://")):
             cl_cta = f"{base}/r/{encoded_code}?m=cuelinks" if base else raw_cl
             safe_cl_cta = _html.escape(cl_cta, quote=True)
@@ -688,7 +703,7 @@ def bridge_page(code):
             from runtime_config import get_effective_grabcash_url
             raw_gc = get_effective_grabcash_url()
         except Exception:
-            raw_gc = os.getenv("GRABCASH_URL", "").strip()
+            raw_gc = _fallback_cfg_url("GRABCASH_URL")
         if raw_gc and raw_gc.startswith(("http://", "https://")):
             gc_cta = f"{base}/r/{encoded_code}?m=grabcash" if base else raw_gc
             safe_gc_cta = _html.escape(gc_cta, quote=True)
@@ -706,7 +721,7 @@ def bridge_page(code):
             from runtime_config import get_effective_extrape_url
             raw_ep = get_effective_extrape_url()
         except Exception:
-            raw_ep = os.getenv("EXTRAPE_URL", "").strip()
+            raw_ep = _fallback_cfg_url("EXTRAPE_URL")
         if raw_ep and raw_ep.startswith(("http://", "https://")):
             ep_cta = f"{base}/r/{encoded_code}?m=extrape" if base else raw_ep
             safe_ep_cta = _html.escape(ep_cta, quote=True)

@@ -34,9 +34,8 @@ def find_indian_fashion_deals() -> dict:
     for store, label, url in CANDIDATES:
         status = 0
         try:
-            r = requests.get(url, headers=HEADERS, timeout=10, allow_redirects=True, stream=True)
-            status = r.status_code
-            r.close()
+            with requests.get(url, headers=HEADERS, timeout=10, allow_redirects=True, stream=True) as r:
+                status = r.status_code
         except Exception:
             status = 0
 

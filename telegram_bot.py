@@ -555,6 +555,8 @@ def _build_accounts_message(
         f"• {'🟢' if _rc.get_effective_earnkaro_url() else '⚪'} EarnKaro India: {'ON' if _rc.get_effective_earnkaro_url() else 'Not Set'} · <a href=\"https://earnkaro.com/my-earnings\">My Earnings (₹)</a>",
         f"• {'🟢' if _rc.get_effective_cuelinks_url() else '⚪'} Cuelinks India: {'ON' if _rc.get_effective_cuelinks_url() else 'Not Set'} · /setcuelinks · <a href=\"https://www.cuelinks.com/publishers\">Dashboard</a>",
         f"• {'🟢' if _rc.get_effective_grabcash_url() else '⚪'} GrabCash India: {'ON' if _rc.get_effective_grabcash_url() else 'Not Set'} · /setgrabcash · <a href=\"https://grabcash.in/earnings/\">Earnings</a>",
+        f"• {'🟢' if _rc.get_effective_extrape_url() else '⚪'} ExtraPe India: {'ON' if _rc.get_effective_extrape_url() else 'Not Set'} · /setextrape",
+        f"• {'🟢' if _rc.get_effective_impact_url() else '⚪'} Impact/Global: {'ON' if _rc.get_effective_impact_url() else 'Not Set'} · /setimpact",
         f"• {'🟢' if os.getenv('FLIPBOARD_MAGAZINE_URL') else '🟡'} Flipboard RSS: <a href=\"{_esc(app_base_url)}/feed.xml\">/feed.xml</a> · <a href=\"{_esc(app_base_url)}/feed/drops.xml\">/feed/drops.xml</a> · <a href=\"https://flipboard.com/\">Flipboard</a>",
         f"• {'🟢' if os.getenv('ADSTERRA_API_TOKEN') else '⚪'} Adsterra API: {'Live' if os.getenv('ADSTERRA_API_TOKEN') else 'Not Set'} · <a href=\"https://beta.publishers.adsterra.com/statistics\">Stats</a>",
         f"• {'🟢' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else '⚪'} InstaBox Worker: {'Configured' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else 'Not Set'} · /instabox",
@@ -699,6 +701,10 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/setekprofit    - Log real EarnKaro ₹ profit manually\n"
         "/setcuelinks    - Set/clear Cuelinks India affiliate link\n"
         "/setgrabcash    - Set/clear GrabCash India affiliate link\n"
+        "/setextrape     - Set/clear ExtraPe India affiliate link\n"
+        "/setimpact      - Set/clear Impact/Global partner link\n"
+        "/hub            - Interactive control panel (India/InstaBox)\n"
+        "/setprofit      - Log real ₹ profit (earnkaro/grabcash/extrape/cuelinks)\n"
         "/in_deals       - Indian anime fashion links for EarnKaro\n"
         "/smoke_test     - Peak-hour /p/ bridge funnel smoke test\n"
         "/tag_sweep      - Sweep & repair regional Amazon tags\n"
@@ -1090,6 +1096,18 @@ async def cmd_clicks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         _ek_val, _ek_at = get_earnkaro_profit()
         _ek_pstr = f" | Saved: ₹{_ek_val:.2f} ({_ek_at})" if _ek_val is not None else " | /setekprofit <₹>"
         ek_line = f"  • EarnKaro (IN) : {_ek_t} today / {_ek_w} 7d / {_ek_p} 30d / {_ek_a} all{_ek_pstr}"
+        _ep_t, _ep_w, _ep_p, _ep_a = (
+            _mb["today"].get("extrape", 0), _mb["week"].get("extrape", 0),
+            _mb["period"].get("extrape", 0), _mb["total"].get("extrape", 0),
+        )
+        _im_t, _im_w, _im_p, _im_a = (
+            _mb["today"].get("impact", 0), _mb["week"].get("impact", 0),
+            _mb["period"].get("impact", 0), _mb["total"].get("impact", 0),
+        )
+        ek_line += (
+            f"\n  • ExtraPe (IN)  : {_ep_t} today / {_ep_w} 7d / {_ep_p} 30d / {_ep_a} all"
+            f"\n  • Impact/Global : {_im_t} today / {_im_w} 7d / {_im_p} 30d / {_im_a} all"
+        )
     except Exception:
         pass
 
@@ -1242,6 +1260,8 @@ async def cmd_bridge_url(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
         ek_url = f"{APP_BASE_URL}/r/{code}?m=earnkaro"
         cl_url = f"{APP_BASE_URL}/r/{code}?m=cuelinks"
         gc_url = f"{APP_BASE_URL}/r/{code}?m=grabcash"
+        ep_url = f"{APP_BASE_URL}/r/{code}?m=extrape"
+        im_url = f"{APP_BASE_URL}/r/{code}?m=impact"
         await update.message.reply_text(
             f"🌉 *Bridge Landing Page*\n\n"
             f"Code: `{code}`\n"
@@ -1250,7 +1270,9 @@ async def cmd_bridge_url(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
             f"AliExpress: {ali_url}\n"
             f"EarnKaro (IN): {ek_url}\n"
             f"Cuelinks (IN): {cl_url}\n"
-            f"GrabCash (IN): {gc_url}\n\n"
+            f"GrabCash (IN): {gc_url}\n"
+            f"ExtraPe (IN): {ep_url}\n"
+            f"Impact/Global: {im_url}\n\n"
             f"Put the Showcase URL in your Pinterest pin instead of the direct Amazon link.\n"
             f"Pinterest sees your own domain \u2014 no affiliate flag!",
             parse_mode="Markdown",
@@ -5798,7 +5820,11 @@ async def cmd_revenue(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     try:
         from revenue_tracker import build_revenue_dashboard
         days = int(context.args[0]) if context.args and context.args[0].isdigit() else 30
-        await update.message.reply_text(build_revenue_dashboard(days=days), parse_mode="Markdown")
+        msg = build_revenue_dashboard(days=days)
+        try:
+            await update.message.reply_text(msg, parse_mode="HTML", disable_web_page_preview=True)
+        except Exception:
+            await update.message.reply_text(msg, disable_web_page_preview=True)
     except Exception as e:
         logger.error(f"[TG BOT] cmd_revenue error: {e}", exc_info=True)
         await update.message.reply_text(f"❌ Revenue error: {e}")

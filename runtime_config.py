@@ -237,6 +237,7 @@ def set_earnkaro_profit(amount: float) -> str:
 _INDIA_PROFIT_KEYS = {
     "earnkaro": (KEY_EARNKARO_PROFIT_INR, KEY_EARNKARO_PROFIT_AT),
     "grabcash": ("runtime_grabcash_profit_inr", "runtime_grabcash_profit_updated"),
+    "extrape": ("runtime_extrape_profit_inr", "runtime_extrape_profit_updated"),
     "cuelinks": ("runtime_cuelinks_profit_inr", "runtime_cuelinks_profit_updated"),
 }
 
@@ -281,7 +282,7 @@ def get_all_india_profits() -> dict:
     out = {}
     total = 0.0
     any_logged = False
-    for name in ("earnkaro", "grabcash", "cuelinks"):
+    for name in ("earnkaro", "grabcash", "extrape", "cuelinks"):
         val, ts = get_india_profit(name)
         out[name] = (val, ts)
         if val is not None:

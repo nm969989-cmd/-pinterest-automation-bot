@@ -106,6 +106,7 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
         rows = []
 
     items_xml = []
+    seen_imgs = set()
     for row in rows:
         code, anime_name, title, image_url, created_at = (
             row[0],
@@ -119,8 +120,11 @@ def build_rss_xml(base_url: str, genre: str = "", limit: int = 30) -> tuple[str,
         is_lowest_30d = bool(row[7]) if len(row) > 7 else False
         if not image_url.startswith(("http://", "https://")):
             continue
+        if image_url in seen_imgs:
+            continue
         if g_filter and classify_pin_genre(anime_name, title) != g_filter:
             continue
+        seen_imgs.add(image_url)
 
         link_url = f"{base}/p/{code}"
         display_title = _clean_xml_text(title)
@@ -221,6 +225,7 @@ def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
         rows = []
 
     items_xml = []
+    seen_imgs = set()
     for row in rows:
         code, anime_name, title, image_url, created_at = (
             row[0],
@@ -233,6 +238,9 @@ def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
         is_lowest_30d = bool(row[7]) if len(row) > 7 else False
         if not image_url.startswith(("http://", "https://")) or drop_pct < 15:
             continue
+        if image_url in seen_imgs:
+            continue
+        seen_imgs.add(image_url)
 
         pct_int = int(round(drop_pct))
         link_url = f"{base}/p/{code}"

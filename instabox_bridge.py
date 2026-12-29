@@ -264,11 +264,15 @@ def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeou
         import runtime_config
         ek_url = runtime_config.get_effective_earnkaro_url() or "__CLEARED__"
         gc_url = runtime_config.get_effective_grabcash_url() or "__CLEARED__"
+        ep_url = runtime_config.get_effective_extrape_url() or "__CLEARED__"
         cl_url = runtime_config.get_effective_cuelinks_url() or "__CLEARED__"
+        imp_url = runtime_config.get_effective_impact_url() or "__CLEARED__"
     except Exception:
         ek_url = (os.environ.get("EARNKARO_IN_URL") or "").strip()
         gc_url = (os.environ.get("GRABCASH_URL") or "").strip()
+        ep_url = (os.environ.get("EXTRAPE_URL") or "").strip()
         cl_url = (os.environ.get("CUELINKS_URL") or "").strip()
+        imp_url = (os.environ.get("IMPACT_GLOBAL_URL") or "").strip()
 
     envs = {
         "APP_BASE_URL": base,
@@ -280,7 +284,9 @@ def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeou
         "SYNC_API_TOKEN": sync_token,
         "EARNKARO_IN_URL": ek_url,
         "GRABCASH_URL": gc_url,
+        "EXTRAPE_URL": ep_url,
         "CUELINKS_URL": cl_url,
+        "IMPACT_GLOBAL_URL": imp_url,
         "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
         "AMAZON_AFFILIATE_TAG_US": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
         "AMAZON_AFFILIATE_TAG_IN": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "animeasthet06-21").strip(),

@@ -356,9 +356,9 @@ def main():
     try:
         from crash_protection import register_thread
         import threading as _th
-        sync_t = next((t for t in _th.enumerate() if "jsonbin" in t.name.lower() or "sync" in t.name.lower()), None)
+        sync_t = next((t for t in _th.enumerate() if t.name == "JSONBinSync"), None)
         def _restart_sync():
-            if not any(t.is_alive() and ("jsonbin" in t.name.lower() or "sync" in t.name.lower()) for t in _th.enumerate()):
+            if not any(t.is_alive() and t.name == "JSONBinSync" for t in _th.enumerate()):
                 start_sync_thread()
         if sync_t is not None:
             register_thread("jsonbin_sync", _restart_sync, thread=sync_t)

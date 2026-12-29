@@ -28,6 +28,8 @@ ALLOWED_IN_DOMAINS = (
     "ekaro.in",
     "fktr.in",
     "grbcsh.in",
+    "extrape.com",
+    "extp.in",
     "ajiio.cc",
     "cuelinks.com",
     "linksredirect.com",
@@ -53,6 +55,9 @@ def check_indian_affiliate_links() -> list[str]:
     raw_gc = (os.environ.get("GRABCASH_URL") or DEFAULT_GRABCASH_URL).strip()
     if raw_gc and raw_gc != "__CLEARED__" and raw_gc not in urls:
         urls.append(raw_gc)
+    raw_ep = (os.environ.get("EXTRAPE_URL") or "").strip()
+    if raw_ep and raw_ep != "__CLEARED__" and raw_ep not in urls:
+        urls.append(raw_ep)
     raw_cl = (os.environ.get("CUELINKS_URL") or "").strip()
     if raw_cl and raw_cl != "__CLEARED__" and raw_cl not in urls:
         urls.append(raw_cl)
@@ -77,16 +82,15 @@ def check_indian_affiliate_links() -> list[str]:
                 break
             seen.add(cur)
             try:
-                r = requests.get(
+                with requests.get(
                     cur,
                     allow_redirects=False,
                     timeout=10,
                     stream=True,
                     headers={"User-Agent": "Mozilla/5.0 (compatible; AnimanoizingCheck/1.0)"},
-                )
-                status = r.status_code
-                loc = r.headers.get("Location") or ""
-                r.close()
+                ) as r:
+                    status = r.status_code
+                    loc = r.headers.get("Location") or ""
                 if status in (301, 302, 303, 307, 308) and loc:
                     nxt = urllib.parse.urljoin(cur, loc)
                     cur = nxt
@@ -99,11 +103,14 @@ def check_indian_affiliate_links() -> list[str]:
                 else:
                     reason = f"HTTP {status}"
                 break
-            except requests.exceptions.SSLError:
-                # Some Indian shorteners (e.g. grbcsh.in) omit intermediate CA certs on Linux OpenSSL
-                # while still working in browsers; log a warning instead of failing the daily alert.
-                print(f"[WARN] SSL intermediate cert missing for {cur} (browser-trusted); skipping strict check")
-                ok = True
+            except requests.exceptions.SSLError as ssl_exc:
+                # grbcsh.in omits intermediate CA certs on Linux OpenSSL while working in browsers.
+                host = (urllib.parse.urlparse(cur).hostname or "").lower()
+                if host == "grbcsh.in" or host.endswith(".grbcsh.in"):
+                    print(f"[WARN] SSL intermediate cert missing for {cur} (browser-trusted); skipping strict check")
+                    ok = True
+                else:
+                    reason = f"SSL error: {ssl_exc}"
                 break
             except Exception as exc:
                 reason = str(exc)

@@ -14,6 +14,7 @@ New .env keys:
 """
 
 import datetime
+import html as _html
 from logger import get_logger
 import config
 
@@ -77,7 +78,7 @@ def refresh_revenue_log(date_str: str = None) -> int:
 
 
 def build_revenue_dashboard(days: int = 30) -> str:
-    """Builds the Telegram Markdown message for /revenue command."""
+    """Builds the Telegram HTML message for /revenue command."""
     from database import get_revenue_summary
 
     refresh_revenue_log()
@@ -99,107 +100,120 @@ def build_revenue_dashboard(days: int = 30) -> str:
         today_clicks = 0
 
     lines = [
-        "💰 *Real Clicks & Confirmed Earnings*",
+        "💰 <b>Real Clicks &amp; Confirmed Earnings</b>",
         "━━━━━━━━━━━━━━━━━━━━━━━━━━",
-        f"📅 *Today* ({today_str})",
-        f"  • Tracked Clicks: *{today_clicks}*",
+        f"📅 <b>Today</b> ({_html.escape(today_str)})",
+        f"  • Tracked Clicks: <b>{today_clicks}</b>",
         "",
-        "📈 *7-Day Real Clicks*",
-        f"  • Total Clicks: *{data_7d['total_clicks']}*",
-        f"  • Avg/Day: *{round(data_7d['total_clicks'] / 7, 1)}* clicks/day",
+        "📈 <b>7-Day Real Clicks</b>",
+        f"  • Total Clicks: <b>{data_7d['total_clicks']}</b>",
+        f"  • Avg/Day: <b>{round(data_7d['total_clicks'] / 7, 1)}</b> clicks/day",
         "",
-        f"📊 *{days}-Day Real Clicks*",
-        f"  • Total Clicks: *{data_30d['total_clicks']}*",
-        f"  • Avg/Day: *{round(data_30d['total_clicks'] / max(1, days), 1)}* clicks/day",
+        f"📊 <b>{days}-Day Real Clicks</b>",
+        f"  • Total Clicks: <b>{data_30d['total_clicks']}</b>",
+        f"  • Avg/Day: <b>{round(data_30d['total_clicks'] / max(1, days), 1)}</b> clicks/day",
         "",
-        f"🏆 *Top Clicked Anime ({days}d)*",
+        f"🏆 <b>Top Clicked Anime ({days}d)</b>",
     ]
 
     top_list = data_30d.get("by_anime", [])[:5]
     if top_list:
         for i, item in enumerate(top_list, start=1):
             lines.append(
-                f"  {i}. *{item['anime']}* — {item['clicks']} click{'s' if item['clicks'] != 1 else ''}"
+                f"  {i}. <b>{_html.escape(str(item['anime']))}</b> — {item['clicks']} click{'s' if item['clicks'] != 1 else ''}"
             )
     else:
-        lines.append("  _No anime clicks recorded yet._")
+        lines.append("  <i>No anime clicks recorded yet.</i>")
 
     lines.append("")
-    lines.append(f"🌏 *Involve Asia Confirmed Earnings ({days}d)*")
+    lines.append(f"🌏 <b>Involve Asia Confirmed Earnings ({days}d)</b>")
     try:
         from involve_asia import has_api_credentials, fetch_conversions
         if has_api_credentials():
             ia = fetch_conversions(days=days)
             if ia.get("ok"):
-                cur = ia.get("currency", "USD")
+                cur = _html.escape(str(ia.get("currency", "USD")))
                 lines.append(
-                    f"  • Conversions: *{ia['conversions']}* | "
-                    f"Approved: *{ia['approved_commission']} {cur}* | "
-                    f"Pending: *{ia['pending_commission']} {cur}*"
+                    f"  • Conversions: <b>{ia['conversions']}</b> | "
+                    f"Approved: <b>{ia['approved_commission']} {cur}</b> | "
+                    f"Pending: <b>{ia['pending_commission']} {cur}</b>"
                 )
             else:
-                lines.append(f"  • Status: _{ia.get('error', 'Unavailable')}_")
+                lines.append(f"  • Status: <i>{_html.escape(str(ia.get('error', 'Unavailable')))}</i>")
         else:
-            lines.append("  • Add `INVOLVE_ASIA_API_KEY` & `INVOLVE_ASIA_API_SECRET` on Render for live commissions.")
+            lines.append("  • Add <code>INVOLVE_ASIA_API_KEY</code> &amp; <code>INVOLVE_ASIA_API_SECRET</code> on Render for live commissions.")
     except Exception:
-        lines.append("  • _Unavailable_")
+        lines.append("  • <i>Unavailable</i>")
 
     lines.append("")
-    lines.append(f"📺 *Adsterra Live Earnings ({days}d)*")
+    lines.append(f"📺 <b>Adsterra Live Earnings ({days}d)</b>")
     try:
         from adsterra_stats import has_api_token, fetch_adsterra_stats
         if has_api_token():
             ad = fetch_adsterra_stats(days=days)
             if ad.get("ok"):
                 lines.append(
-                    f"  • Impressions: *{ad['impressions']}* | "
-                    f"Clicks: *{ad['clicks']}* | "
-                    f"Revenue: *${ad['revenue']:.4f} USD*"
+                    f"  • Impressions: <b>{ad['impressions']}</b> | "
+                    f"Clicks: <b>{ad['clicks']}</b> | "
+                    f"Revenue: <b>${ad['revenue']:.4f} USD</b>"
                 )
             else:
-                lines.append(f"  • Status: _{ad.get('error', 'Unavailable')}_")
+                lines.append(f"  • Status: <i>{_html.escape(str(ad.get('error', 'Unavailable')))}</i>")
         else:
-            lines.append("  • Add `ADSTERRA_API_TOKEN` on Render for live ad stats.")
+            lines.append("  • Add <code>ADSTERRA_API_TOKEN</code> on Render for live ad stats.")
     except Exception:
-        lines.append("  • _Unavailable_")
+        lines.append("  • <i>Unavailable</i>")
 
     try:
         from runtime_config import (
             get_effective_earnkaro_url,
             get_all_india_profits,
             get_effective_grabcash_url,
+            get_effective_extrape_url,
             get_effective_cuelinks_url,
+            get_effective_impact_url,
         )
         ek_url = get_effective_earnkaro_url()
         profits = get_all_india_profits()
         ek_profit, ek_profit_at = profits.get("earnkaro", (None, ""))
         gc_profit, gc_profit_at = profits.get("grabcash", (None, ""))
+        ep_profit, ep_profit_at = profits.get("extrape", (None, ""))
         cl_profit, cl_profit_at = profits.get("cuelinks", (None, ""))
         india_total = profits.get("total_inr")
         gc_url = get_effective_grabcash_url()
+        ep_url = get_effective_extrape_url()
         cl_url = get_effective_cuelinks_url()
+        im_url = get_effective_impact_url()
     except Exception:
-        ek_url, gc_url, cl_url, india_total = "", "", "", None
+        ek_url, gc_url, ep_url, cl_url, im_url, india_total = "", "", "", "", "", None
         ek_profit, ek_profit_at = None, ""
         gc_profit, gc_profit_at = None, ""
+        ep_profit, ep_profit_at = None, ""
         cl_profit, cl_profit_at = None, ""
-    ek_status = f"ON ({ek_url})" if ek_url else "Not set (use /setearnkaro)"
-    gc_status = f"ON ({gc_url})" if gc_url else "Not set (use /setgrabcash)"
-    cl_status = f"ON ({cl_url})" if cl_url else "Pending approval (use /setcuelinks)"
+    ek_status = f"ON ({_html.escape(ek_url)})" if ek_url else "Not set (use /setearnkaro)"
+    gc_status = f"ON ({_html.escape(gc_url)})" if gc_url else "Not set (use /setgrabcash)"
+    ep_status = f"ON ({_html.escape(ep_url)})" if ep_url else "Not set (use /setextrape)"
+    cl_status = f"ON ({_html.escape(cl_url)})" if cl_url else "Pending approval (use /setcuelinks)"
+    im_status = f"ON ({_html.escape(im_url)})" if im_url else "Not set (use /setimpact)"
     ek_profit_str = (
-        f"*₹{ek_profit:.2f}* (logged {ek_profit_at})"
+        f"<b>₹{ek_profit:.2f}</b> (logged {_html.escape(ek_profit_at)})"
         if ek_profit is not None
-        else "_Not logged yet — use /setprofit earnkaro <amount>_"
+        else "<i>Not logged yet — use /setprofit earnkaro &lt;amount&gt;</i>"
     )
     gc_profit_str = (
-        f"*₹{gc_profit:.2f}* (logged {gc_profit_at})"
+        f"<b>₹{gc_profit:.2f}</b> (logged {_html.escape(gc_profit_at)})"
         if gc_profit is not None
-        else "_Not logged yet — use /setprofit grabcash <amount>_"
+        else "<i>Not logged yet — use /setprofit grabcash &lt;amount&gt;</i>"
+    )
+    ep_profit_str = (
+        f"<b>₹{ep_profit:.2f}</b> (logged {_html.escape(ep_profit_at)})"
+        if ep_profit is not None
+        else "<i>Not logged yet — use /setprofit extrape &lt;amount&gt;</i>"
     )
     cl_profit_str = (
-        f"*₹{cl_profit:.2f}* (logged {cl_profit_at})"
+        f"<b>₹{cl_profit:.2f}</b> (logged {_html.escape(cl_profit_at)})"
         if cl_profit is not None
-        else "_Not logged yet — use /setprofit cuelinks <amount>_"
+        else "<i>Not logged yet — use /setprofit cuelinks &lt;amount&gt;</i>"
     )
 
     try:
@@ -229,8 +243,8 @@ def build_revenue_dashboard(days: int = 30) -> str:
         w_c = mb["week"].get(key, 0)
         p_c = mb["period"].get(key, 0)
         a_c = mb["total"].get(key, 0)
-        if key in ("earnkaro", "grabcash", "cuelinks") or a_c > 0 or p_c > 0 or t_c > 0:
-            merch_lines.append(f"  • {label}: *{t_c}* today | *{w_c}* (7d) | *{p_c}* ({days}d) | *{a_c}* all")
+        if key in ("earnkaro", "grabcash", "extrape", "cuelinks", "impact") or a_c > 0 or p_c > 0 or t_c > 0:
+            merch_lines.append(f"  • {label}: <b>{t_c}</b> today | <b>{w_c}</b> (7d) | <b>{p_c}</b> ({days}d) | <b>{a_c}</b> all")
 
     ek_t, ek_w, ek_p, ek_a = (
         mb["today"].get("earnkaro", 0), mb["week"].get("earnkaro", 0),
@@ -240,44 +254,61 @@ def build_revenue_dashboard(days: int = 30) -> str:
         mb["today"].get("grabcash", 0), mb["week"].get("grabcash", 0),
         mb["period"].get("grabcash", 0), mb["total"].get("grabcash", 0),
     )
+    ep_t, ep_w, ep_p, ep_a = (
+        mb["today"].get("extrape", 0), mb["week"].get("extrape", 0),
+        mb["period"].get("extrape", 0), mb["total"].get("extrape", 0),
+    )
     cl_t, cl_w, cl_p, cl_a = (
         mb["today"].get("cuelinks", 0), mb["week"].get("cuelinks", 0),
         mb["period"].get("cuelinks", 0), mb["total"].get("cuelinks", 0),
     )
+    im_t, im_w, im_p, im_a = (
+        mb["today"].get("impact", 0), mb["week"].get("impact", 0),
+        mb["period"].get("impact", 0), mb["total"].get("impact", 0),
+    )
 
     lines.extend([
         "",
-        f"🏪 *Exact Clicks by Merchant*",
-        *(merch_lines if merch_lines else ["  • _No merchant clicks recorded yet._"]),
+        "🏪 <b>Exact Clicks by Merchant</b>",
+        *(merch_lines if merch_lines else ["  • <i>No merchant clicks recorded yet.</i>"]),
         "",
-        "🛒 *Amazon Associates (Real Earnings)*",
-        "  • _Amazon provides no free earnings API. View confirmed orders at:_",
+        "🛒 <b>Amazon Associates (Real Earnings)</b>",
+        "  • <i>Amazon provides no free earnings API. View confirmed orders at:</i>",
         "  • US: https://affiliate-program.amazon.com",
         "  • IN: https://affiliate-program.amazon.in",
         "",
-        "🇮🇳 *EarnKaro India (Real Profit — ₹10 min UPI/NEFT)*",
+        "🇮🇳 <b>EarnKaro India (Real Profit — ₹10 min UPI/NEFT)</b>",
         f"  • Active Link: {ek_status}",
-        f"  • Exact Clicks: *{ek_t}* today | *{ek_w}* (7d) | *{ek_p}* ({days}d) | *{ek_a}* all-time",
+        f"  • Exact Clicks: <b>{ek_t}</b> today | <b>{ek_w}</b> (7d) | <b>{ek_p}</b> ({days}d) | <b>{ek_a}</b> all-time",
         f"  • Saved Profit: {ek_profit_str}",
-        "  • _Pays per delivered order (₹0/click):_ https://earnkaro.com/my-earnings",
+        "  • <i>Pays per delivered order (₹0/click):</i> https://earnkaro.com/my-earnings",
         "",
-        "💸 *GrabCash India (Real Profit — ₹10 min UPI/Bank)*",
+        "💸 <b>GrabCash India (Real Profit — ₹10 min UPI/Bank)</b>",
         f"  • Active Link: {gc_status}",
-        f"  • Exact Clicks: *{gc_t}* today | *{gc_w}* (7d) | *{gc_p}* ({days}d) | *{gc_a}* all-time",
+        f"  • Exact Clicks: <b>{gc_t}</b> today | <b>{gc_w}</b> (7d) | <b>{gc_p}</b> ({days}d) | <b>{gc_a}</b> all-time",
         f"  • Saved Profit: {gc_profit_str}",
         "  • Earnings: https://grabcash.in/earnings/",
         "",
-        "🏷️ *Cuelinks India (Real Profit — ₹500 min NEFT/IMPS)*",
+        "🪙 <b>ExtraPe India (Real Profit — ₹100 min UPI/Bank)</b>",
+        f"  • Active Link: {ep_status}",
+        f"  • Exact Clicks: <b>{ep_t}</b> today | <b>{ep_w}</b> (7d) | <b>{ep_p}</b> ({days}d) | <b>{ep_a}</b> all-time",
+        f"  • Saved Profit: {ep_profit_str}",
+        "",
+        "🏷️ <b>Cuelinks India (Real Profit — ₹500 min NEFT/IMPS)</b>",
         f"  • Status: {cl_status}",
-        f"  • Exact Clicks: *{cl_t}* today | *{cl_w}* (7d) | *{cl_p}* ({days}d) | *{cl_a}* all-time",
+        f"  • Exact Clicks: <b>{cl_t}</b> today | <b>{cl_w}</b> (7d) | <b>{cl_p}</b> ({days}d) | <b>{cl_a}</b> all-time",
         f"  • Saved Profit: {cl_profit_str}",
         "  • Dashboard: https://www.cuelinks.com/profile",
+        "",
+        "🌍 <b>Impact / Global Partner (US/DE/GB)</b>",
+        f"  • Status: {im_status}",
+        f"  • Exact Clicks: <b>{im_t}</b> today | <b>{im_w}</b> (7d) | <b>{im_p}</b> ({days}d) | <b>{im_a}</b> all-time",
         *(
-            ["", f"🇮🇳 *Combined Logged India Total:* *₹{india_total:.2f}*"]
+            ["", f"🇮🇳 <b>Combined Logged India Total:</b> <b>₹{india_total:.2f}</b>"]
             if india_total is not None
             else []
         ),
         "",
-        "Use `/revenue 7` for weekly view, `/revenue 30` for monthly, or `/hub` for buttons.",
+        "Use <code>/revenue 7</code> for weekly view, <code>/revenue 30</code> for monthly, or <code>/hub</code> for buttons.",
     ])
     return "\n".join(lines)

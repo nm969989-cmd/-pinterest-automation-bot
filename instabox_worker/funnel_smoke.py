@@ -96,7 +96,10 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
                     }));
                     const hasAmazon = !!document.querySelector('.btn-amazon, a[href*="?m=amazon"]');
                     const secondaryBtns = Array.from(
-                        document.querySelectorAll('.btn-aliexpress, .btn-shopee, .btn-earnkaro, .btn-displate')
+                        document.querySelectorAll(
+                            '.btn-aliexpress, .btn-shopee, .btn-earnkaro, .btn-grabcash, '
+                            + '.btn-cuelinks, .btn-extrape, .btn-impact, .btn-displate'
+                        )
                     ).map(b => b.className || '');
                     const slots = Array.from(document.querySelectorAll('.ad-slot, .ad-box')).map(
                         el => Math.round(el.getBoundingClientRect().height)
@@ -137,7 +140,7 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
                         "X-Sync-Token": sync_token,
                         "Content-Type": "application/json",
                     },
-                    json={"deals": [], "dead_codes": [code]},
+                    json={"deals": [], "dead_image_codes": [code]},
                     timeout=15,
                 )
                 if hr.ok:
