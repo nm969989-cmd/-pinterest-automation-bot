@@ -151,7 +151,7 @@ services:
       - key: CUELINKS_URL
         sync: false
       - key: GRABCASH_URL
-        sync: false
+        value: "https://grbcsh.in/f3louxs"
       - key: FALLBACK_WEBHOOK_URL
         sync: false
       - key: IFTTT_MAX_PINS_PER_DAY
