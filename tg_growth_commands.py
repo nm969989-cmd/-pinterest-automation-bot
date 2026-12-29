@@ -110,13 +110,14 @@ def make_growth_handlers(is_admin_fn):
     async def cmd_rss_feeds(update, context):
         if not is_admin_fn(update):
             return
-        from rss_feeds import SUPPORTED_GENRES, count_rss_items_by_genre
+        from rss_feeds import SUPPORTED_GENRES, count_rss_items_by_genre, count_drop_items
         base = (getattr(config, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
         counts = count_rss_items_by_genre()
+        drops_count = count_drop_items()
         lines = [
             "📡 Multi-Board Pinterest RSS Feeds",
             f"• Master ({counts.get('total', 0)} items): {base}/feed.xml",
-            f"• Price Drops (≥15% Deals Board): {base}/feed/drops.xml",
+            f"• Price Drops ≥15% ({drops_count} items): {base}/feed/drops.xml",
             "",
         ]
         for g in SUPPORTED_GENRES:

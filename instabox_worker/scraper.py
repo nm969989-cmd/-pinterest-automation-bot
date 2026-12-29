@@ -438,7 +438,7 @@ def check_products(
                 oos_hits, vel_checks = get_stock_velocity(conn, url, window=5)
                 is_flaky = vel_checks >= 2 and oos_hits >= 2
                 replacement_img = ""
-                if code and code in dead_set and in_stock:
+                if code and in_stock and (code in dead_set or not image_url):
                     replacement_img = extract_product_thumbnail(page)
                     if replacement_img:
                         print(f"[IMG_RESCUE] {code} -> {replacement_img[:70]}")

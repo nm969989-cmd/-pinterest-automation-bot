@@ -256,6 +256,21 @@ def build_drops_rss_xml(base_url: str, limit: int = 30) -> tuple[str, int]:
     return rss_xml, len(items_xml)
 
 
+def count_drop_items() -> int:
+    """Count verified price-drop items (is_price_drop = 1, drop_pct >= 15, valid image_url)."""
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM tracked_links "
+                "WHERE image_url IS NOT NULL AND image_url != '' "
+                "AND COALESCE(is_price_drop, 0) = 1 AND COALESCE(drop_pct, 0) >= 15"
+            ).fetchone()
+            return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+
+
 def count_rss_items_by_genre(limit: int = 200) -> dict:
     """Count available RSS items per genre for /rss_feeds."""
     counts = {g: 0 for g in SUPPORTED_GENRES}

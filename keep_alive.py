@@ -1804,7 +1804,8 @@ def api_sync_deals():
                     if is_drop:
                         price_drops.append(f"{anime_name}: -{int(round(drop_pct))}% ({prev_num:.2f} -> {price_num:.2f})")
                     continue
-            create_tracked_link(target_url, anime_name=anime_name, title=matched_title or title, image_url=image_url)
+            replacement_img = str(item.get("replacement_image_url") or "").strip()
+            create_tracked_link(target_url, anime_name=anime_name, title=matched_title or title, image_url=replacement_img or image_url)
             created += 1
 
         if dead_codes:
