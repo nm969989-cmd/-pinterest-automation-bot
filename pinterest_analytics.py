@@ -90,6 +90,7 @@ BOT_USER_AGENT_KEYWORDS = (
     "playwright", "puppeteer", "selenium", "phantomjs", "okhttp",
     "go-http-client", "node-fetch", "undici", "zgrab", "censys",
     "monitoring", "uptime", "check_http",
+    "animanoizing", "instabox", "ogvalidator", "redirectguard",
 )
 
 

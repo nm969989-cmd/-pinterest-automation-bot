@@ -426,7 +426,7 @@ def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_
             or req.remote_addr
             or ""
         )
-        if _is_ip_rate_limited(client_ip, f"view_{code}_{page_label}", window_seconds=60.0):
+        if _is_ip_rate_limited(client_ip, f"view_{code}_{page_label}", window_seconds=300.0):
             return
         from database import count_clicks_today, count_bridge_visits_today
         from telegram_bot import notify_bridge_view
