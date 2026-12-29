@@ -146,6 +146,8 @@ services:
         sync: false
       - key: INVOLVE_ASIA_SHOPEE_ID_URL
         sync: false
+      - key: EARNKARO_IN_URL
+        value: "https://fktr.in/9VWVvVb"
       - key: FALLBACK_WEBHOOK_URL
         sync: false
       - key: IFTTT_MAX_PINS_PER_DAY
