@@ -223,11 +223,45 @@ def make_config_handlers(is_admin_fn):
         runtime_config.set_setting(runtime_config.KEY_EARNKARO_IN_URL, val)
         await update.message.reply_text(f"✅ Live EarnKaro India link updated!\n{val}")
 
+    async def cmd_setekprofit(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            val, ts = runtime_config.get_earnkaro_profit()
+            cur = f"₹{val:.2f} (updated {ts})" if val is not None else "(not logged yet)"
+            await update.message.reply_text(
+                f"🇮🇳 Saved EarnKaro Profit: {cur}\n\n"
+                "Usage:\n/setekprofit 30\n/setekprofit 45.50\n/setekprofit clear\n\n"
+                "Check real profit at: https://earnkaro.com/my-earnings"
+            )
+            return
+        raw = args[0].strip().lstrip("₹").replace(",", "")
+        if raw.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_EARNKARO_PROFIT_INR, "__CLEARED__")
+            runtime_config.set_setting(runtime_config.KEY_EARNKARO_PROFIT_AT, "")
+            await update.message.reply_text("✅ Saved EarnKaro profit cleared.")
+            return
+        try:
+            amt = float(raw)
+            if amt < 0:
+                raise ValueError("negative")
+        except ValueError:
+            await update.message.reply_text("❌ Enter a valid non-negative ₹ amount (e.g. /setekprofit 30).")
+            return
+        ts = runtime_config.set_earnkaro_profit(amt)
+        await update.message.reply_text(
+            f"✅ Saved real EarnKaro profit: ₹{amt:.2f}\n"
+            f"Updated: {ts}\n\n"
+            "Now shown in /revenue, /clicks, and /digest."
+        )
+
     return [
         ("setad", cmd_setad),
         ("setali", cmd_setali),
         ("setshopee", cmd_setshopee),
         ("setearnkaro", cmd_setearnkaro),
+        ("setekprofit", cmd_setekprofit),
         ("setkofi", cmd_setkofi),
         ("setwebhook", cmd_setwebhook),
         ("setfallback", cmd_setfallback),

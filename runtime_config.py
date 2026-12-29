@@ -26,6 +26,8 @@ KEY_ALIEXPRESS_URL       = "runtime_aliexpress_url"
 KEY_SHOPEE_URL_PREFIX    = "runtime_shopee_url_"
 KEY_KOFI_URL             = "runtime_kofi_url"
 KEY_EARNKARO_IN_URL      = "runtime_earnkaro_in_url"
+KEY_EARNKARO_PROFIT_INR  = "runtime_earnkaro_profit_inr"
+KEY_EARNKARO_PROFIT_AT   = "runtime_earnkaro_profit_updated"
 
 IFTTT_FREE_MONTHLY_CREDITS = 1000
 IFTTT_CREDITS_PER_PIN = 40  # 20 trigger + 20 action
@@ -176,6 +178,27 @@ def get_effective_earnkaro_url() -> str:
     if override:
         return override
     return (getattr(config, "EARNKARO_IN_URL", "") or os.getenv("EARNKARO_IN_URL", "")).strip()
+
+
+def get_earnkaro_profit() -> tuple[float | None, str]:
+    """Return (saved_profit_inr, updated_ist_str) from /setekprofit, or (None, '')."""
+    raw = (get_setting(KEY_EARNKARO_PROFIT_INR, "") or "").strip()
+    if not raw or raw == "__CLEARED__":
+        return None, ""
+    try:
+        val = float(raw)
+    except ValueError:
+        return None, ""
+    updated = (get_setting(KEY_EARNKARO_PROFIT_AT, "") or "").strip()
+    return val, updated
+
+
+def set_earnkaro_profit(amount: float) -> str:
+    """Persist real user-logged EarnKaro ₹ profit with IST timestamp."""
+    ts = _ist_now().strftime("%d %b %Y %H:%M IST")
+    set_setting(KEY_EARNKARO_PROFIT_INR, f"{float(amount):.2f}")
+    set_setting(KEY_EARNKARO_PROFIT_AT, ts)
+    return ts
 
 
 def get_ifttt_max_pins_per_day() -> int:

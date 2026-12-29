@@ -164,13 +164,53 @@ def build_revenue_dashboard(days: int = 30) -> str:
         lines.append("  • _Unavailable_")
 
     try:
-        from runtime_config import get_effective_earnkaro_url
+        from runtime_config import get_effective_earnkaro_url, get_earnkaro_profit
         ek_url = get_effective_earnkaro_url()
+        ek_profit, ek_profit_at = get_earnkaro_profit()
     except Exception:
-        ek_url = ""
+        ek_url, ek_profit, ek_profit_at = "", None, ""
     ek_status = f"ON ({ek_url})" if ek_url else "Not set (use /setearnkaro)"
+    ek_profit_str = (
+        f"*₹{ek_profit:.2f}* (logged {ek_profit_at})"
+        if ek_profit is not None
+        else "_Not logged yet — use /setekprofit <amount>_"
+    )
+
+    try:
+        from database import get_merchant_click_counts
+        mb = get_merchant_click_counts(days=days)
+    except Exception:
+        mb = {"today": {}, "week": {}, "period": {}, "total": {}}
+
+    merchant_labels = [
+        ("amazon_us", "🇺🇸 Amazon US"),
+        ("amazon_in", "🇮🇳 Amazon IN"),
+        ("earnkaro", "🇮🇳 EarnKaro (IN)"),
+        ("aliexpress", "🛍️ AliExpress"),
+        ("shopee", "🧡 Shopee (SEA)"),
+        ("ad", "⚡ Direct Ad"),
+        ("displate", "🖼️ Displate"),
+        ("wallpaper", "📱 Wallpaper"),
+        ("amazon", "🛒 Amazon (legacy)"),
+    ]
+    merch_lines = []
+    for key, label in merchant_labels:
+        t_c = mb["today"].get(key, 0)
+        w_c = mb["week"].get(key, 0)
+        p_c = mb["period"].get(key, 0)
+        a_c = mb["total"].get(key, 0)
+        if key == "earnkaro" or a_c > 0 or p_c > 0 or t_c > 0:
+            merch_lines.append(f"  • {label}: *{t_c}* today | *{w_c}* (7d) | *{p_c}* ({days}d) | *{a_c}* all")
+
+    ek_t = mb["today"].get("earnkaro", 0)
+    ek_w = mb["week"].get("earnkaro", 0)
+    ek_p = mb["period"].get("earnkaro", 0)
+    ek_a = mb["total"].get("earnkaro", 0)
 
     lines.extend([
+        "",
+        f"🏪 *Exact Clicks by Merchant*",
+        *(merch_lines if merch_lines else ["  • _No merchant clicks recorded yet._"]),
         "",
         "🛒 *Amazon Associates (Real Earnings)*",
         "  • _Amazon provides no free earnings API. View confirmed orders at:_",
@@ -179,7 +219,9 @@ def build_revenue_dashboard(days: int = 30) -> str:
         "",
         "🇮🇳 *EarnKaro India (Real Profit — ₹10 min bank payout)*",
         f"  • Active Link: {ek_status}",
-        "  • _EarnKaro has no free earnings API. Check profit at:_",
+        f"  • Exact Clicks: *{ek_t}* today | *{ek_w}* (7d) | *{ek_p}* ({days}d) | *{ek_a}* all-time",
+        f"  • Saved Profit: {ek_profit_str}",
+        "  • _Pays per delivered order (₹0/click). Check profit at:_",
         "  • https://earnkaro.com/my-earnings",
         "",
         "Use `/revenue 7` for weekly view, `/revenue 30` for monthly.",

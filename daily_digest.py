@@ -180,13 +180,22 @@ def build_daily_digest_message(date_str: str = None) -> str:
         pass
 
     try:
-        from runtime_config import get_effective_earnkaro_url
+        from runtime_config import get_effective_earnkaro_url, get_earnkaro_profit
         ek_url = get_effective_earnkaro_url()
+        ek_profit, _ = get_earnkaro_profit()
     except Exception:
-        ek_url = ""
+        ek_url, ek_profit = "", None
+    try:
+        from database import get_merchant_click_counts
+        _mb = get_merchant_click_counts(days=7)
+        ek_today = _mb["today"].get("earnkaro", 0)
+        ek_7d = _mb["week"].get("earnkaro", 0)
+    except Exception:
+        ek_today, ek_7d = 0, 0
     if ek_url:
+        profit_part = f" · Profit: <b>₹{ek_profit:.2f}</b>" if ek_profit is not None else ""
         earnkaro_line = (
-            f"  • EarnKaro India: <b>ON</b> · "
+            f"  • EarnKaro India: <b>ON</b> ({ek_today} today / {ek_7d} 7d clicks{profit_part}) · "
             f"<a href=\"https://earnkaro.com/my-earnings\">Check Profit (₹)</a>"
         )
     else:

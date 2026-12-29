@@ -549,6 +549,9 @@ def _build_accounts_message(
         "🛒 <b>Affiliate &amp; AI</b>",
         f"• Amazon Tags: {amz_display} · <a href=\"https://affiliate-program.amazon.com\">Associates</a>",
         f"• {ia_icon} Involve Asia: Pub <code>{_esc(ia_pub)}</code> · Prop <code>{_esc(ia_prop)}</code> · AliExpress: {'🟢 Ready' if ia_ali else '🟡 Set Link'} · Shopee SEA: {shopee_cnt}/4 · API: {'🟢' if ia_api else '🟡 Pending'} · <a href=\"https://app.involve.asia/v2/publisher/dashboard\">Dashboard</a> · <a href=\"https://app.involve.asia/v2/publisher/deeplink-generator\">Deeplinks</a>",
+        f"• {'🟢' if _rc.get_effective_earnkaro_url() else '⚪'} EarnKaro India: {'ON' if _rc.get_effective_earnkaro_url() else 'Not Set'} · <a href=\"https://earnkaro.com/my-earnings\">My Earnings (₹)</a>",
+        f"• {'🟢' if os.getenv('ADSTERRA_API_TOKEN') else '⚪'} Adsterra API: {'Live' if os.getenv('ADSTERRA_API_TOKEN') else 'Not Set'} · <a href=\"https://beta.publishers.adsterra.com/statistics\">Stats</a>",
+        f"• {'🟢' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else '⚪'} InstaBox Worker: {'Configured' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else 'Not Set'} · /instabox",
         f"• Bridge &amp; Ad Linker: {'🟢 Showcase ON (/p/)' if bridge_on else '⚪ Direct (/r/)'} · Ad Slot: {'🟢 Active' if ad_slot_on else '⚪ Optional'}",
         f"• AI Captions: <code>{_esc(ai_display)}</code> · <a href=\"https://openrouter.ai/activity\">OpenRouter</a>",
         "",
@@ -682,6 +685,20 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/setverify      - Set/clear Pinterest domain verify code\n"
         "/rescue_dead    - Rescue transient dead-letter pins\n"
         "/hookstats      - IFTTT Hook A/B split results\n\n"
+        "--- INSTABOX, EARNKARO & GROWTH ---\n"
+        "/instabox       - InstaBox machine status & readiness\n"
+        "/run_instabox   - Run InstaBox price/stock scan now\n"
+        "/instabox_report- Weekly InstaBox price-history digest\n"
+        "/setearnkaro    - Set/clear EarnKaro India Flipkart link\n"
+        "/setekprofit    - Log real EarnKaro ₹ profit manually\n"
+        "/in_deals       - Indian anime fashion links for EarnKaro\n"
+        "/smoke_test     - Peak-hour /p/ bridge funnel smoke test\n"
+        "/tag_sweep      - Sweep & repair regional Amazon tags\n"
+        "/backup_now     - Backup Render DB snapshot to InstaBox\n"
+        "/restore_backup - Restore Render DB from InstaBox backup\n"
+        "/check_ads      - Chromium ad-slot health check on /deals\n"
+        "/clean_titles   - Replace generic Anime titles on /deals\n"
+        "/ia_status      - Involve Asia offers & API sync status\n\n"
         "--- MOBILE UPLOAD ---\n"
         "Send any photo/image directly to this bot to queue it as a Pinterest pin! \U0001f4f2\n"
         "The bot will auto-detect the anime, generate captions, find Amazon link, and queue it.\n"
@@ -1041,16 +1058,43 @@ async def cmd_clicks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     except Exception:
         pass
 
+    ad_line = "  • Adsterra (30d) : Add ADSTERRA_API_TOKEN on Render"
+    try:
+        from adsterra_stats import has_api_token, fetch_adsterra_stats
+        if has_api_token():
+            ad = fetch_adsterra_stats(days=30)
+            if ad.get("ok"):
+                ad_line = f"  • Adsterra (30d) : ${ad['revenue']:.4f} USD ({ad['impressions']} impr · {ad['clicks']} clicks)"
+            else:
+                ad_line = f"  • Adsterra (30d) : {ad.get('error', 'Unavailable')}"
+    except Exception:
+        pass
+
+    ek_line = "  • EarnKaro (IN) : Check https://earnkaro.com/my-earnings"
+    try:
+        from database import get_merchant_click_counts
+        from runtime_config import get_earnkaro_profit
+        _mb = get_merchant_click_counts(days=30)
+        _ek_t = _mb["today"].get("earnkaro", 0)
+        _ek_w = _mb["week"].get("earnkaro", 0)
+        _ek_p = _mb["period"].get("earnkaro", 0)
+        _ek_a = _mb["total"].get("earnkaro", 0)
+        _ek_val, _ek_at = get_earnkaro_profit()
+        _ek_pstr = f" | Saved: ₹{_ek_val:.2f} ({_ek_at})" if _ek_val is not None else " | /setekprofit <₹>"
+        ek_line = f"  • EarnKaro (IN) : {_ek_t} today / {_ek_w} 7d / {_ek_p} 30d / {_ek_a} all{_ek_pstr}"
+    except Exception:
+        pass
+
     tbm = cstats.get("today_by_merchant", {})
     tbm_str = ""
     if tbm:
-        tbm_parts = [f"{m.capitalize()}: {cnt}" for m, cnt in tbm.items()]
+        tbm_parts = [f"{m.capitalize()}: {cnt}" for m, cnt in sorted(tbm.items())]
         tbm_str = f" ({', '.join(tbm_parts)})"
 
     by_m = cstats.get("by_merchant", {})
     by_m_str = ""
     if by_m:
-        by_m_parts = [f"  • {m.capitalize()}: {cnt} click(s)" for m, cnt in by_m.items()]
+        by_m_parts = [f"  • {m.capitalize()}: {cnt} click(s)" for m, cnt in sorted(by_m.items(), key=lambda x: -x[1])]
         by_m_str = f"\n\n🏪 Clicks by Merchant (All-Time):\n" + "\n".join(by_m_parts)
 
     msg = (
@@ -1062,13 +1106,16 @@ async def cmd_clicks(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         f"{by_m_str}\n\n"
         f"💰 Real Earnings (No Estimates):\n"
         f"{ia_line}\n"
+        f"{ad_line}\n"
+        f"{ek_line}\n"
+        f"    (Pays per delivered order, ₹0/click — https://earnkaro.com/my-earnings)\n"
         f"  • Amazon US : https://affiliate-program.amazon.com\n"
         f"  • Amazon IN : https://affiliate-program.amazon.in\n\n"
         f"🌍 Top Visitor Countries:\n{top_countries_str}\n\n"
         f"🎌 Top Clicked Anime:\n{top_anime_str}\n\n"
         f"🔥 Top Clicked Pins:\n{top_pins_str}\n\n"
         f"🖼️ Top Clicked Images:\n{top_images_str}\n\n"
-        f"💡 Dual-Routing Active: Indian visitors earn in ₹ (Amazon.in); US/Global earn in $ (Amazon.com)."
+        f"💡 Routing Active: India sees Amazon IN + EarnKaro (₹); US/Global sees Amazon US + AliExpress."
     )
     await update.message.reply_text(msg)
     logger.info("[TG BOT] /clicks report sent.")
@@ -1184,12 +1231,14 @@ async def cmd_bridge_url(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
         bridge = f"{APP_BASE_URL}/p/{code}"
         dl_url = f"{APP_BASE_URL}/dl/{code}"
         ali_url = f"{APP_BASE_URL}/r/{code}?m=aliexpress"
+        ek_url = f"{APP_BASE_URL}/r/{code}?m=earnkaro"
         await update.message.reply_text(
             f"🌉 *Bridge Landing Page*\n\n"
             f"Code: `{code}`\n"
             f"Showcase: {bridge}\n"
             f"4K + Ads: {dl_url}\n"
-            f"AliExpress: {ali_url}\n\n"
+            f"AliExpress: {ali_url}\n"
+            f"EarnKaro (IN): {ek_url}\n\n"
             f"Put the Showcase URL in your Pinterest pin instead of the direct Amazon link.\n"
             f"Pinterest sees your own domain \u2014 no affiliate flag!",
             parse_mode="Markdown",
@@ -5978,6 +6027,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                 BotCommand("setali",        "Set/clear live AliExpress link"),
                 BotCommand("setshopee",     "Set/clear Shopee MY/SG/PH/ID links"),
                 BotCommand("setearnkaro",   "Set/clear EarnKaro India Flipkart link"),
+                BotCommand("setekprofit",   "Log real EarnKaro ₹ profit manually"),
                 BotCommand("instabox",      "InstaBox machine status & readiness"),
                 BotCommand("run_instabox",  "Trigger InstaBox price/stock scan now"),
                 BotCommand("instabox_report", "Weekly InstaBox price-history digest"),

@@ -2901,6 +2901,58 @@ def get_click_stats() -> dict:
     }
 
 
+def get_merchant_click_counts(days: int = 30) -> dict:
+    """
+    Return exact tracked click counts grouped by merchant across:
+      today (IST day), week (last 7 days), period (last `days` days), total (all-time).
+    Normalizes shopee_* variants into 'shopee'.
+    """
+    span = max(1, min(365, int(days)))
+    offset_week = "-6 days"
+    offset_period = f"-{span - 1} days"
+
+    def _norm(m: str) -> str:
+        name = (m or "amazon").strip().lower()
+        if name.startswith("shopee"):
+            return "shopee"
+        return name
+
+    buckets = {"today": {}, "week": {}, "period": {}, "total": {}}
+    queries = {
+        "today": (
+            "SELECT COALESCE(merchant, 'amazon'), COUNT(*) FROM link_clicks "
+            "WHERE date(clicked_at, '+5 hours', '+30 minutes') = date('now', '+5 hours', '+30 minutes') "
+            "GROUP BY 1",
+            (),
+        ),
+        "week": (
+            "SELECT COALESCE(merchant, 'amazon'), COUNT(*) FROM link_clicks "
+            "WHERE date(clicked_at, '+5 hours', '+30 minutes') >= date('now', '+5 hours', '+30 minutes', ?) "
+            "GROUP BY 1",
+            (offset_week,),
+        ),
+        "period": (
+            "SELECT COALESCE(merchant, 'amazon'), COUNT(*) FROM link_clicks "
+            "WHERE date(clicked_at, '+5 hours', '+30 minutes') >= date('now', '+5 hours', '+30 minutes', ?) "
+            "GROUP BY 1",
+            (offset_period,),
+        ),
+        "total": (
+            "SELECT COALESCE(merchant, 'amazon'), COUNT(*) FROM link_clicks GROUP BY 1",
+            (),
+        ),
+    }
+    try:
+        with _get_conn() as conn:
+            for key, (sql, params) in queries.items():
+                for merch, cnt in conn.execute(sql, params).fetchall():
+                    nm = _norm(merch)
+                    buckets[key][nm] = buckets[key].get(nm, 0) + int(cnt or 0)
+    except Exception:
+        pass
+    return buckets
+
+
 # ── Metadata & 3-Day Health Check Helpers ─────────────────────────────────────
 
 def get_metadata(key: str, default: str = "") -> str:
