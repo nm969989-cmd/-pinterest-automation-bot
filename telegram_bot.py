@@ -3752,6 +3752,7 @@ def notify_admin_with_keyboard(message: str, reply_markup=None, parse_mode: str 
         logger.warning(f"[TG BOT] Could not notify admin with keyboard: {e}")
 
 
+_alert_throttle_lock = threading.Lock()
 _last_click_alerts: dict[str, float] = {}
 _last_global_click_alert: float = 0.0
 
@@ -3788,25 +3789,28 @@ def notify_link_clicked(anime_name: str, title: str, today_count: int, source: s
         if cc and cc not in TIER1_COUNTRIES:
             return
 
-    # 1. Global flood guard: max 1 notification per 60s
-    if (now - _last_global_click_alert) < 60:
-        logger.debug("[TG BOT] Suppressed click alert due to global 60s flood guard.")
-        return
+    with _alert_throttle_lock:
+        last_time = _last_click_alerts.get(pin_key, 0)
 
-    # 2. Per-pin cooldown: min 300s (5 min) between regular alerts
-    if not is_milestone and (now - last_time < 300):
-        return
+        # 1. Global flood guard: max 1 notification per 60s
+        if (now - _last_global_click_alert) < 60:
+            logger.debug("[TG BOT] Suppressed click alert due to global 60s flood guard.")
+            return
 
-    # 3. Milestone spacing: min 120s between milestone alerts for the same pin
-    if is_milestone and (now - last_time < 120):
-        return
+        # 2. Per-pin cooldown: min 300s (5 min) between regular alerts
+        if not is_milestone and (now - last_time < 300):
+            return
 
-    _last_click_alerts[pin_key] = now
-    _last_global_click_alert = now
+        # 3. Milestone spacing: min 120s between milestone alerts for the same pin
+        if is_milestone and (now - last_time < 120):
+            return
 
-    # Clean old entries from _last_click_alerts if size grows > 1000
-    if len(_last_click_alerts) > 1000:
-        _last_click_alerts.clear()
+        _last_click_alerts[pin_key] = now
+        _last_global_click_alert = now
+
+        # Clean old entries from _last_click_alerts if size grows > 1000
+        if len(_last_click_alerts) > 1000:
+            _last_click_alerts.clear()
 
     # Dynamic headline based on source and milestone
     if is_milestone and today_count > 1:
@@ -3875,15 +3879,16 @@ def notify_bridge_view(
 
     now = time.time()
     pin_key = f"{page_label}:{anime_name}:{title[:30]}"
-    if (now - _last_global_bridge_alert) < 60:
-        return
-    if (now - _last_bridge_view_alerts.get(pin_key, 0)) < 300:
-        return
+    with _alert_throttle_lock:
+        if (now - _last_global_bridge_alert) < 60:
+            return
+        if (now - _last_bridge_view_alerts.get(pin_key, 0)) < 300:
+            return
 
-    _last_bridge_view_alerts[pin_key] = now
-    _last_global_bridge_alert = now
-    if len(_last_bridge_view_alerts) > 1000:
-        _last_bridge_view_alerts.clear()
+        _last_bridge_view_alerts[pin_key] = now
+        _last_global_bridge_alert = now
+        if len(_last_bridge_view_alerts) > 1000:
+            _last_bridge_view_alerts.clear()
 
     headline = (
         f"👁️ {page_label} Viewed via {source}"

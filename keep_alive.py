@@ -45,8 +45,8 @@ def home():
     try:
         from runtime_config import get_effective_domain_verify
         verify_token = get_effective_domain_verify()
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"[KeepAlive] get_effective_domain_verify failed: {e}")
     accept = (request.headers.get("Accept") or "").lower()
     if verify_token and "application/json" not in accept:
         safe_tok = _html.escape(verify_token, quote=True)
@@ -409,8 +409,8 @@ def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_
             country=country,
             page_label=page_label,
         )
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"[KeepAlive] _notify_bridge_or_ad_view failed: {e}")
 
 
 def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
@@ -508,8 +508,8 @@ def bridge_page(code):
             from viral_radar import trigger_debounced_radar_check
             trigger_debounced_radar_check()
             _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="Bridge + Ad")
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"[KeepAlive] /p/ visit tracking failed: {e}")
 
     # Dynamic URLs through tracker (logs merchant click)
     import html as _html
@@ -952,12 +952,20 @@ def wallpaper_download_page(code):
     safe_img_url = _html.escape(image_url, quote=True) if image_url and image_url.startswith(("http://", "https://")) else ""
     wait_sec = max(0, min(15, int(getattr(_cfg, "BRIDGE_DOWNLOAD_WAIT_SEC", 3))))
 
+    country = get_visitor_country(request)
+    try:
+        from pinterest_analytics import record_bridge_visit, is_bot_user_agent
+        ua = request.headers.get("User-Agent", "")
+        if not is_bot_user_agent(ua):
+            record_bridge_visit(code, anime_name, title, ua, request.referrer or "", country=country)
+    except Exception as e:
+        logger.debug(f"[KeepAlive] /dl/ record_bridge_visit failed: {e}")
+
     _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="4K Download + Ad")
 
     import urllib.parse as _urlparse
     encoded_code = _urlparse.quote(code, safe="")
     base = (getattr(_cfg, "APP_BASE_URL", "") or "").rstrip("/")
-    country = get_visitor_country(request)
     is_india = (country == "IN")
     amazon_cta = (
         f"{base}/r/{encoded_code}?m=amazon_in" if (base and is_india)
