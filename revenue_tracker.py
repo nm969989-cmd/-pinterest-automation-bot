@@ -186,6 +186,7 @@ def build_revenue_dashboard(days: int = 30) -> str:
         ("amazon_us", "🇺🇸 Amazon US"),
         ("amazon_in", "🇮🇳 Amazon IN"),
         ("earnkaro", "🇮🇳 EarnKaro (IN)"),
+        ("cuelinks", "🏷️ Cuelinks (IN)"),
         ("aliexpress", "🛍️ AliExpress"),
         ("shopee", "🧡 Shopee (SEA)"),
         ("ad", "⚡ Direct Ad"),

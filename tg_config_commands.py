@@ -256,12 +256,35 @@ def make_config_handlers(is_admin_fn):
             "Now shown in /revenue, /clicks, and /digest."
         )
 
+    async def cmd_setcuelinks(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            cur = runtime_config.get_effective_cuelinks_url() or "(not set)"
+            await update.message.reply_text(
+                f"🔗 Current Cuelinks affiliate link:\n{cur}\n\n"
+                "Usage:\n/setcuelinks https://linksredirect.com/...\n/setcuelinks clear"
+            )
+            return
+        val = args[0].strip()
+        if val.lower() in ("clear", "off", "none", "reset"):
+            runtime_config.set_setting(runtime_config.KEY_CUELINKS_URL, "__CLEARED__")
+            await update.message.reply_text("✅ Cuelinks link cleared.")
+            return
+        if not val.startswith(("http://", "https://")):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_setting(runtime_config.KEY_CUELINKS_URL, val)
+        await update.message.reply_text(f"✅ Live Cuelinks link updated!\n{val}")
+
     return [
         ("setad", cmd_setad),
         ("setali", cmd_setali),
         ("setshopee", cmd_setshopee),
         ("setearnkaro", cmd_setearnkaro),
         ("setekprofit", cmd_setekprofit),
+        ("setcuelinks", cmd_setcuelinks),
         ("setkofi", cmd_setkofi),
         ("setwebhook", cmd_setwebhook),
         ("setfallback", cmd_setfallback),

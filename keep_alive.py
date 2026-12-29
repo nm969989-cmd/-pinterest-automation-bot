@@ -310,6 +310,16 @@ def redirect_link(code):
                 return redirect(ek_url, code=302)
             # Fall back to Amazon below if EarnKaro link is not configured
 
+        elif merchant == "cuelinks":
+            try:
+                from runtime_config import get_effective_cuelinks_url
+                cl_url = get_effective_cuelinks_url()
+            except Exception:
+                cl_url = os.getenv("CUELINKS_URL", "").strip()
+            if cl_url and cl_url.startswith(("http://", "https://")):
+                return redirect(cl_url, code=302)
+            # Fall back to Amazon below if Cuelinks link is not configured
+
         elif merchant == "ad":
             import config as _cfg
             try:
@@ -581,6 +591,7 @@ def bridge_page(code):
         </a>"""
 
     earnkaro_btn_html = ""
+    cuelinks_btn_html = ""
     if is_india:
         try:
             from runtime_config import get_effective_earnkaro_url
@@ -597,6 +608,24 @@ def bridge_page(code):
           <span class="btn-text">
             <span class="btn-title">Shop Anime Deals on Flipkart (₹)</span>
             <span class="btn-sub">India Shipping · COD, UPI &amp; Bank Offers</span>
+          </span>
+        </a>"""
+
+        try:
+            from runtime_config import get_effective_cuelinks_url
+            raw_cl = get_effective_cuelinks_url()
+        except Exception:
+            raw_cl = os.getenv("CUELINKS_URL", "").strip()
+        if raw_cl and raw_cl.startswith(("http://", "https://")):
+            cl_cta = f"{base}/r/{encoded_code}?m=cuelinks" if base else raw_cl
+            safe_cl_cta = _html.escape(cl_cta, quote=True)
+            cuelinks_btn_html = f"""
+        <!-- Cuelinks India (Partner Store Deals) -->
+        <a class="btn-option btn-cuelinks" href="{safe_cl_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🏷️</span>
+          <span class="btn-text">
+            <span class="btn-title">More Indian Anime Store Deals (₹)</span>
+            <span class="btn-sub">Curated Partner Offers · Bank &amp; UPI Checkout</span>
           </span>
         </a>"""
 
@@ -688,7 +717,7 @@ def bridge_page(code):
     if country in ("MY", "SG", "PH", "ID"):
         secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
     elif is_india:
-        secondary_merchants_html = f"{earnkaro_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
+        secondary_merchants_html = f"{earnkaro_btn_html}\n{cuelinks_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
     else:
         secondary_merchants_html = f"{aliexpress_btn_html}\n{shopee_btn_html}\n{displate_btn_html}"
 
@@ -869,6 +898,11 @@ def bridge_page(code):
     .btn-earnkaro {{
       background: linear-gradient(135deg, #16a34a, #15803d);
       box-shadow: 0 8px 24px rgba(22,163,74,.28);
+    }}
+    /* Merchant 6: Cuelinks India */
+    .btn-cuelinks {{
+      background: linear-gradient(135deg, #0ea5e9, #0284c7);
+      box-shadow: 0 8px 24px rgba(14,165,233,.28);
     }}
     /* Option 3: Wallpaper */
     .btn-wallpaper {{
