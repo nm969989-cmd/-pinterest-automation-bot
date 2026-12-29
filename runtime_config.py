@@ -27,6 +27,7 @@ KEY_SHOPEE_URL_PREFIX    = "runtime_shopee_url_"
 KEY_KOFI_URL             = "runtime_kofi_url"
 KEY_EARNKARO_IN_URL      = "runtime_earnkaro_in_url"
 KEY_CUELINKS_URL         = "runtime_cuelinks_url"
+KEY_GRABCASH_URL         = "runtime_grabcash_url"
 KEY_EARNKARO_PROFIT_INR  = "runtime_earnkaro_profit_inr"
 KEY_EARNKARO_PROFIT_AT   = "runtime_earnkaro_profit_updated"
 
@@ -189,6 +190,16 @@ def get_effective_cuelinks_url() -> str:
     if override:
         return override
     return (getattr(config, "CUELINKS_URL", "") or os.getenv("CUELINKS_URL", "")).strip()
+
+
+def get_effective_grabcash_url() -> str:
+    """Return active GrabCash affiliate link (Telegram override first, else env/config)."""
+    override = get_setting(KEY_GRABCASH_URL, "")
+    if override == "__CLEARED__":
+        return ""
+    if override:
+        return override
+    return (getattr(config, "GRABCASH_URL", "") or os.getenv("GRABCASH_URL", "")).strip()
 
 
 def get_earnkaro_profit() -> tuple[float | None, str]:

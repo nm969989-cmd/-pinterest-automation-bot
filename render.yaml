@@ -150,6 +150,8 @@ services:
         value: "https://fktr.in/9VWVvVb"
       - key: CUELINKS_URL
         sync: false
+      - key: GRABCASH_URL
+        sync: false
       - key: FALLBACK_WEBHOOK_URL
         sync: false
       - key: IFTTT_MAX_PINS_PER_DAY

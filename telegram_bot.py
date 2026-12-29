@@ -554,6 +554,7 @@ def _build_accounts_message(
         f"• {ia_icon} Involve Asia: Pub <code>{_esc(ia_pub)}</code> · Prop <code>{_esc(ia_prop)}</code> · AliExpress: {'🟢 Ready' if ia_ali else '🟡 Set Link'} · Shopee SEA: {shopee_cnt}/4 · API: {'🟢' if ia_api else '🟡 Pending'} · <a href=\"https://app.involve.asia/v2/publisher/dashboard\">Dashboard</a> · <a href=\"https://app.involve.asia/v2/publisher/deeplink-generator\">Deeplinks</a>",
         f"• {'🟢' if _rc.get_effective_earnkaro_url() else '⚪'} EarnKaro India: {'ON' if _rc.get_effective_earnkaro_url() else 'Not Set'} · <a href=\"https://earnkaro.com/my-earnings\">My Earnings (₹)</a>",
         f"• {'🟢' if _rc.get_effective_cuelinks_url() else '⚪'} Cuelinks India: {'ON' if _rc.get_effective_cuelinks_url() else 'Not Set'} · /setcuelinks · <a href=\"https://www.cuelinks.com/publishers\">Dashboard</a>",
+        f"• {'🟢' if _rc.get_effective_grabcash_url() else '⚪'} GrabCash India: {'ON' if _rc.get_effective_grabcash_url() else 'Not Set'} · /setgrabcash",
         f"• {'🟢' if os.getenv('ADSTERRA_API_TOKEN') else '⚪'} Adsterra API: {'Live' if os.getenv('ADSTERRA_API_TOKEN') else 'Not Set'} · <a href=\"https://beta.publishers.adsterra.com/statistics\">Stats</a>",
         f"• {'🟢' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else '⚪'} InstaBox Worker: {'Configured' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else 'Not Set'} · /instabox",
         f"• Bridge &amp; Ad Linker: {'🟢 Showcase ON (/p/)' if bridge_on else '⚪ Direct (/r/)'} · Ad Slot: {'🟢 Active' if ad_slot_on else '⚪ Optional'}",
@@ -696,6 +697,7 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/setearnkaro    - Set/clear EarnKaro India Flipkart link\n"
         "/setekprofit    - Log real EarnKaro ₹ profit manually\n"
         "/setcuelinks    - Set/clear Cuelinks India affiliate link\n"
+        "/setgrabcash    - Set/clear GrabCash India affiliate link\n"
         "/in_deals       - Indian anime fashion links for EarnKaro\n"
         "/smoke_test     - Peak-hour /p/ bridge funnel smoke test\n"
         "/tag_sweep      - Sweep & repair regional Amazon tags\n"
@@ -1238,6 +1240,7 @@ async def cmd_bridge_url(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
         ali_url = f"{APP_BASE_URL}/r/{code}?m=aliexpress"
         ek_url = f"{APP_BASE_URL}/r/{code}?m=earnkaro"
         cl_url = f"{APP_BASE_URL}/r/{code}?m=cuelinks"
+        gc_url = f"{APP_BASE_URL}/r/{code}?m=grabcash"
         await update.message.reply_text(
             f"🌉 *Bridge Landing Page*\n\n"
             f"Code: `{code}`\n"
@@ -1245,7 +1248,8 @@ async def cmd_bridge_url(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
             f"4K + Ads: {dl_url}\n"
             f"AliExpress: {ali_url}\n"
             f"EarnKaro (IN): {ek_url}\n"
-            f"Cuelinks (IN): {cl_url}\n\n"
+            f"Cuelinks (IN): {cl_url}\n"
+            f"GrabCash (IN): {gc_url}\n\n"
             f"Put the Showcase URL in your Pinterest pin instead of the direct Amazon link.\n"
             f"Pinterest sees your own domain \u2014 no affiliate flag!",
             parse_mode="Markdown",
