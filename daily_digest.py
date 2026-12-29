@@ -17,6 +17,7 @@ Deduplication:
 """
 
 import datetime
+import html as _html
 import time
 from logger import get_logger
 
@@ -102,13 +103,15 @@ def build_daily_digest_message(date_str: str = None) -> str:
     top_performer_text = "None recorded yet today"
     if top_anime_list:
         name, visits, p_vis = top_anime_list[0]
-        top_performer_text = f"*{name}* ({visits} visits"
+        safe_name = _html.escape(str(name))
+        top_performer_text = f"<b>{safe_name}</b> ({visits} visits"
         if p_vis:
             top_performer_text += f", {p_vis} from Pinterest"
         top_performer_text += ")"
     today_merch_breakdown = ""
     today_countries_str = ""
     est_rev_str = ""
+    earnkaro_line = ""
     top_image_str = ""
     try:
         from database import get_click_stats
@@ -119,6 +122,14 @@ def build_daily_digest_message(date_str: str = None) -> str:
             if tbm.get("amazon_in"): parts.append(f"🇮🇳 {tbm['amazon_in']} Amazon IN")
             elif tbm.get("amazon"): parts.append(f"🛒 {tbm['amazon']} Amazon")
             if tbm.get("amazon_us"): parts.append(f"🇺🇸 {tbm['amazon_us']} Amazon US")
+            if tbm.get("earnkaro"): parts.append(f"🇮🇳 {tbm['earnkaro']} EarnKaro")
+            if tbm.get("aliexpress"): parts.append(f"🛍️ {tbm['aliexpress']} AliExpress")
+            shopee_cnt = sum(
+                int(v or 0) for k, v in tbm.items()
+                if k == "shopee" or k.startswith("shopee_")
+            )
+            if shopee_cnt: parts.append(f"🧡 {shopee_cnt} Shopee")
+            if tbm.get("ad"): parts.append(f"⚡ {tbm['ad']} Ad")
             if tbm.get("displate"): parts.append(f"🖼️ {tbm['displate']} Displate")
             if tbm.get("wallpaper"): parts.append(f"📱 {tbm['wallpaper']} Wallpaper")
             if parts:
@@ -127,7 +138,7 @@ def build_daily_digest_message(date_str: str = None) -> str:
         # Top Countries Breakdown
         tc = c_stats.get("top_countries", [])
         if tc:
-            tc_parts = [f"{_country_flag(c[0])} {c[0]} ({c[1]})" for c in tc[:4] if c[0]]
+            tc_parts = [f"{_country_flag(c[0])} {_html.escape(str(c[0]))} ({c[1]})" for c in tc[:4] if c[0]]
             if tc_parts:
                 today_countries_str = " · ".join(tc_parts)
 
@@ -138,9 +149,9 @@ def build_daily_digest_message(date_str: str = None) -> str:
             if has_api_credentials():
                 ia = fetch_conversions(days=7)
                 if ia.get("ok"):
-                    cur = ia.get("currency", "USD")
+                    cur = _html.escape(str(ia.get("currency", "USD")))
                     real_parts.append(
-                        f"IA: {ia['approved_commission']} {cur} approved ({ia['pending_commission']} {cur} pending · {ia['conversions']} conv)"
+                        f"IA (7d): {ia['approved_commission']} {cur} approved ({ia['pending_commission']} {cur} pending · {ia['conversions']} conv)"
                     )
         except Exception:
             pass
@@ -150,7 +161,7 @@ def build_daily_digest_message(date_str: str = None) -> str:
                 ad = fetch_adsterra_stats(days=7)
                 if ad.get("ok"):
                     real_parts.append(
-                        f"Adsterra: ${ad['revenue']:.4f} USD ({ad['impressions']} impr · {ad['clicks']} clicks)"
+                        f"Adsterra (7d): ${ad['revenue']:.4f} USD ({ad['impressions']} impr · {ad['clicks']} clicks)"
                     )
         except Exception:
             pass
@@ -160,13 +171,26 @@ def build_daily_digest_message(date_str: str = None) -> str:
         # Top Artwork
         ti = c_stats.get("top_images", [])
         if ti and ti[0][0]:
-            top_image_str = f"{ti[0][0][:30]} ({ti[0][3]} clicks)"
+            top_image_str = f"{_html.escape(str(ti[0][0])[:30])} ({ti[0][3]} clicks)"
 
         if not top_anime_list and c_stats.get("top_anime"):
             c_name, c_cnt = c_stats["top_anime"][0]
-            top_performer_text = f"*{c_name}* ({c_cnt} affiliate click{'s' if c_cnt != 1 else ''})"
+            top_performer_text = f"<b>{_html.escape(str(c_name))}</b> ({c_cnt} affiliate click{'s' if c_cnt != 1 else ''})"
     except Exception:
         pass
+
+    try:
+        from runtime_config import get_effective_earnkaro_url
+        ek_url = get_effective_earnkaro_url()
+    except Exception:
+        ek_url = ""
+    if ek_url:
+        earnkaro_line = (
+            f"  • EarnKaro India: <b>ON</b> · "
+            f"<a href=\"https://earnkaro.com/my-earnings\">Check Profit (₹)</a>"
+        )
+    else:
+        earnkaro_line = "  • EarnKaro India: <i>Not set (/setearnkaro)</i>"
 
     # 4. Render Free-Tier Health
     try:
@@ -199,27 +223,27 @@ def build_daily_digest_message(date_str: str = None) -> str:
 
     breaker_text = f"{active_platforms}/{len(_PLATFORMS)} online"
     if cooling_platforms:
-        breaker_text += f" ⚠️ ({', '.join(cooling_platforms)})"
+        breaker_text += f" ⚠️ ({_html.escape(', '.join(cooling_platforms))})"
 
-    # Assemble report
+    # Assemble report (HTML parse_mode — never breaks on _ or * in titles/filenames)
     post_icon = "✅" if posts_today >= max_posts else "⏳"
     lines = [
-        f"📊 *Daily Performance Digest* — {display_date}",
+        f"📊 <b>Daily Performance Digest</b> — {_html.escape(display_date)}",
         "━━━━━━━━━━━━━━━━━━━━━━━━━━",
-        "📌 *Pinterest & Scheduling*",
-        f"  • Posted Today: *{posts_today}* / {max_posts} pins {post_icon}",
-        f"  • Remaining Queue: *{q_total}* pins (~{buffer_days} days buffer)",
-        f"  • Priority Queue: *{q_new}* fresh pin{'s' if q_new != 1 else ''}",
+        "📌 <b>Pinterest &amp; Scheduling</b>",
+        f"  • Posted Today: <b>{posts_today}</b> / {max_posts} pins {post_icon}",
+        f"  • Remaining Queue: <b>{q_total}</b> pins (~{buffer_days} days buffer)",
+        f"  • Priority Queue: <b>{q_new}</b> fresh pin{'s' if q_new != 1 else ''}",
     ]
 
     if dead_letter > 0:
-        lines.append(f"  • ⚠️ Dead-Letter (Failed): *{dead_letter}* pins")
+        lines.append(f"  • ⚠️ Dead-Letter (Failed): <b>{dead_letter}</b> pins")
 
     # Only display Bridge -> Click CTR when bridge visits >= clicks (avoid skewed 3500% CTR from direct /r/ hits)
     daily_ctr_line = (
-        f"  • Daily Bridge CTR: *{today_ctr}%* 🎯"
+        f"  • Daily Bridge CTR: <b>{today_ctr}%</b> 🎯"
         if (today_visits > 0 and today_clicks <= today_visits)
-        else "  • Daily Bridge CTR: _Direct /r/ traffic bypassed /p/_"
+        else "  • Daily Bridge CTR: <i>Direct /r/ traffic bypassed /p/</i>"
     )
     week_funnel_line = (
         f"  • 7-Day Funnel: {bridge_total_7d} visits → {clicks_7d} clicks ({ctr_7d}% CTR)"
@@ -229,46 +253,47 @@ def build_daily_digest_message(date_str: str = None) -> str:
 
     funnel_lines = [
         "",
-        "🌐 *Real Traffic & Earnings*",
-        f"  • Bridge Page Visits: *{today_visits}* today",
-        f"  • Referrer from Pinterest: *{pint_rate}%*",
-        f"  • Tracked Clicks: *{today_clicks}* today{today_merch_breakdown}",
+        "🌐 <b>Real Traffic &amp; Earnings</b>",
+        f"  • Bridge Page Visits: <b>{today_visits}</b> today",
+        f"  • Referrer from Pinterest: <b>{pint_rate}%</b>",
+        f"  • Tracked Clicks: <b>{today_clicks}</b> today{today_merch_breakdown}",
         daily_ctr_line,
         week_funnel_line,
     ]
     if est_rev_str:
-        funnel_lines.append(f"  • Real Earnings (7d): *{est_rev_str}* 💰")
+        funnel_lines.append(f"  • Real Earnings: <b>{est_rev_str}</b> 💰")
     else:
-        funnel_lines.append("  • Real Earnings: _Check Amazon Associates / connect Involve Asia API_")
+        funnel_lines.append("  • Real Earnings: <i>Check Amazon Associates / EarnKaro / Involve Asia API</i>")
+    funnel_lines.append(earnkaro_line)
     if today_countries_str:
-        funnel_lines.append(f"  • Top Visitor Countries: *{today_countries_str}* 🌍")
+        funnel_lines.append(f"  • Top Visitor Countries: <b>{today_countries_str}</b> 🌍")
     lines.extend(funnel_lines)
 
     try:
         from database import get_backlink_stats
         b_stats = get_backlink_stats()
         if b_stats.get("total", 0) > 0 or b_stats.get("today", 0) > 0:
-            lines.append(f"  • SEO Backlinks: *{b_stats.get('today', 0)}* today ({b_stats['total']} all-time across {len(_PLATFORMS)} platforms)")
+            lines.append(f"  • SEO Backlinks: <b>{b_stats.get('today', 0)}</b> today ({b_stats['total']} all-time across {len(_PLATFORMS)} platforms)")
     except Exception:
         pass
 
     top_content_lines = [
         "",
-        "🏆 *Top Content*",
+        "🏆 <b>Top Content</b>",
         f"  • {top_performer_text}",
     ]
     if top_image_str:
-        top_content_lines.append(f"  • Top Artwork: *{top_image_str}* 🖼️")
+        top_content_lines.append(f"  • Top Artwork: <b>{top_image_str}</b> 🖼️")
     lines.extend(top_content_lines)
 
     lines.extend([
         "",
-        "🛡️ *Render Free-Tier Health*",
-        f"  • RAM: *{mem_mb} MB* / 512 MB ({mem_pct}%) {mem_status}",
-        f"  • Ephemeral Disk: *{disk_mb} MB*",
-        f"  • Platform Breakers: *{breaker_text}*",
+        "🛡️ <b>Render Free-Tier Health</b>",
+        f"  • RAM: <b>{mem_mb} MB</b> / 512 MB ({mem_pct}%) {mem_status}",
+        f"  • Ephemeral Disk: <b>{disk_mb} MB</b>",
+        f"  • Platform Breakers: <b>{breaker_text}</b>",
         "",
-        "💡 _Use /queue to inspect pending pins or /stats for totals._",
+        "💡 <i>Use /queue to inspect pending pins or /revenue for earnings.</i>",
     ])
 
     return "\n".join(lines)
@@ -300,7 +325,7 @@ def send_daily_digest(force: bool = False) -> bool:
     try:
         report = build_daily_digest_message(date_str=today_str)
         from telegram_bot import notify_admin_confirmed
-        if not notify_admin_confirmed(report, parse_mode="Markdown"):
+        if not notify_admin_confirmed(report, parse_mode="HTML"):
             # Not delivered: leave the 'sent' flag unset so the next scheduler tick retries.
             logger.warning(f"[DailyDigest] Digest for {today_str} was not delivered; will retry.")
             _last_failed_attempt_ts = time.time()

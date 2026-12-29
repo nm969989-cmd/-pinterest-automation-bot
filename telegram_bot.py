@@ -854,7 +854,10 @@ async def cmd_digest(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     try:
         from daily_digest import build_daily_digest_message
         report = build_daily_digest_message()
-        await status_msg.edit_text(report, parse_mode="Markdown", reply_markup=get_queue_keyboard())
+        try:
+            await status_msg.edit_text(report, parse_mode="HTML", disable_web_page_preview=True, reply_markup=get_queue_keyboard())
+        except Exception:
+            await status_msg.edit_text(report, disable_web_page_preview=True, reply_markup=get_queue_keyboard())
     except Exception as e:
         logger.error(f"[TG BOT] cmd_digest error: {e}", exc_info=True)
         await status_msg.edit_text(f"❌ Failed to generate digest: {e}")

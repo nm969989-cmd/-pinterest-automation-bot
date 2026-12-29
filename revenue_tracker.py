@@ -163,12 +163,24 @@ def build_revenue_dashboard(days: int = 30) -> str:
     except Exception:
         lines.append("  • _Unavailable_")
 
+    try:
+        from runtime_config import get_effective_earnkaro_url
+        ek_url = get_effective_earnkaro_url()
+    except Exception:
+        ek_url = ""
+    ek_status = f"ON ({ek_url})" if ek_url else "Not set (use /setearnkaro)"
+
     lines.extend([
         "",
         "🛒 *Amazon Associates (Real Earnings)*",
         "  • _Amazon provides no free earnings API. View confirmed orders at:_",
         "  • US: https://affiliate-program.amazon.com",
         "  • IN: https://affiliate-program.amazon.in",
+        "",
+        "🇮🇳 *EarnKaro India (Real Profit — ₹10 min bank payout)*",
+        f"  • Active Link: {ek_status}",
+        "  • _EarnKaro has no free earnings API. Check profit at:_",
+        "  • https://earnkaro.com/my-earnings",
         "",
         "Use `/revenue 7` for weekly view, `/revenue 30` for monthly.",
     ])
