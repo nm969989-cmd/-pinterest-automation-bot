@@ -20,7 +20,14 @@ DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
 DB_PATH = os.environ.get("DB_PATH", "/data/anime_deals/prices.db")
 FEED_CODE_RE = re.compile(r"/p/([A-Za-z0-9_.-]+)")
 DEFAULT_EARNKARO_URL = "https://fktr.in/9VWVvVb"
-ALLOWED_IN_DOMAINS = ("flipkart.com", "myntra.com", "ajio.com", "ekaro.in", "fktr.in")
+ALLOWED_IN_DOMAINS = (
+    "flipkart.com",
+    "myntra.com",
+    "ajio.com",
+    "ekaro.in",
+    "fktr.in",
+    "linkredirect.in",
+)
 
 
 def _host_allowed(url: str) -> bool:

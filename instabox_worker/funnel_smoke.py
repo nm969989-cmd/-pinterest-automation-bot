@@ -83,6 +83,10 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
             resp = page.goto(url, wait_until="domcontentloaded", timeout=20000)
             load_ms = int((time.monotonic() - t0) * 1000)
             status = resp.status if resp else 0
+            try:
+                page.wait_for_load_state("load", timeout=5000)
+            except Exception:
+                pass
 
             details = page.evaluate(
                 """() => {
