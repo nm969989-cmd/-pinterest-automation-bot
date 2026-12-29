@@ -154,6 +154,12 @@ services:
         value: "https://grbcsh.in/f3louxs"
       - key: FLIPBOARD_MAGAZINE_URL
         sync: false
+      - key: TUMBLR_ENABLED
+        value: "false"
+      - key: TUMBLR_ACCESS_TOKEN
+        sync: false
+      - key: TUMBLR_BLOG_IDENTIFIER
+        sync: false
       - key: FALLBACK_WEBHOOK_URL
         sync: false
       - key: IFTTT_MAX_PINS_PER_DAY

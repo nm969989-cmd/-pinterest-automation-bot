@@ -69,6 +69,9 @@ EARNKARO_IN_URL             = os.getenv('EARNKARO_IN_URL', 'https://fktr.in/9VWV
 CUELINKS_URL                = os.getenv('CUELINKS_URL', '').strip()
 GRABCASH_URL                = os.getenv('GRABCASH_URL', 'https://grbcsh.in/f3louxs').strip()
 FLIPBOARD_MAGAZINE_URL      = os.getenv('FLIPBOARD_MAGAZINE_URL', '').strip()
+TUMBLR_ENABLED              = os.getenv('TUMBLR_ENABLED', 'false').lower() in ('true', '1', 'yes')
+TUMBLR_ACCESS_TOKEN         = os.getenv('TUMBLR_ACCESS_TOKEN', '').strip()
+TUMBLR_BLOG_IDENTIFIER      = os.getenv('TUMBLR_BLOG_IDENTIFIER', '').strip()
 
 # Click Tracking & Redirect Config (active Render URL enables sub-15ms self-healing redirects & click tracking)
 DEFAULT_RENDER_URL = 'https://pinterest-automation-bot.onrender.com'

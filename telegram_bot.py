@@ -6044,11 +6044,20 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
             handlers.extend(make_growth_handlers(_is_admin))
         except Exception as _gr_err:
             logger.warning(f"[TG BOT] Could not register growth commands: {_gr_err}")
+        _hub_cb = None
+        try:
+            from tg_hub_commands import make_hub_handlers, make_hub_callback_handler
+            handlers.extend(make_hub_handlers(_is_admin))
+            _hub_cb = make_hub_callback_handler(_is_admin)
+        except Exception as _hub_err:
+            logger.warning(f"[TG BOT] Could not register /hub commands: {_hub_err}")
 
         for cmd, handler in handlers:
             app.add_handler(CommandHandler(cmd, handler))
 
-        # Register inline button callback handler
+        # Register /hub inline callback handler before catch-all approval handler
+        if _hub_cb is not None:
+            app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^hub:"))
         app.add_handler(CallbackQueryHandler(handle_approval_callback))
 
         # Register admin photo/document upload handler (Forward-to-Post feature)
@@ -6065,7 +6074,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
 
         async def _set_menu(application):
             await application.bot.set_my_commands([
-                BotCommand("ping",          "Check if bot is alive"),
+                BotCommand("hub",           "Interactive control hub (India/InstaBox/Growth)"),
                 BotCommand("accounts",      "Connected accounts, IDs & quick links"),
                 BotCommand("setad",         "Set/clear live direct ad link"),
                 BotCommand("setali",        "Set/clear live AliExpress link"),
@@ -6249,6 +6258,8 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                     _app_ref = app
                     for cmd, handler in handlers:
                         app.add_handler(CommandHandler(cmd, handler))
+                    if _hub_cb is not None:
+                        app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^hub:"))
                     app.add_handler(CallbackQueryHandler(handle_approval_callback))
                     if _TG_AVAILABLE:
                         app.add_handler(

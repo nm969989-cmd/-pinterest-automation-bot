@@ -366,3 +366,8 @@ def run_funnel_smoke(timeout_sec: int = 60) -> dict:
 def run_in_fashion_finder(timeout_sec: int = 45) -> dict:
     """Check & list Indian anime fashion URLs (Flipkart/Myntra/Ajio) for EarnKaro."""
     return _exec_worker_script("in_fashion_finder.py", timeout_sec=timeout_sec)
+
+
+def run_anilist_sync(timeout_sec: int = 30) -> dict:
+    """Fetch top 25 trending anime titles from AniList public GraphQL API."""
+    return _exec_worker_script("anilist_sync.py", timeout_sec=timeout_sec)

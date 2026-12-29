@@ -166,23 +166,40 @@ def build_revenue_dashboard(days: int = 30) -> str:
     try:
         from runtime_config import (
             get_effective_earnkaro_url,
-            get_earnkaro_profit,
+            get_all_india_profits,
             get_effective_grabcash_url,
             get_effective_cuelinks_url,
         )
         ek_url = get_effective_earnkaro_url()
-        ek_profit, ek_profit_at = get_earnkaro_profit()
+        profits = get_all_india_profits()
+        ek_profit, ek_profit_at = profits.get("earnkaro", (None, ""))
+        gc_profit, gc_profit_at = profits.get("grabcash", (None, ""))
+        cl_profit, cl_profit_at = profits.get("cuelinks", (None, ""))
+        india_total = profits.get("total_inr")
         gc_url = get_effective_grabcash_url()
         cl_url = get_effective_cuelinks_url()
     except Exception:
-        ek_url, ek_profit, ek_profit_at, gc_url, cl_url = "", None, "", "", ""
+        ek_url, gc_url, cl_url, india_total = "", "", "", None
+        ek_profit, ek_profit_at = None, ""
+        gc_profit, gc_profit_at = None, ""
+        cl_profit, cl_profit_at = None, ""
     ek_status = f"ON ({ek_url})" if ek_url else "Not set (use /setearnkaro)"
     gc_status = f"ON ({gc_url})" if gc_url else "Not set (use /setgrabcash)"
     cl_status = f"ON ({cl_url})" if cl_url else "Pending approval (use /setcuelinks)"
     ek_profit_str = (
         f"*₹{ek_profit:.2f}* (logged {ek_profit_at})"
         if ek_profit is not None
-        else "_Not logged yet — use /setekprofit <amount>_"
+        else "_Not logged yet — use /setprofit earnkaro <amount>_"
+    )
+    gc_profit_str = (
+        f"*₹{gc_profit:.2f}* (logged {gc_profit_at})"
+        if gc_profit is not None
+        else "_Not logged yet — use /setprofit grabcash <amount>_"
+    )
+    cl_profit_str = (
+        f"*₹{cl_profit:.2f}* (logged {cl_profit_at})"
+        if cl_profit is not None
+        else "_Not logged yet — use /setprofit cuelinks <amount>_"
     )
 
     try:
@@ -245,13 +262,20 @@ def build_revenue_dashboard(days: int = 30) -> str:
         "💸 *GrabCash India (Real Profit — ₹10 min UPI/Bank)*",
         f"  • Active Link: {gc_status}",
         f"  • Exact Clicks: *{gc_t}* today | *{gc_w}* (7d) | *{gc_p}* ({days}d) | *{gc_a}* all-time",
+        f"  • Saved Profit: {gc_profit_str}",
         "  • Earnings: https://grabcash.in/earnings/",
         "",
         "🏷️ *Cuelinks India (Real Profit — ₹500 min NEFT/IMPS)*",
         f"  • Status: {cl_status}",
         f"  • Exact Clicks: *{cl_t}* today | *{cl_w}* (7d) | *{cl_p}* ({days}d) | *{cl_a}* all-time",
+        f"  • Saved Profit: {cl_profit_str}",
         "  • Dashboard: https://www.cuelinks.com/profile",
+        *(
+            ["", f"🇮🇳 *Combined Logged India Total:* *₹{india_total:.2f}*"]
+            if india_total is not None
+            else []
+        ),
         "",
-        "Use `/revenue 7` for weekly view, `/revenue 30` for monthly.",
+        "Use `/revenue 7` for weekly view, `/revenue 30` for monthly, or `/hub` for buttons.",
     ])
     return "\n".join(lines)

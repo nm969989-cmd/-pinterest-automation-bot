@@ -351,8 +351,19 @@ def main():
         logger.warning(f"[Main] Watchdog registration failed (non-critical): {_reg_err}")
     logger.info("Upload scheduler started.")
 
-    # 4. Start JSONBin sync thread (saves state every 30 min)
+    # 4. Start JSONBin sync thread (saves state every 30 min) + register with watchdog
     start_sync_thread()
+    try:
+        from crash_protection import register_thread
+        import threading as _th
+        sync_t = next((t for t in _th.enumerate() if "jsonbin" in t.name.lower() or "sync" in t.name.lower()), None)
+        def _restart_sync():
+            if not any(t.is_alive() and ("jsonbin" in t.name.lower() or "sync" in t.name.lower()) for t in _th.enumerate()):
+                start_sync_thread()
+        if sync_t is not None:
+            register_thread("jsonbin_sync", _restart_sync, thread=sync_t)
+    except Exception as _sync_reg_err:
+        logger.warning(f"[Main] jsonbin_sync watchdog registration failed: {_sync_reg_err}")
 
     # 4b. Background auto-heal & queue stocking
     def _run_startup_heal():

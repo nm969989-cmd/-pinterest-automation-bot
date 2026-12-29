@@ -206,12 +206,22 @@ def _fallback_generate(caption, channel_name):
     from board_router import extract_canonical_anime_name
     clean_anime = extract_canonical_anime_name("", caption=caption)
 
-    first_line  = caption.split('\n')[0].strip() if caption else "Awesome Anime Art"
+    first_line  = caption.split('\n')[0].strip() if caption else ""
     clean_title = re.sub(r'[^\w\s\-\.]', '', first_line).strip()
-    if not clean_title or len(clean_title) > 60 or clean_title.lower() == clean_anime.lower() or any(clean_title.lower().startswith(w) for w in ("he ", "she ", "they ", "saving ", "some ", "her ", "his ")):
-        clean_title = f"{clean_anime} Aesthetic Art"
+    is_generic_anime = (clean_anime or "").strip().lower() in ("", "anime")
+    bad_starts = ("he ", "she ", "they ", "saving ", "some ", "her ", "his ", "awesome anime")
+    if (
+        not clean_title
+        or len(clean_title) > 60
+        or clean_title.lower() == (clean_anime or "").lower()
+        or any(clean_title.lower().startswith(w) for w in bad_starts)
+    ):
+        if is_generic_anime:
+            clean_title = "Japanese Anime Wall Art & Aesthetic Wallpaper"
+        else:
+            clean_title = f"{clean_anime} Aesthetic Art & Wallpaper"
 
-    title = f"{clean_title} - Epic Anime Poster"
+    title = clean_title if is_generic_anime else f"{clean_title} — {clean_anime} Poster & Print"
     description = (
         f"Amazing {clean_anime} artwork!\n\n"
         "Find merchandise, figures & posters on Amazon\n"

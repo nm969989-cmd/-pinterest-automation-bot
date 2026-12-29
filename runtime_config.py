@@ -204,23 +204,69 @@ def get_effective_grabcash_url() -> str:
 
 def get_earnkaro_profit() -> tuple[float | None, str]:
     """Return (saved_profit_inr, updated_ist_str) from /setekprofit, or (None, '')."""
-    raw = (get_setting(KEY_EARNKARO_PROFIT_INR, "") or "").strip()
+    return get_india_profit("earnkaro")
+
+
+def set_earnkaro_profit(amount: float) -> str:
+    """Persist real user-logged EarnKaro ₹ profit with IST timestamp."""
+    return set_india_profit("earnkaro", amount)
+
+
+_INDIA_PROFIT_KEYS = {
+    "earnkaro": (KEY_EARNKARO_PROFIT_INR, KEY_EARNKARO_PROFIT_AT),
+    "grabcash": ("runtime_grabcash_profit_inr", "runtime_grabcash_profit_updated"),
+    "cuelinks": ("runtime_cuelinks_profit_inr", "runtime_cuelinks_profit_updated"),
+}
+
+
+def get_india_profit(platform: str) -> tuple[float | None, str]:
+    """Return (saved_profit_inr, updated_ist_str) for earnkaro/grabcash/cuelinks."""
+    pair = _INDIA_PROFIT_KEYS.get((platform or "").strip().lower())
+    if not pair:
+        return None, ""
+    raw = (get_setting(pair[0], "") or "").strip()
     if not raw or raw == "__CLEARED__":
         return None, ""
     try:
         val = float(raw)
     except ValueError:
         return None, ""
-    updated = (get_setting(KEY_EARNKARO_PROFIT_AT, "") or "").strip()
-    return val, updated
+    return val, (get_setting(pair[1], "") or "").strip()
 
 
-def set_earnkaro_profit(amount: float) -> str:
-    """Persist real user-logged EarnKaro ₹ profit with IST timestamp."""
+def set_india_profit(platform: str, amount: float) -> str:
+    """Persist real user-logged ₹ profit for earnkaro/grabcash/cuelinks with IST timestamp."""
+    pair = _INDIA_PROFIT_KEYS.get((platform or "").strip().lower())
+    if not pair:
+        raise ValueError(f"Unsupported platform: {platform}")
     ts = _ist_now().strftime("%d %b %Y %H:%M IST")
-    set_setting(KEY_EARNKARO_PROFIT_INR, f"{float(amount):.2f}")
-    set_setting(KEY_EARNKARO_PROFIT_AT, ts)
+    set_setting(pair[0], f"{float(amount):.2f}")
+    set_setting(pair[1], ts)
     return ts
+
+
+def clear_india_profit(platform: str) -> None:
+    """Clear saved ₹ profit for earnkaro/grabcash/cuelinks."""
+    pair = _INDIA_PROFIT_KEYS.get((platform or "").strip().lower())
+    if not pair:
+        raise ValueError(f"Unsupported platform: {platform}")
+    set_setting(pair[0], "__CLEARED__")
+    set_setting(pair[1], "")
+
+
+def get_all_india_profits() -> dict:
+    """Return dict of real logged ₹ profits for all India UPI/bank platforms + sum."""
+    out = {}
+    total = 0.0
+    any_logged = False
+    for name in ("earnkaro", "grabcash", "cuelinks"):
+        val, ts = get_india_profit(name)
+        out[name] = (val, ts)
+        if val is not None:
+            total += val
+            any_logged = True
+    out["total_inr"] = round(total, 2) if any_logged else None
+    return out
 
 
 def get_ifttt_max_pins_per_day() -> int:
