@@ -65,7 +65,7 @@ INVOLVE_ASIA_SHOPEE_MY_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_MY_URL', '').strip(
 INVOLVE_ASIA_SHOPEE_SG_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_SG_URL', '').strip()
 INVOLVE_ASIA_SHOPEE_PH_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_PH_URL', '').strip()
 INVOLVE_ASIA_SHOPEE_ID_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_ID_URL', '').strip()
-EARNKARO_IN_URL             = os.getenv('EARNKARO_IN_URL', '').strip()
+EARNKARO_IN_URL             = os.getenv('EARNKARO_IN_URL', 'https://fktr.in/9VWVvVb').strip()
 
 # Click Tracking & Redirect Config (active Render URL enables sub-15ms self-healing redirects & click tracking)
 DEFAULT_RENDER_URL = 'https://pinterest-automation-bot.onrender.com'
