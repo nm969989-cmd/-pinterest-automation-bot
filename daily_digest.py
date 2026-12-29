@@ -132,15 +132,30 @@ def build_daily_digest_message(date_str: str = None) -> str:
                 today_countries_str = " · ".join(tc_parts)
 
         # Real earnings ONLY (no fake click-based estimates)
+        real_parts = []
         try:
             from involve_asia import has_api_credentials, fetch_conversions
             if has_api_credentials():
                 ia = fetch_conversions(days=7)
                 if ia.get("ok"):
                     cur = ia.get("currency", "USD")
-                    est_rev_str = f"{ia['approved_commission']} {cur} approved ({ia['pending_commission']} {cur} pending · {ia['conversions']} conversions)"
+                    real_parts.append(
+                        f"IA: {ia['approved_commission']} {cur} approved ({ia['pending_commission']} {cur} pending · {ia['conversions']} conv)"
+                    )
         except Exception:
             pass
+        try:
+            from adsterra_stats import has_api_token, fetch_adsterra_stats
+            if has_api_token():
+                ad = fetch_adsterra_stats(days=7)
+                if ad.get("ok"):
+                    real_parts.append(
+                        f"Adsterra: ${ad['revenue']:.4f} USD ({ad['impressions']} impr · {ad['clicks']} clicks)"
+                    )
+        except Exception:
+            pass
+        if real_parts:
+            est_rev_str = " | ".join(real_parts)
 
         # Top Artwork
         ti = c_stats.get("top_images", [])
@@ -222,7 +237,7 @@ def build_daily_digest_message(date_str: str = None) -> str:
         week_funnel_line,
     ]
     if est_rev_str:
-        funnel_lines.append(f"  • Real Involve Asia (7d): *{est_rev_str}* 💰")
+        funnel_lines.append(f"  • Real Earnings (7d): *{est_rev_str}* 💰")
     else:
         funnel_lines.append("  • Real Earnings: _Check Amazon Associates / connect Involve Asia API_")
     if today_countries_str:

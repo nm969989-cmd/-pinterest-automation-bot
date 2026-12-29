@@ -144,6 +144,25 @@ def build_revenue_dashboard(days: int = 30) -> str:
     except Exception:
         lines.append("  • _Unavailable_")
 
+    lines.append("")
+    lines.append(f"📺 *Adsterra Live Earnings ({days}d)*")
+    try:
+        from adsterra_stats import has_api_token, fetch_adsterra_stats
+        if has_api_token():
+            ad = fetch_adsterra_stats(days=days)
+            if ad.get("ok"):
+                lines.append(
+                    f"  • Impressions: *{ad['impressions']}* | "
+                    f"Clicks: *{ad['clicks']}* | "
+                    f"Revenue: *${ad['revenue']:.4f} USD*"
+                )
+            else:
+                lines.append(f"  • Status: _{ad.get('error', 'Unavailable')}_")
+        else:
+            lines.append("  • _Add `ADSTERRA_API_TOKEN` on Render for live ad stats._")
+    except Exception:
+        lines.append("  • _Unavailable_")
+
     lines.extend([
         "",
         "🛒 *Amazon Associates (Real Earnings)*",
