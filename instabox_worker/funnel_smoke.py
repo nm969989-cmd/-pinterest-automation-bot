@@ -123,8 +123,28 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
 
     imgs = details.get("imgs") or []
     loaded_imgs = [i for i in imgs if (i.get("natW") or 0) > 0]
+    healed_queued = False
     if imgs and not loaded_imgs:
         warnings.append(f"thumbnail failed to load ({len(imgs)} img(s), naturalWidth=0)")
+        sync_url = (os.environ.get("RENDER_SYNC_URL") or "").strip()
+        sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+        if sync_url and sync_token and code:
+            try:
+                hr = requests.post(
+                    sync_url,
+                    headers={
+                        "Authorization": f"Bearer {sync_token}",
+                        "X-Sync-Token": sync_token,
+                        "Content-Type": "application/json",
+                    },
+                    json={"deals": [], "dead_codes": [code]},
+                    timeout=15,
+                )
+                if hr.ok:
+                    healed_queued = True
+                    print(f"[HEAL_QUEUE] Flagged {code} for thumbnail rescue on next scan")
+            except Exception as he:
+                warnings.append(f"heal queue post failed: {he}")
     elif not imgs:
         warnings.append("no <img> found on bridge page")
 
@@ -149,8 +169,8 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
         print(f"[WARN] {w}")
     for i in issues:
         print(f"[FAIL] {i}")
-    print(f"[SUMMARY] ok={ok} load_ms={load_ms} code={code}")
-    return {"ok": ok, "code": code, "load_ms": load_ms, "issues": issues, "warnings": warnings}
+    print(f"[SUMMARY] ok={ok} load_ms={load_ms} code={code} heal_queued={healed_queued}")
+    return {"ok": ok, "code": code, "load_ms": load_ms, "heal_queued": healed_queued, "issues": issues, "warnings": warnings}
 
 
 if __name__ == "__main__":

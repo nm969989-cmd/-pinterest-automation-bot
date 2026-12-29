@@ -340,6 +340,20 @@ def make_growth_handlers(is_admin_fn):
             err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
             await update.message.reply_text(f"Funnel Smoke Test Failed\n\n{err[:1500]}")
 
+    async def cmd_in_deals(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import run_in_fashion_finder
+        await update.message.reply_text("Checking Indian anime fashion links (Flipkart / Myntra / Ajio)...")
+        res = await asyncio.to_thread(run_in_fashion_finder, 45)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"Indian Anime Fashion Links\n\n{out[:3500]}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(f"IN Deals Finder Failed\n\n{err[:1500]}")
+
     return [
         ("rss_status", cmd_rss_status),
         ("rss_feeds", cmd_rss_feeds),
@@ -356,6 +370,7 @@ def make_growth_handlers(is_admin_fn):
         ("restore_backup", cmd_restore_backup),
         ("check_ads", cmd_check_ads),
         ("smoke_test", cmd_smoke_test),
+        ("in_deals", cmd_in_deals),
         ("clean_titles", cmd_clean_titles),
         ("ia_status", cmd_ia_status),
     ]

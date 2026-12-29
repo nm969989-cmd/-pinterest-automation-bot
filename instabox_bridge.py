@@ -355,3 +355,8 @@ def run_ad_check(timeout_sec: int = 60) -> dict:
 def run_funnel_smoke(timeout_sec: int = 60) -> dict:
     """Run headless Chromium funnel smoke test on a live /p/<code> bridge page."""
     return _exec_worker_script("funnel_smoke.py", timeout_sec=timeout_sec)
+
+
+def run_in_fashion_finder(timeout_sec: int = 45) -> dict:
+    """Check & list Indian anime fashion URLs (Flipkart/Myntra/Ajio) for EarnKaro."""
+    return _exec_worker_script("in_fashion_finder.py", timeout_sec=timeout_sec)
