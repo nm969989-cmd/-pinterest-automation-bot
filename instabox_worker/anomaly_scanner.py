@@ -20,12 +20,17 @@ DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
 DB_PATH = os.environ.get("DB_PATH", "/data/anime_deals/prices.db")
 FEED_CODE_RE = re.compile(r"/p/([A-Za-z0-9_.-]+)")
 DEFAULT_EARNKARO_URL = "https://fktr.in/9VWVvVb"
+DEFAULT_GRABCASH_URL = "https://grbcsh.in/f3louxs"
 ALLOWED_IN_DOMAINS = (
     "flipkart.com",
     "myntra.com",
     "ajio.com",
     "ekaro.in",
     "fktr.in",
+    "grbcsh.in",
+    "ajiio.cc",
+    "cuelinks.com",
+    "linksredirect.com",
     "linkredirect.in",
 )
 
@@ -45,6 +50,12 @@ def check_indian_affiliate_links() -> list[str]:
     urls: list[str] = []
     if raw_primary and raw_primary != "__CLEARED__":
         urls.append(raw_primary)
+    raw_gc = (os.environ.get("GRABCASH_URL") or DEFAULT_GRABCASH_URL).strip()
+    if raw_gc and raw_gc != "__CLEARED__" and raw_gc not in urls:
+        urls.append(raw_gc)
+    raw_cl = (os.environ.get("CUELINKS_URL") or "").strip()
+    if raw_cl and raw_cl != "__CLEARED__" and raw_cl not in urls:
+        urls.append(raw_cl)
     extra = (os.environ.get("EXTRA_IN_SHORT_LINKS") or "").strip()
     if extra:
         for part in extra.split(","):

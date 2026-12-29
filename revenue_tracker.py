@@ -164,12 +164,21 @@ def build_revenue_dashboard(days: int = 30) -> str:
         lines.append("  • _Unavailable_")
 
     try:
-        from runtime_config import get_effective_earnkaro_url, get_earnkaro_profit
+        from runtime_config import (
+            get_effective_earnkaro_url,
+            get_earnkaro_profit,
+            get_effective_grabcash_url,
+            get_effective_cuelinks_url,
+        )
         ek_url = get_effective_earnkaro_url()
         ek_profit, ek_profit_at = get_earnkaro_profit()
+        gc_url = get_effective_grabcash_url()
+        cl_url = get_effective_cuelinks_url()
     except Exception:
-        ek_url, ek_profit, ek_profit_at = "", None, ""
+        ek_url, ek_profit, ek_profit_at, gc_url, cl_url = "", None, "", "", ""
     ek_status = f"ON ({ek_url})" if ek_url else "Not set (use /setearnkaro)"
+    gc_status = f"ON ({gc_url})" if gc_url else "Not set (use /setgrabcash)"
+    cl_status = f"ON ({cl_url})" if cl_url else "Pending approval (use /setcuelinks)"
     ek_profit_str = (
         f"*₹{ek_profit:.2f}* (logged {ek_profit_at})"
         if ek_profit is not None
@@ -186,8 +195,8 @@ def build_revenue_dashboard(days: int = 30) -> str:
         ("amazon_us", "🇺🇸 Amazon US"),
         ("amazon_in", "🇮🇳 Amazon IN"),
         ("earnkaro", "🇮🇳 EarnKaro (IN)"),
-        ("cuelinks", "🏷️ Cuelinks (IN)"),
         ("grabcash", "💸 GrabCash (IN)"),
+        ("cuelinks", "🏷️ Cuelinks (IN)"),
         ("aliexpress", "🛍️ AliExpress"),
         ("shopee", "🧡 Shopee (SEA)"),
         ("ad", "⚡ Direct Ad"),
@@ -201,13 +210,21 @@ def build_revenue_dashboard(days: int = 30) -> str:
         w_c = mb["week"].get(key, 0)
         p_c = mb["period"].get(key, 0)
         a_c = mb["total"].get(key, 0)
-        if key == "earnkaro" or a_c > 0 or p_c > 0 or t_c > 0:
+        if key in ("earnkaro", "grabcash", "cuelinks") or a_c > 0 or p_c > 0 or t_c > 0:
             merch_lines.append(f"  • {label}: *{t_c}* today | *{w_c}* (7d) | *{p_c}* ({days}d) | *{a_c}* all")
 
-    ek_t = mb["today"].get("earnkaro", 0)
-    ek_w = mb["week"].get("earnkaro", 0)
-    ek_p = mb["period"].get("earnkaro", 0)
-    ek_a = mb["total"].get("earnkaro", 0)
+    ek_t, ek_w, ek_p, ek_a = (
+        mb["today"].get("earnkaro", 0), mb["week"].get("earnkaro", 0),
+        mb["period"].get("earnkaro", 0), mb["total"].get("earnkaro", 0),
+    )
+    gc_t, gc_w, gc_p, gc_a = (
+        mb["today"].get("grabcash", 0), mb["week"].get("grabcash", 0),
+        mb["period"].get("grabcash", 0), mb["total"].get("grabcash", 0),
+    )
+    cl_t, cl_w, cl_p, cl_a = (
+        mb["today"].get("cuelinks", 0), mb["week"].get("cuelinks", 0),
+        mb["period"].get("cuelinks", 0), mb["total"].get("cuelinks", 0),
+    )
 
     lines.extend([
         "",
@@ -219,12 +236,21 @@ def build_revenue_dashboard(days: int = 30) -> str:
         "  • US: https://affiliate-program.amazon.com",
         "  • IN: https://affiliate-program.amazon.in",
         "",
-        "🇮🇳 *EarnKaro India (Real Profit — ₹10 min bank payout)*",
+        "🇮🇳 *EarnKaro India (Real Profit — ₹10 min UPI/NEFT)*",
         f"  • Active Link: {ek_status}",
         f"  • Exact Clicks: *{ek_t}* today | *{ek_w}* (7d) | *{ek_p}* ({days}d) | *{ek_a}* all-time",
         f"  • Saved Profit: {ek_profit_str}",
-        "  • _Pays per delivered order (₹0/click). Check profit at:_",
-        "  • https://earnkaro.com/my-earnings",
+        "  • _Pays per delivered order (₹0/click):_ https://earnkaro.com/my-earnings",
+        "",
+        "💸 *GrabCash India (Real Profit — ₹10 min UPI/Bank)*",
+        f"  • Active Link: {gc_status}",
+        f"  • Exact Clicks: *{gc_t}* today | *{gc_w}* (7d) | *{gc_p}* ({days}d) | *{gc_a}* all-time",
+        "  • Earnings: https://grabcash.in/earnings/",
+        "",
+        "🏷️ *Cuelinks India (Real Profit — ₹500 min NEFT/IMPS)*",
+        f"  • Status: {cl_status}",
+        f"  • Exact Clicks: *{cl_t}* today | *{cl_w}* (7d) | *{cl_p}* ({days}d) | *{cl_a}* all-time",
+        "  • Dashboard: https://www.cuelinks.com/profile",
         "",
         "Use `/revenue 7` for weekly view, `/revenue 30` for monthly.",
     ])
