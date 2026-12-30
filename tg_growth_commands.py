@@ -373,6 +373,20 @@ def make_growth_handlers(is_admin_fn):
             err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
             await update.message.reply_text(f"Thumbnail Sweep Failed\n\n{err[:1500]}")
 
+    async def cmd_build_hub(update, context):
+        if not is_admin_fn(update):
+            return
+        import asyncio
+        from instabox_bridge import run_build_static_hub
+        await update.message.reply_text("Building Cloudflare Pages static anime deals hub on InstaBox...")
+        res = await asyncio.to_thread(run_build_static_hub, 60)
+        if res.get("ok"):
+            out = res.get("stdout") or "(no output)"
+            await update.message.reply_text(f"Static Hub Built (exit 0)\n\n{out[:2000]}")
+        else:
+            err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
+            await update.message.reply_text(f"Static Hub Build Failed\n\n{err[:1500]}")
+
     return [
         ("rss_status", cmd_rss_status),
         ("rss_feeds", cmd_rss_feeds),
@@ -390,6 +404,7 @@ def make_growth_handlers(is_admin_fn):
         ("check_ads", cmd_check_ads),
         ("smoke_test", cmd_smoke_test),
         ("thumb_sweep", cmd_thumb_sweep),
+        ("build_hub", cmd_build_hub),
         ("in_deals", cmd_in_deals),
         ("clean_titles", cmd_clean_titles),
         ("ia_status", cmd_ia_status),

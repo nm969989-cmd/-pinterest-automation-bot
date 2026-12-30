@@ -383,3 +383,8 @@ def run_anilist_sync(timeout_sec: int = 30) -> dict:
 def run_thumbnail_sweep(timeout_sec: int = 90) -> dict:
     """Weekly headless Chromium sweep flagging broken (naturalWidth=0) thumbnails."""
     return _exec_worker_script("thumbnail_sweep.py", timeout_sec=timeout_sec)
+
+
+def run_build_static_hub(timeout_sec: int = 60) -> dict:
+    """Rebuild Cloudflare Pages static anime deals hub inside site/ on InstaBox."""
+    return _exec_worker_script("build_static_hub.py", timeout_sec=timeout_sec)
