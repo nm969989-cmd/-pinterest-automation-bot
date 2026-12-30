@@ -1046,7 +1046,7 @@ header.nav {
 }
 .partner-links {
   display: flex; flex-wrap: nowrap; gap: 6px;
-  flex: 1 0 100%; width: 100%; min-width: 0;
+  flex: 0 0 auto; width: 100%; min-width: 0;
 }
 .ek-link, .gc-link {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
