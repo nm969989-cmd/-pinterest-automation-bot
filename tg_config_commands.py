@@ -344,6 +344,48 @@ def make_config_handlers(is_admin_fn):
         runtime_config.set_setting(runtime_config.KEY_IMPACT_GLOBAL_URL, val)
         await update.message.reply_text(f"✅ Live Impact/Global partner link updated!\n{val}")
 
+    async def cmd_setanime_in(update, context):
+        if not is_admin_fn(update):
+            return
+        args = context.args if context.args else []
+        if not args:
+            mapping = runtime_config.list_anime_in_links()
+            if not mapping:
+                await update.message.reply_text(
+                    "🇮🇳 No per-anime India deep links set yet.\n\n"
+                    "Usage:\n"
+                    "/setanime_in naruto earnkaro https://fktr.in/...\n"
+                    "/setanime_in naruto grabcash https://grbcsh.in/...\n"
+                    "/setanime_in naruto clear"
+                )
+                return
+            lines = ["🇮🇳 Per-Anime India Deep Links:"]
+            for k, ent in sorted(mapping.items()):
+                parts = [f"{m}: {u}" for m, u in (ent or {}).items()]
+                lines.append(f"• {k.title()} — {' | '.join(parts)}")
+            await update.message.reply_text("\n".join(lines)[:3500])
+            return
+        anime = args[0].strip().lower()
+        if len(args) >= 2 and args[1].strip().lower() == "clear":
+            runtime_config.set_anime_in_link(anime, "clear", "")
+            await update.message.reply_text(f"✅ Cleared custom India links for '{anime}'.")
+            return
+        if len(args) < 3:
+            await update.message.reply_text(
+                "Usage:\n/setanime_in <anime> <earnkaro|grabcash> <https://...>\n/setanime_in <anime> clear"
+            )
+            return
+        merch = args[1].strip().lower()
+        url = args[2].strip()
+        if merch not in ("earnkaro", "grabcash"):
+            await update.message.reply_text("❌ Merchant must be `earnkaro` or `grabcash`.")
+            return
+        if not url.startswith(("http://", "https://")) and url.lower() not in ("clear", "off", "none"):
+            await update.message.reply_text("❌ URL must start with https:// or http://")
+            return
+        runtime_config.set_anime_in_link(anime, merch, url)
+        await update.message.reply_text(f"✅ Saved {merch} deep link for '{anime}':\n{url}")
+
     return [
         ("setad", cmd_setad),
         ("setali", cmd_setali),
@@ -354,6 +396,7 @@ def make_config_handlers(is_admin_fn):
         ("setgrabcash", cmd_setgrabcash),
         ("setextrape", cmd_setextrape),
         ("setimpact", cmd_setimpact),
+        ("setanime_in", cmd_setanime_in),
         ("setkofi", cmd_setkofi),
         ("setwebhook", cmd_setwebhook),
         ("setfallback", cmd_setfallback),

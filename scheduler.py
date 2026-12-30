@@ -1061,6 +1061,30 @@ class PinScheduler:
                         )
                         self._ia_thread.start()
 
+                    # Weekly InstaBox Broken-Thumbnail Sweep (Sunday 04:00–04:09 IST, deduplicated)
+                    _itsw = getattr(self, "_instabox_thumbsweep_thread", None)
+                    if (
+                        ist_dt.weekday() == 6
+                        and ist_dt.hour == 4
+                        and 0 <= ist_dt.minute < 10
+                        and get_metadata("last_thumb_sweep_week", "") != _iso_week
+                        and not (_itsw and _itsw.is_alive())
+                    ):
+                        set_metadata("last_thumb_sweep_week", _iso_week)
+
+                        def _weekly_ib_thumbsweep(_wk=_iso_week):
+                            try:
+                                from instabox_bridge import run_thumbnail_sweep
+                                res = run_thumbnail_sweep(timeout_sec=90)
+                                logger.info(f"[InstaBox ThumbSweep] {_wk} done: ok={res.get('ok')}")
+                            except Exception as _te:
+                                logger.warning(f"[InstaBox ThumbSweep] Failed: {_te}")
+
+                        self._instabox_thumbsweep_thread = threading.Thread(
+                            target=_weekly_ib_thumbsweep, daemon=True, name="WeeklyInstaBoxThumbSweep"
+                        )
+                        self._instabox_thumbsweep_thread.start()
+
                     # Weekly InstaBox Price-History Digest (Sunday 09:30 AM IST, deduplicated)
                     _idg = getattr(self, "_instabox_digest_thread", None)
                     if (

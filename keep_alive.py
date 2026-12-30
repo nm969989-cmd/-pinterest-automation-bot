@@ -321,8 +321,8 @@ def redirect_link(code):
 
         elif merchant == "earnkaro":
             try:
-                from runtime_config import get_effective_earnkaro_url
-                ek_url = get_effective_earnkaro_url()
+                from runtime_config import get_anime_in_link, get_effective_earnkaro_url
+                ek_url = get_anime_in_link(anime_name, "earnkaro") or get_effective_earnkaro_url()
             except Exception:
                 ek_url = _fallback_cfg_url("EARNKARO_IN_URL")
             if ek_url and ek_url.startswith(("http://", "https://")):
@@ -341,8 +341,8 @@ def redirect_link(code):
 
         elif merchant == "grabcash":
             try:
-                from runtime_config import get_effective_grabcash_url
-                gc_url = get_effective_grabcash_url()
+                from runtime_config import get_anime_in_link, get_effective_grabcash_url
+                gc_url = get_anime_in_link(anime_name, "grabcash") or get_effective_grabcash_url()
             except Exception:
                 gc_url = _fallback_cfg_url("GRABCASH_URL")
             if gc_url and gc_url.startswith(("http://", "https://")):
@@ -646,8 +646,8 @@ def bridge_page(code):
         </a>"""
     if is_india:
         try:
-            from runtime_config import get_effective_earnkaro_url
-            raw_ek = get_effective_earnkaro_url()
+            from runtime_config import get_anime_in_link, get_effective_earnkaro_url
+            raw_ek = get_anime_in_link(anime_name, "earnkaro") or get_effective_earnkaro_url()
         except Exception:
             raw_ek = _fallback_cfg_url("EARNKARO_IN_URL")
         if raw_ek and raw_ek.startswith(("http://", "https://")):
@@ -682,8 +682,8 @@ def bridge_page(code):
         </a>"""
 
         try:
-            from runtime_config import get_effective_grabcash_url
-            raw_gc = get_effective_grabcash_url()
+            from runtime_config import get_anime_in_link, get_effective_grabcash_url
+            raw_gc = get_anime_in_link(anime_name, "grabcash") or get_effective_grabcash_url()
         except Exception:
             raw_gc = _fallback_cfg_url("GRABCASH_URL")
         if raw_gc and raw_gc.startswith(("http://", "https://")):
@@ -1964,7 +1964,20 @@ def api_sync_deals():
                 conn.commit()
                 dead_images_cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
-        # Optional metadata counters for weekly reporting
+        # Optional metadata counters for weekly reporting + AniList trending anime cache
+        trending_saved = 0
+        raw_trending = payload.get("trending_anime")
+        if isinstance(raw_trending, list) and raw_trending:
+            clean_trending = [str(x).strip()[:100] for x in raw_trending if str(x).strip()][:25]
+            if clean_trending:
+                try:
+                    import json as _json
+                    from database import set_metadata
+                    set_metadata("anilist_trending_anime", _json.dumps(clean_trending, ensure_ascii=False))
+                    trending_saved = len(clean_trending)
+                except Exception as _te:
+                    logger.debug(f"[SyncDeals] Failed saving trending_anime: {_te}")
+
         try:
             deduped_count = int(payload.get("deduped_count") or 0)
         except (TypeError, ValueError):

@@ -157,6 +157,7 @@ def trigger_worker_scan(timeout_sec: int = 120) -> dict:
             "AMAZON_AFFILIATE_TAG_IN": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "animeasthet06-21").strip(),
             "AMAZON_AFFILIATE_TAG_DE": (os.environ.get("AMAZON_AFFILIATE_TAG_DE") or "").strip(),
             "PRICE_DROP_THRESHOLD": os.environ.get("PRICE_DROP_THRESHOLD", "15"),
+            "MIN_PRICE_USD": os.environ.get("MIN_PRICE_USD", "35"),
             "MAX_CHECKS": os.environ.get("INSTABOX_MAX_CHECKS", "10"),
             "MAX_SWAPS_PER_RUN": os.environ.get("INSTABOX_MAX_SWAPS", "2"),
         },
@@ -377,3 +378,8 @@ def run_in_fashion_finder(timeout_sec: int = 45) -> dict:
 def run_anilist_sync(timeout_sec: int = 30) -> dict:
     """Fetch top 25 trending anime titles from AniList public GraphQL API."""
     return _exec_worker_script("anilist_sync.py", timeout_sec=timeout_sec)
+
+
+def run_thumbnail_sweep(timeout_sec: int = 90) -> dict:
+    """Weekly headless Chromium sweep flagging broken (naturalWidth=0) thumbnails."""
+    return _exec_worker_script("thumbnail_sweep.py", timeout_sec=timeout_sec)

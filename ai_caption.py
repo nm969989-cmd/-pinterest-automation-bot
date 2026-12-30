@@ -199,12 +199,38 @@ def _parse_ai_response(raw, channel_name, caption=""):
         return None
 
 
+def _match_trending_anime(caption: str) -> str:
+    """Match any live AniList trending anime title mentioned in the caption."""
+    text = (caption or "").lower()
+    if not text:
+        return ""
+    try:
+        import json as _json
+        from database import get_metadata
+        raw = (get_metadata("anilist_trending_anime", "") or "").strip()
+        if not raw:
+            return ""
+        titles = _json.loads(raw)
+        if not isinstance(titles, list):
+            return ""
+        for t in sorted((str(x).strip() for x in titles if x), key=len, reverse=True):
+            if len(t) >= 4 and t.lower() in text:
+                return t
+    except Exception:
+        pass
+    return ""
+
+
 def _fallback_generate(caption, channel_name):
     """Regex-based fallback. Always works, no API needed."""
     _set_last_character_name("")
 
     from board_router import extract_canonical_anime_name
     clean_anime = extract_canonical_anime_name("", caption=caption)
+    if (clean_anime or "").strip().lower() in ("", "anime"):
+        matched_trending = _match_trending_anime(caption)
+        if matched_trending:
+            clean_anime = matched_trending
 
     first_line  = caption.split('\n')[0].strip() if caption else ""
     clean_title = re.sub(r'[^\w\s\-\.]', '', first_line).strip()

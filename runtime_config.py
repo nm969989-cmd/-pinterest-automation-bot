@@ -292,6 +292,67 @@ def get_all_india_profits() -> dict:
     return out
 
 
+KEY_ANIME_IN_LINKS = "runtime_anime_in_links"
+
+
+def list_anime_in_links() -> dict:
+    """Return dict mapping lowercase anime keyword -> {'earnkaro': url, 'grabcash': url}."""
+    import json as _json
+    raw = (get_setting(KEY_ANIME_IN_LINKS, "") or "").strip()
+    if not raw:
+        return {}
+    try:
+        data = _json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def get_anime_in_link(anime_name: str, merchant: str) -> str:
+    """Return per-anime India deep link (exact match first, then substring match), else ''."""
+    key = (anime_name or "").strip().lower()
+    m = (merchant or "").strip().lower()
+    if not key or m not in ("earnkaro", "grabcash"):
+        return ""
+    mapping = list_anime_in_links()
+    if not mapping:
+        return ""
+    entry = mapping.get(key)
+    if isinstance(entry, dict) and entry.get(m):
+        return str(entry[m]).strip()
+    for kw, ent in sorted(mapping.items(), key=lambda x: -len(x[0])):
+        if kw and kw in key and isinstance(ent, dict) and ent.get(m):
+            return str(ent[m]).strip()
+    return ""
+
+
+def set_anime_in_link(anime_name: str, merchant: str, url: str) -> None:
+    """Save or clear a per-anime EarnKaro/GrabCash deep link."""
+    import json as _json
+    key = (anime_name or "").strip().lower()
+    m = (merchant or "").strip().lower()
+    if not key:
+        raise ValueError("anime_name cannot be empty")
+    mapping = list_anime_in_links()
+    if m == "clear":
+        mapping.pop(key, None)
+    else:
+        if m not in ("earnkaro", "grabcash"):
+            raise ValueError("merchant must be earnkaro, grabcash, or clear")
+        entry = mapping.get(key)
+        if not isinstance(entry, dict):
+            entry = {}
+        if not url or url.lower() in ("clear", "off", "none", "reset"):
+            entry.pop(m, None)
+        else:
+            entry[m] = url.strip()
+        if entry:
+            mapping[key] = entry
+        else:
+            mapping.pop(key, None)
+    set_setting(KEY_ANIME_IN_LINKS, _json.dumps(mapping, ensure_ascii=False))
+
+
 def get_ifttt_max_pins_per_day() -> int:
     """Return max IFTTT pins allowed per IST day (default 1 to protect free 1,000 credits/mo)."""
     raw = get_setting(KEY_IFTTT_MAX_DAILY, "")

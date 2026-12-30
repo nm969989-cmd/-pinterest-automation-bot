@@ -62,6 +62,34 @@ def fetch_trending_anime(timeout: int = 15) -> dict:
         return {"ok": False, "error": str(e)[:120], "titles": []}
 
 
+def _push_to_render(items: list[dict]) -> int:
+    sync_url = (os.environ.get("RENDER_SYNC_URL") or "").strip()
+    sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+    if not sync_url or not sync_token:
+        return 0
+    titles = [str(i.get("title") or "").strip() for i in items if i.get("title")]
+    if not titles:
+        return 0
+    try:
+        r = requests.post(
+            sync_url,
+            headers={
+                "Authorization": f"Bearer {sync_token}",
+                "X-Sync-Token": sync_token,
+                "Content-Type": "application/json",
+            },
+            json={"deals": [], "trending_anime": titles[:25]},
+            timeout=15,
+        )
+        if r.ok:
+            print(f"[SYNC] Pushed {len(titles[:25])} trending anime titles to Render")
+            return len(titles[:25])
+        print(f"[WARN] Render trending sync HTTP {r.status_code}")
+    except Exception as e:
+        print(f"[WARN] Render trending sync failed: {e}")
+    return 0
+
+
 def save_trending_cache(out_path: str = OUT_PATH) -> dict:
     res = fetch_trending_anime()
     if not res.get("ok"):
@@ -77,6 +105,7 @@ def save_trending_cache(out_path: str = OUT_PATH) -> dict:
     print(f"[OK] Fetched {len(res['titles'])} trending anime from AniList:")
     for idx, name in enumerate(top_names, start=1):
         print(f"  {idx}. {name}")
+    _push_to_render(res["titles"])
     print(f"[SUMMARY] ok=True count={len(res['titles'])}")
     return res
 
