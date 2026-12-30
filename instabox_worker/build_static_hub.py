@@ -4,15 +4,20 @@ build_static_hub.py — Cloudflare Pages Static Anime Deals Hub Generator
 Pulls live verified anime merch links & price drops from Render's
 `GET /api/tracked_links` endpoint (paginating via `next_offset`) plus
 optional AniList trending titles from `/data/anime_deals/trending_anime.json`,
-and generates a fast, modern, mobile-first static site inside `site/`.
+and generates a fast, Obsidian Collector static site inside `site/`.
+
+Design System: Google Stitch "Animanoizing Deals — Obsidian Collector"
+  - Canvas: #09090b | Surfaces: #111114 / #16161b | Hairline: #27272a
+  - Fonts: Space Grotesk (display) + Inter (UI & tabular-nums prices)
+  - Accents: #6366f1 -> #8b5cf6 (CTA), #10b981 (Verified/Lowest 30d), #f59e0b/#f43f5e (Drops)
 
 Output:
-  site/styles.css          — Clean dark anime-inspired responsive design system
-  site/index.html          — Hero + Trending Chips + Featured Drops + Full Grid
-  site/deals/index.html    — Full searchable catalog
+  site/styles.css          — Premium Obsidian Collector design system
+  site/index.html          — Compact Hero + Featured Spotlight + Category Tabs + Grid
+  site/deals/index.html    — Full searchable catalog with category tabs
   site/drops/index.html    — Verified >=15% price drops
   site/deals/<genre>.html  — 8 genre SEO landing pages
-  site/sitemap.xml         — Search-engine sitemap
+  site/sitemap.xml         — Search-engine sitemap (clean extensionless URLs)
   site/robots.txt          — Robots rules referencing sitemap.xml
   site/_headers            — Cloudflare Pages security & caching headers
 
@@ -26,6 +31,7 @@ import datetime
 import html as _html
 import json
 import os
+import re
 import sys
 import urllib.parse
 from pathlib import Path
@@ -37,14 +43,68 @@ TRENDING_PATH = os.environ.get("TRENDING_OUT_PATH", "/data/anime_deals/trending_
 
 GENRES = ("shonen", "isekai", "romance", "horror", "mecha", "sports", "fantasy", "general")
 GENRE_KEYWORDS = {
-    "shonen": ("naruto", "one piece", "luffy", "zoro", "bleach", "dragon ball", "goku", "vegeta", "demon slayer", "tanjiro", "nezuko", "jujutsu", "gojo", "sukuna", "my hero", "deku", "attack on titan", "levi", "eren", "mikasa", "hunter x hunter", "black clover", "chainsaw man", "denji", "mob psycho"),
+    "shonen": ("naruto", "one piece", "luffy", "zoro", "bleach", "dragon ball", "goku", "vegeta", "demon slayer", "tanjiro", "nezuko", "jujutsu", "gojo", "sukuna", "my hero", "deku", "izuku", "midoriya", "attack on titan", "levi", "eren", "mikasa", "hunter x hunter", "black clover", "chainsaw man", "denji", "mob psycho", "gachiakuta"),
     "isekai": ("re:zero", "rem", "emilia", "overlord", "konosuba", "mushoku", "slime", "rimuru", "shield hero", "sword art", "sao", "no game", "eminence", "isekai"),
     "romance": ("horimiya", "kaguya", "toradora", "your name", "kimi no na wa", "rent a girlfriend", "my dress-up", "marin", "blue box", "violet evergarden", "quintessential", "fruit basket", "clannad", "silent voice"),
-    "horror": ("tokyo ghoul", "kaneki", "parasyte", "death note", "light", "ryuk", "junji ito", "berserk", "guts", "hellsing", "another", "promised neverland", "dorohedoro"),
-    "mecha": ("evangelion", "eva", "asuka", "rei", "gundam", "code geass", "lelouch", "gurren lagann", "darling in the franxx", "zero two", "86", "knightmare"),
-    "sports": ("haikyuu", "hinata", "blue lock", "isagi", "kuroko", "slam dunk", "hajime no ippo", "free!", "yuri on ice"),
-    "fantasy": ("frieren", "apothecary", "maomao", "fullmetal", "edward elric", "fairy tail", "seven deadly", "made in abyss", "steins gate", "spice and wolf", "solo leveling", "jinwoo"),
+    "horror": ("tokyo ghoul", "kaneki", "parasyte", "death note", "ryuk", "junji ito", "berserk", "guts", "hellsing", "promised neverland", "dorohedoro"),
+    "mecha": ("evangelion", "eva", "asuka", "gundam", "code geass", "lelouch", "gurren lagann", "darling in the franxx", "zero two", "86", "knightmare"),
+    "sports": ("haikyuu", "hinata", "blue lock", "isagi", "kuroko", "slam dunk", "hajime no ippo", "yuri on ice"),
+    "fantasy": ("frieren", "freeren", "apothecary", "maomao", "fullmetal", "edward elric", "fairy tail", "seven deadly", "made in abyss", "steins gate", "spice and wolf", "solo leveling", "jinwoo"),
 }
+
+SERIES_PATTERNS = (
+    ("re:zero", "Re:Zero"),
+    ("jujutsu kaisen", "Jujutsu Kaisen"),
+    ("attack on titan", "Attack on Titan"),
+    ("levi ackerman", "Attack on Titan"),
+    ("one piece", "One Piece"),
+    ("luffy", "One Piece"),
+    ("zoro", "One Piece"),
+    ("naruto", "Naruto"),
+    ("demon slayer", "Demon Slayer"),
+    ("tanjiro", "Demon Slayer"),
+    ("nezuko", "Demon Slayer"),
+    ("my hero academia", "My Hero Academia"),
+    ("izuku midoriya", "My Hero Academia"),
+    ("deku", "My Hero Academia"),
+    ("frieren", "Frieren"),
+    ("freeren", "Frieren"),
+    ("gachiakuta", "Gachiakuta"),
+    ("chainsaw man", "Chainsaw Man"),
+    ("dragon ball", "Dragon Ball"),
+    ("goku", "Dragon Ball"),
+    ("bleach", "Bleach"),
+    ("berserk", "Berserk"),
+    ("evangelion", "Evangelion"),
+    ("gundam", "Gundam"),
+    ("haikyuu", "Haikyuu"),
+    ("blue lock", "Blue Lock"),
+    ("solo leveling", "Solo Leveling"),
+    ("black clover", "Black Clover"),
+    ("apothecary", "Apothecary Diaries"),
+    ("spy x family", "Spy x Family"),
+    ("tokyo ghoul", "Tokyo Ghoul"),
+    ("death note", "Death Note"),
+    ("hunter x hunter", "Hunter x Hunter"),
+    ("fullmetal", "Fullmetal Alchemist"),
+    ("gojo", "Jujutsu Kaisen"),
+    ("sukuna", "Jujutsu Kaisen"),
+)
+
+CATEGORY_KEYWORDS = {
+    "figures": ("figure", "statue", "figma", "nendoroid", "pvc", "scale", "blind box", "plush", "funko", "collectible", "toy", "keychain", "controller"),
+    "hoodies": ("hoodie", "sweatshirt", "t-shirt", "shirt", "tee", "jacket", "jersey", "apparel", "cosplay", "cap", "hat", "socks", "beanie"),
+    "wall-art": ("poster", "wall art", "print", "canvas", "displate", "wallpaper", "tapestry", "scroll", "frame", "art ", "lockscreen", "oled"),
+    "manga": ("manga", "box set", "light novel", "comic", "book", "artbook", "volume", "band 1"),
+}
+
+LOW_QUALITY_SUBSTRINGS = (
+    "anime product",
+    "do you enjoy reading this channel",
+    "free aesthetic art",
+    "join our telegram",
+    "subscribe for more",
+)
 
 CURRENCY_SYMBOLS = {
     "USD": "$", "EUR": "€", "GBP": "£", "INR": "₹", "CAD": "CA$", "JPY": "¥",
@@ -52,226 +112,583 @@ CURRENCY_SYMBOLS = {
 
 STYLES_CSS = """
 :root {
-  --bg: #0b0d17;
-  --bg-elev: #121628;
-  --card: rgba(20, 25, 45, 0.86);
-  --card-border: rgba(148, 163, 184, 0.14);
-  --text: #f1f5f9;
-  --muted: #94a3b8;
-  --accent: #6366f1;
-  --accent-2: #8b5cf6;
-  --emerald: #10b981;
+  --obsidian: #09090b;
+  --surface: #111114;
+  --elevated: #16161b;
+  --hover: #1c1c22;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-bright: rgba(255, 255, 255, 0.16);
+  --border-solid: #27272a;
+  --text: #f4f4f5;
+  --muted: #a1a1aa;
+  --subtle: #8a8a96;
+  --primary: #4f46e5;
+  --indigo: #6366f1;
+  --violet: #8b5cf6;
   --amber: #f59e0b;
+  --amber-bg: #2d1e04;
   --rose: #f43f5e;
-  --radius: 16px;
+  --rose-bg: #330b14;
+  --emerald: #10b981;
+  --emerald-bg: #062c21;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+
 * { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
 html, body {
   margin: 0; padding: 0;
-  background: radial-gradient(circle at 12% 0%, #1e1b4b 0%, var(--bg) 42%, #07080f 100%);
+  background:
+    radial-gradient(900px 420px at 12% -6%, rgba(99, 102, 241, 0.14), transparent 62%),
+    radial-gradient(700px 360px at 88% 0%, rgba(139, 92, 246, 0.10), transparent 60%),
+    var(--obsidian);
   color: var(--text);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-body);
   line-height: 1.5;
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
 }
 a { color: inherit; text-decoration: none; }
-.wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
+button { font-family: inherit; }
+
+.wrap { max-width: 1360px; margin: 0 auto; padding: 0 32px; }
+@media (max-width: 640px) { .wrap { padding: 0 16px; } }
+
+/* ── Glassmorphic Sticky Navbar ───────────────────────────────────────────── */
 header.nav {
-  position: sticky; top: 0; z-index: 40;
+  position: sticky; top: 0; z-index: 50;
   backdrop-filter: blur(14px);
-  background: rgba(11, 13, 23, 0.78);
-  border-bottom: 1px solid var(--card-border);
+  -webkit-backdrop-filter: blur(14px);
+  background: rgba(9, 9, 11, 0.84);
+  border-bottom: 1px solid var(--border);
 }
 .nav-inner {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; padding: 14px 0; flex-wrap: wrap;
+  gap: 16px; height: 64px;
 }
 .brand {
-  display: flex; align-items: center; gap: 10px;
-  font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em;
+  display: inline-flex; align-items: center; gap: 10px;
+  font-family: var(--font-display); font-weight: 700; font-size: 1.08rem;
+  letter-spacing: -0.025em; white-space: nowrap; flex-shrink: 0;
 }
 .brand-dot {
-  width: 12px; height: 12px; border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), var(--emerald));
-  box-shadow: 0 0 14px rgba(99, 102, 241, 0.8);
+  width: 10px; height: 10px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--indigo), var(--emerald));
+  box-shadow: 0 0 12px rgba(99, 102, 241, 0.85);
 }
-.nav-links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.92rem; color: var(--muted); }
-.nav-links a:hover, .nav-links a.active { color: var(--text); }
-.hero {
-  padding: 44px 0 24px; text-align: center;
+.nav-links {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 0.88rem; font-weight: 500; color: var(--muted);
+}
+.nav-links a {
+  padding: 7px 12px; border-radius: var(--radius);
+  transition: color 150ms var(--ease), background 150ms var(--ease);
+  white-space: nowrap;
+}
+.nav-links a:hover, .nav-links a.active {
+  color: var(--text); background: rgba(255, 255, 255, 0.06);
+}
+.nav-right {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+}
+.trust-pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--emerald-bg);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #6ee7b7; font-size: 0.76rem; font-weight: 600;
+  white-space: nowrap;
+}
+.trust-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--emerald);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.9);
+}
+.menu-toggle {
+  display: none; align-items: center; justify-content: center;
+  width: 38px; height: 38px; border-radius: var(--radius);
+  background: var(--elevated); border: 1px solid var(--border);
+  color: var(--text); font-size: 1.15rem; cursor: pointer;
+}
+.mobile-drawer {
+  display: none; flex-direction: column; gap: 4px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border);
+  background: rgba(17, 17, 20, 0.98);
+}
+.mobile-drawer.open { display: flex; }
+.mobile-drawer a {
+  padding: 10px 12px; border-radius: var(--radius);
+  color: var(--muted); font-size: 0.94rem; font-weight: 500;
+}
+.mobile-drawer a.active, .mobile-drawer a:hover {
+  background: var(--hover); color: var(--text);
+}
+@media (max-width: 900px) {
+  .nav-links { display: none; }
+  .menu-toggle { display: inline-flex; }
+}
+@media (max-width: 480px) {
+  .trust-pill { display: none; }
+}
+
+/* ── Compact Hero + Above-the-Fold Featured Spotlight ─────────────────────── */
+.hero-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(300px, 0.82fr);
+  gap: 28px;
+  align-items: center;
+  padding: 32px 0 24px;
+}
+@media (max-width: 960px) {
+  .hero-split { grid-template-columns: 1fr; padding: 24px 0 18px; gap: 20px; }
+}
+.hero-simple {
+  padding: 28px 0 18px;
+  max-width: 780px;
 }
 .hero-badge {
   display: inline-flex; align-items: center; gap: 8px;
-  padding: 6px 14px; border-radius: 999px;
-  background: rgba(99, 102, 241, 0.14);
-  border: 1px solid rgba(99, 102, 241, 0.35);
-  color: #c7d2fe; font-size: 0.82rem; font-weight: 600;
+  padding: 5px 12px; border-radius: 999px;
+  background: #1a1a38;
+  border: 1px solid rgba(99, 102, 241, 0.34);
+  color: #c7d2fe; font-size: 0.78rem; font-weight: 600;
 }
-.hero h1 {
-  margin: 16px auto 10px; max-width: 780px;
-  font-size: clamp(2rem, 4.4vw, 3.1rem); line-height: 1.12; letter-spacing: -0.03em;
-  background: linear-gradient(135deg, #ffffff 10%, #c7d2fe 55%, #6ee7b7 100%);
+.hero-title {
+  margin: 14px 0 10px;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+  font-weight: 700; line-height: 1.08; letter-spacing: -0.03em;
+  color: var(--text);
+}
+.hero-title span {
+  background: linear-gradient(135deg, #c7d2fe 0%, #a78bfa 55%, #6ee7b7 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-.hero p { margin: 0 auto; max-width: 640px; color: var(--muted); font-size: 1.02rem; }
-.stats-row {
-  display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;
-  margin-top: 22px;
+.hero-sub {
+  margin: 0; color: var(--muted); font-size: 0.98rem; max-width: 560px;
+}
+.hero-stats {
+  display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px;
 }
 .stat-pill {
-  padding: 8px 16px; border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--card-border);
-  font-size: 0.86rem; color: #e2e8f0;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums;
 }
-.toolbar {
-  margin: 24px auto 18px;
-  display: flex; flex-direction: column; gap: 14px;
+.stat-pill strong { color: var(--text); font-weight: 600; }
+
+.search-wrap {
+  margin-top: 18px;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 6px 10px 6px 14px;
+  transition: border-color 150ms var(--ease);
+  max-width: 620px;
 }
-.search-box {
-  width: 100%; max-width: 560px; margin: 0 auto;
-  display: flex; align-items: center;
-  background: var(--bg-elev); border: 1px solid var(--card-border);
-  border-radius: 14px; padding: 6px 14px;
+.search-wrap:focus-within {
+  border-color: rgba(99, 102, 241, 0.55);
 }
-.search-box input {
-  width: 100%; background: transparent; border: none; outline: none;
-  color: var(--text); font-size: 0.96rem; padding: 8px 6px;
+.search-icon { color: var(--subtle); font-size: 0.95rem; flex-shrink: 0; }
+.search-wrap input {
+  flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+  color: var(--text); font-size: 0.94rem; padding: 8px 4px;
 }
-.chips {
-  display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+.search-wrap input::placeholder { color: var(--subtle); }
+.match-badge {
+  padding: 5px 10px; border-radius: var(--radius-sm);
+  background: var(--elevated); border: 1px solid var(--border);
+  color: var(--muted); font-size: 0.76rem; font-weight: 600;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+.chips-scroll {
+  display: flex; gap: 8px; margin-top: 14px;
+  overflow-x: auto; padding-bottom: 4px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.chips-scroll::-webkit-scrollbar { display: none; }
+.chips-wrap {
+  display: flex; gap: 8px; flex-wrap: wrap;
 }
 .chip {
+  display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 13px; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--card-border);
-  color: #cbd5e1; font-size: 0.82rem; font-weight: 600;
-  cursor: pointer; transition: all 0.16s ease;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted); font-size: 0.8rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  transition: all 150ms var(--ease);
 }
-.chip:hover, .chip.active {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+.chip:hover {
+  border-color: var(--border-bright); color: var(--text); background: var(--hover);
+}
+.chip.active {
+  background: linear-gradient(135deg, var(--indigo), var(--violet));
   border-color: transparent; color: #fff;
 }
+
+/* Featured Spotlight Card */
+.spotlight {
+  position: relative;
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  transition: transform 200ms var(--ease), border-color 200ms var(--ease);
+}
+.spotlight:hover {
+  transform: translateY(-2px);
+  border-color: rgba(139, 92, 246, 0.6);
+}
+.spotlight-media {
+  position: relative; width: 100%; aspect-ratio: 16 / 10;
+  background: linear-gradient(135deg, #161623, #0e0e14);
+  overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.spotlight-media img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.spotlight-label {
+  position: absolute; top: 12px; right: 12px;
+  padding: 4px 10px; border-radius: 999px;
+  background: rgba(9, 9, 11, 0.78); backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e4e4e7; font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.04em; text-transform: uppercase;
+}
+.spotlight-body {
+  padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px;
+}
+.spotlight-title {
+  margin: 0; font-family: var(--font-display);
+  font-size: 1.12rem; font-weight: 600; line-height: 1.3;
+  letter-spacing: -0.015em; color: var(--text);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ── Category Filter Tabs ─────────────────────────────────────────────────── */
+.tabs-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; margin: 18px 0 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.tabs {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  padding: 7px 14px; border-radius: 999px;
+  background: transparent; border: 1px solid transparent;
+  color: var(--muted); font-size: 0.84rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  transition: all 150ms var(--ease);
+}
+.tab:hover { color: var(--text); background: var(--surface); }
+.tab.active {
+  background: var(--elevated); border-color: var(--border-bright);
+  color: var(--text);
+}
+
+/* ── Section Headers ──────────────────────────────────────────────────────── */
 .section-head {
   display: flex; align-items: baseline; justify-content: space-between;
-  gap: 12px; margin: 28px 0 14px;
+  gap: 12px; margin: 30px 0 14px;
 }
-.section-head h2 { margin: 0; font-size: 1.3rem; letter-spacing: -0.02em; }
-.section-head a { color: #a5b4fc; font-size: 0.88rem; font-weight: 600; }
+.section-head h2 {
+  margin: 0; font-family: var(--font-display);
+  font-size: 1.32rem; font-weight: 600; letter-spacing: -0.02em;
+}
+.section-head a {
+  color: #a5b4fc; font-size: 0.86rem; font-weight: 600; white-space: nowrap;
+}
+.section-head a:hover { text-decoration: underline; }
+
+/* ── Deal Card Grid ───────────────────────────────────────────────────────── */
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 20px;
 }
-@media (max-width: 1080px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1120px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
 @media (max-width: 780px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
-@media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+
 .card {
   display: flex; flex-direction: column;
-  background: var(--card);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform 200ms var(--ease), border-color 150ms var(--ease), background 150ms var(--ease);
 }
 .card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(99, 102, 241, 0.55);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.38);
+  transform: translateY(-2px);
+  border-color: var(--border-bright);
+  background: var(--elevated);
 }
 .thumb {
   position: relative; width: 100%; aspect-ratio: 4 / 3;
-  background: linear-gradient(135deg, #1e243e, #111526);
+  background: linear-gradient(135deg, #171720, #0d0d12);
   display: flex; align-items: center; justify-content: center;
-  overflow: hidden;
+  overflow: hidden; padding: 0;
 }
 .thumb img {
   width: 100%; height: 100%; object-fit: cover; display: block;
+  transition: transform 250ms var(--ease);
 }
+.card:hover .thumb img { transform: scale(1.03); }
 .thumb-fallback {
-  font-size: 0.85rem; color: var(--muted); padding: 12px; text-align: center;
+  font-size: 0.84rem; color: var(--subtle); padding: 14px; text-align: center;
 }
 .badge {
   position: absolute; top: 10px; left: 10px;
+  display: inline-flex; align-items: center; gap: 5px;
   padding: 4px 10px; border-radius: 999px;
-  font-size: 0.7rem; font-weight: 800; letter-spacing: 0.03em;
-  text-transform: uppercase; color: #fff;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em;
+  text-transform: uppercase;
+  backdrop-filter: blur(6px);
 }
-.badge-low { background: linear-gradient(135deg, #059669, #10b981); }
-.badge-drop { background: linear-gradient(135deg, #d97706, #f59e0b); }
-.badge-ok { background: rgba(99, 102, 241, 0.92); }
+.badge-low {
+  background: rgba(6, 44, 33, 0.92); color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.badge-drop {
+  background: rgba(45, 30, 4, 0.92); color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+.badge-ok {
+  background: rgba(9, 9, 11, 0.78); color: #d4d4d8;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.badge-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--emerald);
+}
+
 .card-body {
   padding: 14px; display: flex; flex-direction: column; gap: 8px; flex: 1;
 }
 .card-meta {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; font-size: 0.76rem;
+  gap: 8px; font-size: 0.74rem;
 }
 .anime-tag {
-  color: #a5b4fc; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #a5b4fc; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .price {
-  color: #6ee7b7; font-weight: 800; font-size: 0.9rem; white-space: nowrap;
+  color: #6ee7b7; font-weight: 700; font-size: 0.94rem;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .card-title {
-  margin: 0; font-size: 0.94rem; font-weight: 600; color: #f8fafc;
+  margin: 0; font-size: 0.92rem; font-weight: 600; line-height: 1.38;
+  color: var(--text);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden; min-height: 2.65em;
+  overflow: hidden; min-height: 2.55em;
+}
+.card-actions {
+  margin-top: auto; padding-top: 6px;
+  display: flex; gap: 8px; align-items: center;
+}
+.btn-ghost {
+  padding: 8px 11px; border-radius: var(--radius);
+  background: transparent; border: 1px solid var(--border);
+  color: var(--muted); font-size: 0.8rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: all 150ms var(--ease);
+}
+.btn-ghost:hover {
+  border-color: var(--border-bright); color: var(--text); background: var(--hover);
 }
 .cta {
-  margin-top: auto; padding: 9px 12px; border-radius: 10px;
-  text-align: center; font-size: 0.84rem; font-weight: 700;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #fff;
+  flex: 1; padding: 8px 12px; border-radius: var(--radius);
+  text-align: center; font-size: 0.82rem; font-weight: 600;
+  background: linear-gradient(135deg, var(--indigo), var(--violet));
+  color: #fff; white-space: nowrap;
+  transition: opacity 150ms var(--ease), transform 150ms var(--ease);
 }
+.cta:hover { opacity: 0.92; }
+
 .empty {
-  grid-column: 1 / -1; text-align: center; padding: 38px 16px;
-  color: var(--muted); background: rgba(255,255,255,0.02);
-  border: 1px dashed var(--card-border); border-radius: var(--radius);
+  grid-column: 1 / -1; text-align: center; padding: 40px 20px;
+  color: var(--muted); background: var(--surface);
+  border: 1px dashed var(--border-bright); border-radius: var(--radius-lg);
 }
+
+/* ── Quick Deal Preview Modal ─────────────────────────────────────────────── */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  display: none; align-items: center; justify-content: center;
+  padding: 20px;
+  background: rgba(9, 9, 11, 0.76);
+  backdrop-filter: blur(8px);
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  position: relative; width: 100%; max-width: 720px;
+  display: grid; grid-template-columns: 1fr 1fr;
+  background: var(--elevated);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  animation: modalIn 220ms var(--ease);
+}
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (max-width: 680px) {
+  .modal { grid-template-columns: 1fr; max-height: 90vh; overflow-y: auto; }
+}
+.modal-close {
+  position: absolute; top: 12px; right: 12px; z-index: 5;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(9, 9, 11, 0.8); border: 1px solid var(--border-bright);
+  color: var(--text); font-size: 1rem; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.modal-media {
+  background: #0d0d12; aspect-ratio: 4 / 3;
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.modal-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.modal-body {
+  padding: 24px; display: flex; flex-direction: column; gap: 12px;
+}
+.modal-title {
+  margin: 0; font-family: var(--font-display);
+  font-size: 1.2rem; font-weight: 600; line-height: 1.3;
+}
+.modal-price {
+  font-size: 1.35rem; font-weight: 700; color: #6ee7b7;
+  font-variant-numeric: tabular-nums;
+}
+.modal-info {
+  padding: 10px 12px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: 0.82rem; color: var(--muted);
+}
+
+/* ── Footer ───────────────────────────────────────────────────────────────── */
 footer {
   margin-top: 56px; padding: 28px 0 40px;
-  border-top: 1px solid var(--card-border);
-  color: var(--muted); font-size: 0.84rem; text-align: center;
+  border-top: 1px solid var(--border);
+  color: var(--subtle); font-size: 0.82rem; text-align: center;
 }
-footer a { color: #a5b4fc; margin: 0 8px; }
+footer p { margin: 6px 0; }
+footer a { color: var(--muted); margin: 0 8px; }
+footer a:hover { color: var(--text); }
 """
 
-SEARCH_JS = """
+INTERACTIVE_JS = """
 <script>
 (function(){
   const input = document.getElementById('dealSearch');
   const cards = Array.from(document.querySelectorAll('.card[data-search]'));
   const chips = Array.from(document.querySelectorAll('.chip[data-q]'));
-  function apply(q) {
-    const term = (q || '').trim().toLowerCase();
+  const tabs = Array.from(document.querySelectorAll('.tab[data-cat]'));
+  let activeCat = 'all';
+
+  function apply() {
+    const term = (input ? input.value : '').trim().toLowerCase();
     let shown = 0;
     cards.forEach(c => {
-      const ok = !term || (c.getAttribute('data-search') || '').includes(term);
+      const hay = c.getAttribute('data-search') || '';
+      const cat = c.getAttribute('data-cat') || 'all';
+      const isDrop = c.getAttribute('data-drop') === '1';
+      const okTerm = !term || hay.includes(term);
+      const okCat = activeCat === 'all' || (activeCat === 'drops' ? isDrop : cat === activeCat);
+      const ok = okTerm && okCat;
       c.style.display = ok ? '' : 'none';
       if (ok) shown++;
     });
     const el = document.getElementById('matchCount');
-    if (el) el.textContent = shown + ' deal' + (shown === 1 ? '' : 's') + ' shown';
+    if (el) el.textContent = shown + ' deal' + (shown === 1 ? '' : 's');
   }
-  if (input) input.addEventListener('input', e => {
+
+  if (input) input.addEventListener('input', () => {
     chips.forEach(ch => ch.classList.remove('active'));
-    apply(e.target.value);
+    apply();
   });
+
   chips.forEach(ch => ch.addEventListener('click', () => {
     const q = ch.getAttribute('data-q') || '';
     const was = ch.classList.contains('active');
     chips.forEach(x => x.classList.remove('active'));
     if (was) {
       if (input) input.value = '';
-      apply('');
     } else {
       ch.classList.add('active');
       if (input) input.value = q;
-      apply(q);
     }
+    apply();
   }));
+
+  tabs.forEach(t => t.addEventListener('click', () => {
+    tabs.forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    activeCat = t.getAttribute('data-cat') || 'all';
+    apply();
+  }));
+
+  // Mobile drawer toggle
+  const menuBtn = document.getElementById('menuToggle');
+  const drawer = document.getElementById('mobileDrawer');
+  if (menuBtn && drawer) {
+    menuBtn.addEventListener('click', () => {
+      const open = drawer.classList.toggle('open');
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menuBtn.textContent = open ? '✕' : '☰';
+    });
+  }
+
+  // Quick Deal Preview Modal
+  const modalBg = document.getElementById('dealModal');
+  const mClose = document.getElementById('modalClose');
+  const mImg = document.getElementById('modalImg');
+  const mSeries = document.getElementById('modalSeries');
+  const mTitle = document.getElementById('modalTitle');
+  const mPrice = document.getElementById('modalPrice');
+  const mCat = document.getElementById('modalCat');
+  const mCta = document.getElementById('modalCta');
+
+  function closeModal() {
+    if (modalBg) modalBg.classList.remove('open');
+  }
+  document.querySelectorAll('.js-quick-view').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      const card = btn.closest('.card');
+      if (!card || !modalBg) return;
+      if (mImg) {
+        const src = card.getAttribute('data-img') || '';
+        mImg.src = src;
+        mImg.style.display = src ? 'block' : 'none';
+      }
+      if (mSeries) mSeries.textContent = card.getAttribute('data-series') || 'ANIME';
+      if (mTitle) mTitle.textContent = card.getAttribute('data-title') || '';
+      if (mPrice) mPrice.textContent = card.getAttribute('data-price') || 'Live Price';
+      if (mCat) mCat.textContent = (card.getAttribute('data-cat') || 'collectible').replace('-', ' ').toUpperCase();
+      if (mCta) mCta.href = card.getAttribute('data-href') || '#';
+      modalBg.classList.add('open');
+    });
+  });
+  if (mClose) mClose.addEventListener('click', closeModal);
+  if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 })();
 </script>
 """
@@ -287,6 +704,44 @@ CF_HEADERS = """/*
 /sitemap.xml
   Cache-Control: public, max-age=3600
 """
+
+
+def _is_low_quality_item(item: dict) -> bool:
+    title = str(item.get("title") or "").strip().lower()
+    if not title or len(title) < 6:
+        return True
+    return any(bad in title for bad in LOW_QUALITY_SUBSTRINGS)
+
+
+def _infer_series_name(anime: str, title: str) -> str:
+    clean_anime = (anime or "").strip()
+    if clean_anime and clean_anime.lower() not in ("anime", "general", "unknown", "none"):
+        return clean_anime
+    low = f"{clean_anime} {title}".lower()
+    for needle, label in SERIES_PATTERNS:
+        if needle in low:
+            return label
+    return "Curated"
+
+
+def _shorten_chip(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    s = s.split(":", 1)[0].strip()
+    s = re.sub(r"\s+(Season|Part|Cour)\s+\d+.*$", "", s, flags=re.IGNORECASE).strip()
+    words = s.split()
+    if len(words) > 3:
+        s = " ".join(words[:3])
+    return s.title() if s.isupper() and len(s) > 4 else s
+
+
+def _classify_category(title: str) -> str:
+    low = f" {(title or '').lower()} "
+    for cat, kws in CATEGORY_KEYWORDS.items():
+        if any(k in low for k in kws):
+            return cat
+    return "figures"
 
 
 def _classify_genre(anime: str, title: str) -> str:
@@ -343,7 +798,18 @@ def _load_trending() -> list[str]:
         data = json.loads(p.read_text(encoding="utf-8"))
         if not isinstance(data, list):
             return []
-        return [str(x.get("title") if isinstance(x, dict) else x).strip() for x in data if x][:10]
+        out: list[str] = []
+        seen: set[str] = set()
+        for x in data:
+            raw = str(x.get("title") if isinstance(x, dict) else x).strip()
+            short = _shorten_chip(raw)
+            key = short.lower()
+            if short and key not in seen:
+                seen.add(key)
+                out.append(short)
+            if len(out) >= 8:
+                break
+        return out
     except Exception:
         return []
 
@@ -363,37 +829,41 @@ def _format_price(item: dict) -> str:
     return f"{sym}{num:,.2f}"
 
 
-def _render_card(item: dict, render_base: str) -> str:
-    code = str(item.get("code") or "").strip()
-    enc_code = urllib.parse.quote(code, safe="")
-    href = f"{render_base}/r/{enc_code}"
-    anime = str(item.get("anime_name") or item.get("anime") or "Anime").strip()
-    title = str(item.get("title") or "Curated Anime Collectible").strip()
-    img = str(item.get("image_url") or "").strip()
+def _badge_html(item: dict) -> tuple[str, bool]:
     is_drop = bool(item.get("is_price_drop"))
     is_low = bool(item.get("is_lowest_30d"))
     try:
         drop_pct = int(round(float(item.get("drop_pct") or 0)))
     except (TypeError, ValueError):
         drop_pct = 0
-
     if is_low and drop_pct >= 15:
-        badge = f'<span class="badge badge-low">Lowest 30d -{drop_pct}%</span>'
-    elif is_drop and drop_pct >= 15:
-        badge = f'<span class="badge badge-drop">Drop -{drop_pct}%</span>'
-    else:
-        badge = '<span class="badge badge-ok">Verified</span>'
+        return f'<span class="badge badge-low">Lowest 30d -{drop_pct}%</span>', True
+    if is_drop and drop_pct >= 15:
+        return f'<span class="badge badge-drop">Drop -{drop_pct}%</span>', True
+    return '<span class="badge badge-ok"><span class="badge-dot"></span>Verified</span>', False
+
+
+def _render_card(item: dict, render_base: str) -> str:
+    code = str(item.get("code") or "").strip()
+    enc_code = urllib.parse.quote(code, safe="")
+    href = f"{render_base}/r/{enc_code}"
+    raw_anime = str(item.get("anime_name") or item.get("anime") or "Anime").strip()
+    title = str(item.get("title") or "Curated Anime Collectible").strip()
+    anime = _infer_series_name(raw_anime, title)
+    img = str(item.get("image_url") or "").strip()
+    badge, is_drop_flag = _badge_html(item)
+    cat = _classify_category(title)
+    genre = _classify_genre(anime, title)
 
     safe_anime = _html.escape(anime, quote=True)
     safe_title = _html.escape(title, quote=True)
     safe_href = _html.escape(href, quote=True)
-    price_str = _html.escape(_format_price(item))
+    safe_img = _html.escape(img if img.startswith(("http://", "https://")) else "", quote=True)
+    price_str = _html.escape(_format_price(item), quote=True)
     price_html = f'<span class="price">{price_str}</span>' if price_str else ""
-    genre = _classify_genre(anime, title)
-    search_blob = _html.escape(f"{anime} {title} {genre}".lower(), quote=True)
+    search_blob = _html.escape(f"{anime} {title} {genre} {cat}".lower(), quote=True)
 
-    if img.startswith(("http://", "https://")):
-        safe_img = _html.escape(img, quote=True)
+    if safe_img:
         thumb_inner = (
             f'<img src="{safe_img}" alt="{safe_title}" loading="lazy" '
             f'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\';">'
@@ -403,12 +873,46 @@ def _render_card(item: dict, render_base: str) -> str:
         thumb_inner = f'<span class="thumb-fallback">{safe_anime}</span>'
 
     return (
-        f'<a class="card" href="{safe_href}" rel="sponsored noopener" target="_blank" data-search="{search_blob}">'
-        f'<div class="thumb">{thumb_inner}{badge}</div>'
+        f'<article class="card" data-search="{search_blob}" data-cat="{cat}" '
+        f'data-drop="{"1" if is_drop_flag else "0"}" data-series="{safe_anime}" '
+        f'data-title="{safe_title}" data-price="{price_str}" data-img="{safe_img}" data-href="{safe_href}">'
+        f'<a class="thumb" href="{safe_href}" rel="sponsored noopener" target="_blank">{thumb_inner}{badge}</a>'
         f'<div class="card-body">'
         f'<div class="card-meta"><span class="anime-tag">{safe_anime}</span>{price_html}</div>'
         f'<h3 class="card-title">{safe_title}</h3>'
-        f'<span class="cta">Check Deal →</span>'
+        f'<div class="card-actions">'
+        f'<button type="button" class="btn-ghost js-quick-view">Quick View</button>'
+        f'<a class="cta" href="{safe_href}" rel="sponsored noopener" target="_blank">Check Deal →</a>'
+        f'</div></div></article>'
+    )
+
+
+def _render_spotlight(item: dict, render_base: str) -> str:
+    code = str(item.get("code") or "").strip()
+    href = f"{render_base}/r/{urllib.parse.quote(code, safe='')}"
+    raw_anime = str(item.get("anime_name") or item.get("anime") or "Anime").strip()
+    title = str(item.get("title") or "Curated Anime Collectible").strip()
+    anime = _infer_series_name(raw_anime, title)
+    img = str(item.get("image_url") or "").strip()
+    badge, _ = _badge_html(item)
+    price_str = _html.escape(_format_price(item))
+    price_html = f'<span class="price" style="font-size:1.1rem;">{price_str}</span>' if price_str else ""
+
+    safe_anime = _html.escape(anime, quote=True)
+    safe_title = _html.escape(title, quote=True)
+    safe_href = _html.escape(href, quote=True)
+    if img.startswith(("http://", "https://")):
+        media_inner = f'<img src="{_html.escape(img, quote=True)}" alt="{safe_title}" loading="eager">'
+    else:
+        media_inner = f'<span class="thumb-fallback">{safe_anime}</span>'
+
+    return (
+        f'<a class="spotlight" href="{safe_href}" rel="sponsored noopener" target="_blank">'
+        f'<div class="spotlight-media">{media_inner}{badge}<span class="spotlight-label">Featured Pick</span></div>'
+        f'<div class="spotlight-body">'
+        f'<div class="card-meta"><span class="anime-tag">{safe_anime}</span>{price_html}</div>'
+        f'<h2 class="spotlight-title">{safe_title}</h2>'
+        f'<span class="cta" style="width:100%;">Check Verified Deal →</span>'
         f'</div></a>'
     )
 
@@ -432,6 +936,16 @@ def _page_shell(
     def _cls(name: str) -> str:
         return ' class="active"' if active == name else ""
 
+    nav_items = (
+        f'<a href="{nav_prefix}index.html"{_cls("home")}>Home</a>'
+        f'<a href="{nav_prefix}deals/index.html"{_cls("deals")}>All Deals</a>'
+        f'<a href="{nav_prefix}drops/index.html"{_cls("drops")}>Price Drops</a>'
+        f'<a href="{nav_prefix}deals/shonen.html"{_cls("shonen")}>Shonen</a>'
+        f'<a href="{nav_prefix}deals/isekai.html"{_cls("isekai")}>Isekai</a>'
+        f'<a href="{nav_prefix}deals/fantasy.html"{_cls("fantasy")}>Fantasy</a>'
+        f'<a href="{nav_prefix}privacy/index.html">Privacy</a>'
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -447,22 +961,22 @@ def _page_shell(
   <meta property="og:url" content="{safe_canon}">
   {og_img_tag}
   <meta name="twitter:card" content="summary_large_image">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{css_href}">
 </head>
 <body>
   <header class="nav">
     <div class="wrap nav-inner">
       <a class="brand" href="{nav_prefix}index.html"><span class="brand-dot"></span>Animanoizing Deals</a>
-      <nav class="nav-links">
-        <a href="{nav_prefix}index.html"{_cls("home")}>Home</a>
-        <a href="{nav_prefix}deals/index.html"{_cls("deals")}>All Deals</a>
-        <a href="{nav_prefix}drops/index.html"{_cls("drops")}>Price Drops</a>
-        <a href="{nav_prefix}deals/shonen.html"{_cls("shonen")}>Shonen</a>
-        <a href="{nav_prefix}deals/isekai.html"{_cls("isekai")}>Isekai</a>
-        <a href="{nav_prefix}deals/fantasy.html"{_cls("fantasy")}>Fantasy</a>
-        <a href="{nav_prefix}privacy/index.html">Privacy</a>
-      </nav>
+      <nav class="nav-links" aria-label="Primary">{nav_items}</nav>
+      <div class="nav-right">
+        <span class="trust-pill"><span class="trust-dot"></span>IN UPI · Global</span>
+        <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
+      </div>
     </div>
+    <nav id="mobileDrawer" class="mobile-drawer" aria-label="Mobile">{nav_items}</nav>
   </header>
   <main class="wrap">
     {body_html}
@@ -480,10 +994,38 @@ def _page_shell(
       </p>
     </div>
   </footer>
-  {SEARCH_JS}
+  <div id="dealModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <button id="modalClose" class="modal-close" type="button" aria-label="Close preview">✕</button>
+      <div class="modal-media"><img id="modalImg" src="" alt=""></div>
+      <div class="modal-body">
+        <div class="card-meta"><span id="modalSeries" class="anime-tag"></span><span id="modalCat" class="stat-pill" style="padding:3px 8px;font-size:0.7rem;"></span></div>
+        <h3 id="modalTitle" class="modal-title"></h3>
+        <div id="modalPrice" class="modal-price"></div>
+        <div class="modal-info">🌍 Auto-routed: <strong>India UPI/COD</strong> (Amazon IN, EarnKaro, GrabCash) or <strong>Global</strong> checkout at no extra cost.</div>
+        <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Check Deal →</a>
+      </div>
+    </div>
+  </div>
+  {INTERACTIVE_JS}
 </body>
 </html>
 """
+
+
+def _category_tabs_html() -> str:
+    return (
+        '<div class="tabs-bar">'
+        '<div class="tabs" role="tablist" aria-label="Filter by category">'
+        '<button type="button" class="tab active" data-cat="all">All</button>'
+        '<button type="button" class="tab" data-cat="figures">Figures &amp; Gear</button>'
+        '<button type="button" class="tab" data-cat="hoodies">Hoodies &amp; Apparel</button>'
+        '<button type="button" class="tab" data-cat="wall-art">Wall Art</button>'
+        '<button type="button" class="tab" data-cat="manga">Manga</button>'
+        '<button type="button" class="tab" data-cat="drops">🔥 Drops</button>'
+        '</div>'
+        '</div>'
+    )
 
 
 def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = "") -> dict:
@@ -492,23 +1034,23 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     links_url = (os.environ.get("RENDER_LINKS_URL") or f"{r_base}/api/tracked_links").strip()
     sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
 
-    if out_dir:
-        site_dir = Path(out_dir)
-    else:
-        site_dir = Path(__file__).resolve().parent.parent / "site"
+    site_dir = Path(out_dir) if out_dir else Path(__file__).resolve().parent.parent / "site"
 
     if not sync_token:
         print("[FAIL] SYNC_API_TOKEN is required to fetch live tracked_links")
         return {"ok": False, "error": "missing SYNC_API_TOKEN"}
 
-    items = _fetch_tracked_links(links_url, sync_token)
-    # Sort: lowest 30d first, then price drops, then highest drop_pct, then items with images
+    raw_items = _fetch_tracked_links(links_url, sync_token)
+    clean_items = [x for x in raw_items if not _is_low_quality_item(x)]
+    items = clean_items if len(clean_items) >= 8 else raw_items
+
     items.sort(
         key=lambda x: (
             1 if x.get("is_lowest_30d") else 0,
             1 if x.get("is_price_drop") else 0,
             float(x.get("drop_pct") or 0),
             1 if str(x.get("image_url") or "").startswith(("http://", "https://")) else 0,
+            1 if _format_price(x) else 0,
         ),
         reverse=True,
     )
@@ -524,14 +1066,14 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
 
     sample_og = next((str(x.get("image_url")) for x in items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
+    spotlight_html = _render_spotlight(items[0], r_base) if items else ""
 
-    # Trending chips HTML
     chip_items = [
         f'<button type="button" class="chip" data-q="{_html.escape(t.lower(), quote=True)}">{_html.escape(t)}</button>'
-        for t in trending[:8]
+        for t in trending[:6]
     ]
     if not chip_items:
-        for fallback_t in ("Naruto", "One Piece", "Attack on Titan", "Demon Slayer", "Jujutsu Kaisen", "Re:Zero"):
+        for fallback_t in ("One Piece", "Attack on Titan", "Jujutsu Kaisen", "Re:Zero", "Frieren", "Naruto"):
             chip_items.append(f'<button type="button" class="chip" data-q="{fallback_t.lower()}">{fallback_t}</button>')
     chips_html = "\n".join(chip_items)
 
@@ -543,25 +1085,27 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     all_cards = "\n".join(_render_card(x, r_base) for x in items) or '<div class="empty">Fresh verified anime deals are syncing — check back shortly!</div>'
     drop_cards = "\n".join(_render_card(x, r_base) for x in drops) or '<div class="empty">No ≥15% verified price drops right now. Check back after the next scan!</div>'
 
-    # 1. Home page (site/index.html)
     home_body = f"""
-    <section class="hero">
-      <span class="hero-badge">⚡ Auto-Verified Stock &amp; Price Drops</span>
-      <h1>Curated Anime Figures, Hoodies &amp; Wall Art Deals</h1>
-      <p>Fast, ad-free anime deals hub — automatically geo-routed for India (UPI/COD) &amp; Worldwide shoppers.</p>
-      <div class="stats-row">
-        <span class="stat-pill">📦 <strong>{len(items)}</strong> Verified Links</span>
-        <span class="stat-pill">🔥 <strong>{len(drops)}</strong> Price Drops (≥15%)</span>
-        <span class="stat-pill">🕒 Updated {_html.escape(updated_label)}</span>
-      </div>
-      <div class="toolbar">
-        <div class="search-box">
-          <input id="dealSearch" type="search" placeholder="Search anime, figures, hoodies, posters..." aria-label="Search anime deals">
+    <section class="hero-split">
+      <div>
+        <span class="hero-badge">⚡ Auto-Verified Stock &amp; Price Drops</span>
+        <h1 class="hero-title">Curated Anime <span>Figures, Hoodies &amp; Wall Art</span></h1>
+        <p class="hero-sub">Fast, ad-free collector hub — automatically geo-routed for India (UPI/COD) &amp; Worldwide shoppers.</p>
+        <div class="hero-stats">
+          <span class="stat-pill">📦 <strong>{len(items)}</strong> Verified</span>
+          <span class="stat-pill">🔥 <strong>{len(drops)}</strong> Drops ≥15%</span>
+          <span class="stat-pill">🕒 {_html.escape(updated_label)}</span>
         </div>
-        <div class="chips">{chips_html}</div>
-        <div class="stats-row" style="margin-top:0;"><span id="matchCount" class="stat-pill">{len(items)} deals shown</span></div>
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input id="dealSearch" type="search" placeholder="Search One Piece, Re:Zero, hoodies, figures..." aria-label="Search anime deals">
+          <span id="matchCount" class="match-badge">{len(items)} deals</span>
+        </div>
+        <div class="chips-scroll">{chips_html}</div>
       </div>
+      <div>{spotlight_html}</div>
     </section>
+    {_category_tabs_html()}
     """
     if drops:
         home_body += f"""
@@ -575,16 +1119,16 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     home_body += f"""
     <section>
       <div class="section-head">
-        <h2>Browse by Genre</h2>
-      </div>
-      <div class="chips" style="justify-content:flex-start;">{genre_links_html.replace("{prefix}", "")}</div>
-    </section>
-    <section>
-      <div class="section-head">
         <h2>✨ Latest Verified Anime Deals</h2>
         <a href="deals/index.html">Full catalog →</a>
       </div>
       <div class="grid">{all_cards}</div>
+    </section>
+    <section>
+      <div class="section-head">
+        <h2>Browse by Genre</h2>
+      </div>
+      <div class="chips-wrap">{genre_links_html.replace("{prefix}", "")}</div>
     </section>"""
 
     (site_dir / "index.html").write_text(
@@ -602,18 +1146,18 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # 2. Full Deals page (site/deals/index.html)
     deals_body = f"""
-    <section class="hero" style="padding-bottom:10px;">
-      <h1>All Verified Anime Deals</h1>
-      <p>Every link is periodically checked for stock and affiliate tag integrity.</p>
-      <div class="toolbar">
-        <div class="search-box">
-          <input id="dealSearch" type="search" placeholder="Filter all {len(items)} deals..." aria-label="Filter deals">
-        </div>
-        <div class="chips">{genre_links_html.replace("{prefix}", "../")}</div>
+    <section class="hero-simple">
+      <h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">All Verified <span>Anime Deals</span></h1>
+      <p class="hero-sub">Every link is periodically checked for stock, thumbnails, and affiliate tag integrity.</p>
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input id="dealSearch" type="search" placeholder="Filter all {len(items)} deals..." aria-label="Filter deals">
+        <span id="matchCount" class="match-badge">{len(items)} deals</span>
       </div>
+      <div class="chips-scroll">{genre_links_html.replace("{prefix}", "../")}</div>
     </section>
+    {_category_tabs_html()}
     <div class="grid">{all_cards}</div>"""
     (site_dir / "deals" / "index.html").write_text(
         _page_shell(
@@ -630,12 +1174,11 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # 3. Price Drops page (site/drops/index.html)
     drops_body = f"""
-    <section class="hero" style="padding-bottom:10px;">
+    <section class="hero-simple">
       <span class="hero-badge">🔥 Real Historical Drops (30d / 7d High)</span>
-      <h1>Verified Anime Price Drops</h1>
-      <p>Only genuine ≥15% drops verified against historical price tracking — no fake discounts.</p>
+      <h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">Verified Anime <span>Price Drops</span></h1>
+      <p class="hero-sub">Only genuine ≥15% drops verified against historical price tracking — no fake discounts.</p>
     </section>
     <div class="grid">{drop_cards}</div>"""
     (site_dir / "drops" / "index.html").write_text(
@@ -653,17 +1196,17 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # 4. Genre pages (site/deals/<genre>.html)
     sitemap_urls = [f"{s_base}/", f"{s_base}/deals/", f"{s_base}/drops/"]
     for g in GENRES:
-        g_items = [x for x in items if _classify_genre(str(x.get("anime_name") or ""), str(x.get("title") or "")) == g]
+        g_items = [x for x in items if _classify_genre(_infer_series_name(str(x.get("anime_name") or ""), str(x.get("title") or "")), str(x.get("title") or "")) == g]
         g_cards = "\n".join(_render_card(x, r_base) for x in g_items) or f'<div class="empty">No {g.capitalize()} deals indexed yet — browse <a href="index.html" style="color:#a5b4fc;">all deals</a>.</div>'
         g_body = f"""
-        <section class="hero" style="padding-bottom:10px;">
-          <h1>{g.capitalize()} Anime Deals</h1>
-          <p>{len(g_items)} verified {g.capitalize()} figures, apparel &amp; collectibles.</p>
-          <div class="toolbar"><div class="chips">{genre_links_html.replace("{prefix}", "../")}</div></div>
+        <section class="hero-simple">
+          <h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">{g.capitalize()} <span>Anime Deals</span></h1>
+          <p class="hero-sub">{len(g_items)} verified {g.capitalize()} figures, apparel &amp; collectibles.</p>
+          <div class="chips-scroll">{genre_links_html.replace("{prefix}", "../")}</div>
         </section>
+        {_category_tabs_html()}
         <div class="grid">{g_cards}</div>"""
         (site_dir / "deals" / f"{g}.html").write_text(
             _page_shell(
@@ -681,7 +1224,6 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         )
         sitemap_urls.append(f"{s_base}/deals/{g}")
 
-    # 5. Sitemap & robots.txt
     sm_entries = "\n".join(
         f"  <url><loc>{_html.escape(u)}</loc><lastmod>{today_iso}</lastmod></url>"
         for u in sitemap_urls
@@ -699,7 +1241,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     )
 
     pages_count = 3 + len(GENRES)
-    print(f"[OK] Built static hub in {site_dir}: items={len(items)} drops={len(drops)} pages={pages_count} trending={len(trending)}")
+    print(f"[OK] Built static hub in {site_dir}: items={len(items)} filtered={len(raw_items) - len(items)} drops={len(drops)} pages={pages_count} trending={len(trending)}")
     print(f"[SUMMARY] ok=True items={len(items)} drops={len(drops)} pages={pages_count}")
     return {"ok": True, "items": len(items), "drops": len(drops), "pages": pages_count}
 
