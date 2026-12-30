@@ -247,6 +247,68 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             self.assertEqual(labels, {"ImageKit CDN", "ImgBB CDN", "Product Page"})
             self.assertNotIn("api.telegram.org", str(data))
 
+    def test_r_ping_returns_204(self):
+        in_item = {
+            "target_url": "https://www.amazon.in/dp/B09TEST123?tag=animeasthet06-21",
+            "anime_name": "Naruto",
+            "title": "Naruto Action Figure",
+            "image_url": "",
+        }
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("database.record_link_click"), \
+             patch("database.count_clicks_today", return_value=1), \
+             patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", True), \
+             patch.object(config, "CLICK_NOTIFICATION", False):
+            resp = self.client.get("/r/dp_B09TEST123?m=amazon_in&ping=1", headers={"CF-IPCountry": "IN"})
+            self.assertEqual(resp.status_code, 204)
+            self.assertEqual(resp.get_data(), b"")
+
+    def test_api_public_gallery_excludes_amazon_product_shots(self):
+        def _fake_exec(sql):
+            res = MagicMock()
+            if "FROM imagekit_posts" in sql:
+                res.fetchall.return_value = [
+                    ("Clean Wallpaper", "Jujutsu Kaisen", "https://ik.imagekit.io/demo/wall.jpg", "https://ik.imagekit.io/demo/wall.jpg", "2026-12-30T10:00:00Z"),
+                ]
+            elif "FROM tracked_links" in sql:
+                res.fetchall.return_value = [
+                    ("Amazon Hoodie Shot", "Demon Slayer", "https://m.media-amazon.com/images/I/41c0tJyHX3L.jpg", "dp_B0G3PDDZ7P", "2026-12-30T09:00:00Z"),
+                ]
+            else:
+                res.fetchall.return_value = []
+            return res
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__.return_value.execute.side_effect = _fake_exec
+        with patch("database._get_conn", return_value=mock_conn):
+            resp = self.client.get("/api/public_gallery?limit=10&offset=0")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["total"], 1)
+            self.assertNotIn("m.media-amazon.com", str(data))
+
+    def test_bridge_page_amazon_in_dp_shows_india_cta_for_non_in_geo(self):
+        in_item = {
+            "target_url": "https://www.amazon.in/dp/B0G3PDDZ7P?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
+            "anime_name": "Demon Slayer",
+            "title": "Free Authority Official Demon Slayer Tanjiro Printed Charcoal Hoodie",
+            "image_url": "https://m.media-amazon.com/images/I/41c0tJyHX3L._SY445_SX342_QL70_ML2_.jpg",
+        }
+        mock_conn = MagicMock()
+        mock_conn.__enter__.return_value.execute.return_value.fetchone.return_value = (1381.0, "INR")
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("database._get_conn", return_value=mock_conn), \
+             patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
+             patch("pinterest_analytics.record_bridge_visit"), \
+             patch("viral_radar.trigger_debounced_radar_check"), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", True):
+            resp = self.client.get("/p/dp_B0G3PDDZ7P", headers={"CF-IPCountry": "US"})
+            body = resp.get_data(as_text=True)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("Buy on Amazon India (₹)", body)
+
 
 if __name__ == "__main__":
     unittest.main()

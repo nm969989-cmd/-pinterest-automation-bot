@@ -280,9 +280,9 @@ header.nav {
   padding: 10px;
 }
 .spotlight-media.thumb-studio {
-  background: #f4f4f5;
+  background: #eef0f3;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 14px;
+  padding: 12px;
 }
 .spotlight-media img {
   max-width: 100%; max-height: 100%; width: auto; height: auto;
@@ -385,13 +385,13 @@ header.nav {
 }
 .thumb-pedestal {
   width: 100%; height: 100%;
-  background: #f4f4f5;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #eef0f3;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
-  padding: 10px;
+  padding: 12px;
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 .thumb img {
   max-width: 100%; max-height: 100%; width: auto; height: auto;
@@ -630,8 +630,8 @@ header.nav {
   padding: 12px;
 }
 .modal-media.thumb-studio {
-  background: #f4f4f5;
-  padding: 16px;
+  background: #eef0f3;
+  padding: 12px;
 }
 .modal-media img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 8px; }
 .modal-body {
@@ -882,6 +882,75 @@ header.nav {
   background: rgba(16, 185, 129, 0.08);
   border: 1px solid rgba(16, 185, 129, 0.3);
   color: #a7f3d0; font-size: 0.82rem; line-height: 1.4;
+}
+
+/* ── Pass 15: Gift Finder, WA Share, Buyer Guides & FAQs ────────────────── */
+.gift-finder {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px; margin: 14px 0 22px;
+}
+@media (max-width: 720px) { .gift-finder { grid-template-columns: 1fr; } }
+.gift-card {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 14px 16px; border-radius: var(--radius-md);
+  background: linear-gradient(145deg, rgba(99, 102, 241, 0.12), rgba(17, 17, 20, 0.96));
+  border: 1px solid var(--border);
+  transition: transform 160ms var(--ease), border-color 160ms var(--ease);
+}
+.gift-card:hover { transform: translateY(-2px); border-color: rgba(139, 92, 246, 0.5); }
+.gift-card strong { font-family: var(--font-display); font-size: 0.95rem; color: var(--text); }
+.gift-card span { font-size: 0.78rem; color: var(--muted); }
+.series-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+.wa-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 8px 10px; border-radius: var(--radius);
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #6ee7b7; font-size: 0.78rem; font-weight: 700;
+  white-space: nowrap; transition: background 140ms var(--ease);
+}
+.wa-btn:hover { background: rgba(16, 185, 129, 0.22); }
+.flipkart-link {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 0.74rem; color: #93c5fd; font-weight: 600;
+  margin-top: 4px; width: fit-content;
+}
+.flipkart-link:hover { text-decoration: underline; }
+.badge-micro {
+  background: rgba(24, 24, 27, 0.88); color: #e4e4e7;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.badge-live {
+  background: rgba(24, 24, 27, 0.86); color: #a1a1aa;
+  border: 1px solid rgba(161, 161, 170, 0.3);
+}
+.buyer-guide {
+  margin: 34px 0 10px; padding: 20px 22px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.buyer-guide h2 {
+  margin: 0 0 8px; font-family: var(--font-display);
+  font-size: 1.15rem; font-weight: 700;
+}
+.buyer-guide p {
+  margin: 0 0 14px; color: var(--muted); font-size: 0.88rem; line-height: 1.65;
+}
+.faq-list { display: grid; gap: 8px; }
+.faq-item {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--elevated); padding: 10px 14px;
+}
+.faq-item summary {
+  cursor: pointer; font-weight: 600; font-size: 0.86rem; color: var(--text);
+}
+.faq-item p { margin: 8px 0 0; font-size: 0.82rem; color: var(--muted); }
+.filter-bar-inline {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin: 12px 0 6px;
 }
 
 /* ── Toast Notification ─────────────────────────────────────────────────── */

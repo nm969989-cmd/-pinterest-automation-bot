@@ -408,6 +408,9 @@ def redirect_link(code):
         else:
             logger.debug(f"[Tracker] Filtered bot/crawler redirect for '{code}' (UA: {user_agent[:60]})")
 
+        if request.args.get("ping") == "1":
+            return "", 204
+
         if merchant == "displate":
             from amazon_search import build_displate_url
             displate_url = build_displate_url(anime_name=anime_name, title=title)
@@ -732,14 +735,21 @@ def bridge_page(code):
           </span>
           <span class="m-chev">→</span>
         </a>"""
-    elif is_india:
+    elif is_india or target_is_amazon_in:
         amazon_cta = f"{base}/r/{encoded_code}?m=amazon_in" if base else target_amazon_url
-        amazon_btn_title = "Shop on Amazon India (₹)"
-        amazon_btn_sub = "Fast Delivery · COD & UPI Available"
+        amazon_btn_title = "Buy on Amazon India (₹)"
+        amazon_btn_sub = "UPI, COD &amp; Bank Offers Available"
     else:
+        _cat_subs = {
+            "hoodies": "Hoodies &amp; Anime Apparel",
+            "dresses": "Cosplay, Dresses &amp; Tees",
+            "keychains": "Keychains &amp; Bag Charms",
+            "wall-stickers": "Wall Stickers &amp; Vinyl Decals",
+            "wall-paint": "Framed Prints &amp; Posters",
+        }
         amazon_cta = f"{base}/r/{encoded_code}?m=amazon_us" if base else target_amazon_url
         amazon_btn_title = "Shop on Amazon ($)"
-        amazon_btn_sub = "Figures, Nendoroids, Manga & Collectibles"
+        amazon_btn_sub = _cat_subs.get(_infer_merch_category(title), "Curated Anime Merchandise")
     safe_amazon_cta = _html.escape(amazon_cta, quote=True)
 
     from amazon_search import build_displate_url, build_aliexpress_involve_url
@@ -984,7 +994,7 @@ def bridge_page(code):
     eur_to_inr = 99.45
     eur_to_usd = 1.06
 
-    default_cur = "INR" if is_india else "USD"
+    default_cur = "INR" if (is_india or target_is_amazon_in or stored_cur == "INR") else "USD"
     has_real_savings = bool(
         stored_price is not None
         and stored_prev_price is not None
@@ -1070,7 +1080,23 @@ def bridge_page(code):
           </span>
           <span class="m-chev">→</span>
         </a>"""
-    if country in ("MY", "SG", "PH", "ID"):
+    if target_is_amazon_in:
+        global_opts_inner = "\n".join(
+            s for s in (aliexpress_btn_html, displate_btn_html, shopee_btn_html) if s and s.strip()
+        )
+        global_more_html = (
+            f'\n<details class="global-more">'
+            f'<summary>Shipping outside India? Global options</summary>'
+            f'<div class="global-more-body">{global_opts_inner}</div>'
+            f'</details>'
+            if global_opts_inner
+            else ""
+        )
+        secondary_merchants_html = (
+            f"{earnkaro_btn_html}\n{cuelinks_btn_html}\n{grabcash_btn_html}\n"
+            f"{extrape_btn_html}\n{global_more_html}"
+        )
+    elif country in ("MY", "SG", "PH", "ID"):
         secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{impact_btn_html}\n{displate_btn_html}"
     elif is_india:
         secondary_merchants_html = f"{amazon_in_similar_html}\n{earnkaro_btn_html}\n{cuelinks_btn_html}\n{grabcash_btn_html}\n{extrape_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
@@ -1440,6 +1466,27 @@ def bridge_page(code):
       color: #c7d2fe;
       font-size: 0.76rem;
       line-height: 1.4;
+    }}
+    .global-more {{
+      margin-top: 4px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 8px 12px;
+    }}
+    .global-more summary {{
+      cursor: pointer;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--sub);
+      list-style: none;
+    }}
+    .global-more summary::-webkit-details-marker {{ display: none; }}
+    .global-more-body {{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
     }}
     .btn-wallpaper-outline:hover {{
       background: rgba(16,185,129,0.15);
@@ -2383,16 +2430,16 @@ def api_public_gallery():
         return s
 
     table_specs = [
-        ("imagekit_posts",  "ImageKit CDN", "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imagekit_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("imgbb_posts",     "ImgBB CDN",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imgbb_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("freeimage_posts", "Freeimage",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM freeimage_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("wallhaven_posts", "Wallhaven",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM wallhaven_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("bluesky_posts",   "Bluesky",      "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM bluesky_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("mastodon_posts",  "Mastodon",     "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM mastodon_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("deviantart_posts","DeviantArt",   "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM deviantart_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("pixelfed_posts",  "Pixelfed",     "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM pixelfed_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("pin_queue",       "",             "SELECT title, anime_name, image_url, '' AS post_url, '' AS posted_at FROM pin_queue WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("tracked_links",   "Product Page", "SELECT title, anime_name, image_url, code AS post_url, created_at AS posted_at FROM tracked_links WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 150"),
+        ("imagekit_posts",  "Wallpaper",       "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imagekit_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("imgbb_posts",     "High-Res Mirror", "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imgbb_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("freeimage_posts", "High-Res Mirror", "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM freeimage_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("wallhaven_posts", "Wallpaper",       "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM wallhaven_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("bluesky_posts",   "Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM bluesky_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("mastodon_posts",  "Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM mastodon_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("deviantart_posts","Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM deviantart_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("pixelfed_posts",  "Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM pixelfed_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("pin_queue",       "",                "SELECT title, anime_name, image_url, '' AS post_url, '' AS posted_at FROM pin_queue WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("tracked_links",   "Product Page",    "SELECT title, anime_name, image_url, code AS post_url, created_at AS posted_at FROM tracked_links WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 150"),
     ]
 
     by_key: dict[str, dict] = {}
@@ -2413,9 +2460,14 @@ def api_public_gallery():
                     src_raw = str(r[3] or "").strip()
                     posted_at = str(r[4] or "").strip()
 
-                    if tbl == "tracked_links" and src_raw in EXCLUDED_LEGACY_CODES:
+                    if tbl == "tracked_links" and (
+                        src_raw in EXCLUDED_LEGACY_CODES
+                        or "m.media-amazon.com" in img_url.lower()
+                    ):
                         continue
                     if not _is_permanent_url(img_url):
+                        continue
+                    if "m.media-amazon.com" in img_url.lower():
                         continue
                     key = _norm_img_key(img_url)
                     if not key:
@@ -2460,7 +2512,14 @@ def api_public_gallery():
         return jsonify({"ok": False, "error": "gallery unavailable"}), 500
 
     all_items = sorted(
-        by_key.values(),
+        [
+            entry for entry in by_key.values()
+            if not (
+                len(entry.get("sources") or []) == 1
+                and entry["sources"][0].get("label") == "Product Page"
+            )
+            and "m.media-amazon.com" not in (entry.get("image_url") or "").lower()
+        ],
         key=lambda x: x.get("posted_at") or "",
         reverse=True,
     )

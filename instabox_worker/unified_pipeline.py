@@ -195,9 +195,12 @@ def _step_optional_git_push() -> bool:
 
     repo_url = (os.environ.get("GITHUB_SYNC_REPO") or "").strip()
     try:
-        # Stage only site/
+        # Stage site/ and functions/r/ (when edge redirect function exists)
+        stage_paths = ["site/"]
+        if (REPO_ROOT / "functions" / "r" / "[code].js").exists():
+            stage_paths.append("functions/r/")
         subprocess.run(
-            ["git", "add", "site/"],
+            ["git", "add", *stage_paths],
             cwd=str(REPO_ROOT),
             check=True,
             capture_output=True,
@@ -205,13 +208,14 @@ def _step_optional_git_push() -> bool:
             timeout=20,
         )
         diff_res = subprocess.run(
-            ["git", "diff", "--cached", "--quiet", "--", "site/"],
+            ["git", "diff", "--cached", "--quiet", "--", *stage_paths],
             cwd=str(REPO_ROOT),
             capture_output=True,
             timeout=15,
         )
+        staged_label = ", ".join(stage_paths)
         if diff_res.returncode == 0:
-            print("[OK] site/ unchanged — no commit needed")
+            print(f"[OK] {staged_label} unchanged — no commit needed")
             return True
 
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
