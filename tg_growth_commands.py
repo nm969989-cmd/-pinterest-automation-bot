@@ -368,7 +368,16 @@ def make_growth_handlers(is_admin_fn):
         res = await asyncio.to_thread(run_thumbnail_sweep, 90)
         if res.get("ok"):
             out = res.get("stdout") or "(no output)"
-            await update.message.reply_text(f"Thumbnail Sweep Complete\n\n{out[:2500]}")
+            kb = None
+            try:
+                from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                if "BROKEN" in out or "broken=" in out and "broken=0" not in out:
+                    kb = InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🔁 Rescue Now (InstaBox Scan)", callback_data="hub:ib_scan")]
+                    ])
+            except Exception:
+                kb = None
+            await update.message.reply_text(f"Thumbnail Sweep Complete\n\n{out[:2500]}", reply_markup=kb)
         else:
             err = res.get("error") or res.get("stderr") or res.get("stdout") or "Unknown error"
             await update.message.reply_text(f"Thumbnail Sweep Failed\n\n{err[:1500]}")
