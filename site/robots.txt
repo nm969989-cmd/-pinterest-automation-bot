@@ -1,3 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /r/
+Disallow: /api/
 Sitemap: https://animanoizing.pages.dev/sitemap.xml

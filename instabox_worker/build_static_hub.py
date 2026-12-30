@@ -1768,8 +1768,13 @@ CF_HEADERS = """/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
 /styles.css
   Cache-Control: public, max-age=86400
+/app.js
+  Cache-Control: public, max-age=86400
+/sw.js
+  Cache-Control: no-cache
 /*.html
   Cache-Control: public, max-age=300
 /sitemap.xml
@@ -3200,7 +3205,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
     (site_dir / "robots.txt").write_text(
-        f"User-agent: *\nAllow: /\nSitemap: {s_base}/sitemap.xml\n",
+        f"User-agent: *\nAllow: /\nDisallow: /r/\nDisallow: /api/\nSitemap: {s_base}/sitemap.xml\n",
         encoding="utf-8",
     )
 

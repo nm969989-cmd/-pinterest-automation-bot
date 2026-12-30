@@ -1053,20 +1053,26 @@ class PinScheduler:
 
                         def _daily_ib_hub_build(_day=_today_ib):
                             try:
-                                from instabox_bridge import run_build_static_hub
+                                from instabox_bridge import run_unified_pipeline
                                 from telegram_bot import notify_admin
-                                res = run_build_static_hub(timeout_sec=60)
+                                res = run_unified_pipeline(timeout_sec=150)
                                 if res.get("ok"):
                                     set_metadata("last_static_hub_build_date", _day)
-                                    logger.info(f"[InstaBox StaticHub] {_day} rebuild OK")
+                                    out_txt = str(res.get("stdout") or "")
+                                    if "GITHUB_SYNC_TOKEN unset" in out_txt:
+                                        logger.info(
+                                            f"[InstaBox UnifiedPipeline] {_day} OK (GITHUB_SYNC_TOKEN unset — manual push needed)"
+                                        )
+                                    else:
+                                        logger.info(f"[InstaBox UnifiedPipeline] {_day} OK")
                                 elif get_metadata("last_static_hub_build_alert_date", "") != _day:
                                     set_metadata("last_static_hub_build_alert_date", _day)
                                     notify_admin(
-                                        f"⚠️ Static Hub rebuild failed ({_day}):\n"
+                                        f"⚠️ Daily Unified Pipeline failed ({_day}):\n"
                                         f"{(res.get('stdout') or res.get('error') or '')[:800]}"
                                     )
                             except Exception as _he:
-                                logger.warning(f"[InstaBox StaticHub] Failed: {_he}")
+                                logger.warning(f"[InstaBox UnifiedPipeline] Failed: {_he}")
 
                         self._instabox_hub_thread = threading.Thread(
                             target=_daily_ib_hub_build, daemon=True, name="DailyInstaBoxStaticHub"

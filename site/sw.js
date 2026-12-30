@@ -1,12 +1,13 @@
-// Animanoizing Deals — Lightweight Offline PWA Service Worker (v17)
+// Animanoizing Deals — Lightweight Offline PWA Service Worker (v18)
 // Cache-first for static assets; network-first for HTML; strictly bypasses /r/ and /api/.
 
-const CACHE_NAME = "animanoizing-v17";
+const CACHE_NAME = "animanoizing-v18";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
   "/404.html",
-  "/styles.css?v=obsidian17",
+  "/styles.css?v=obsidian18",
+  "/app.js?v=obsidian18",
   "/icon.svg",
   "/manifest.json",
 ];
@@ -41,6 +42,7 @@ self.addEventListener("fetch", (event) => {
   // Cache-first for static assets
   if (
     url.pathname.endsWith(".css") ||
+    url.pathname.endsWith(".js") ||
     url.pathname.endsWith(".svg") ||
     url.pathname.endsWith("manifest.json")
   ) {

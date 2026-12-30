@@ -380,12 +380,13 @@ def _run_sync_check() -> str:
     render_base = (getattr(config, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
     cf_base = (_os.environ.get("PUBLIC_SITE_URL") or _os.environ.get("SITE_BASE_URL") or "https://animanoizing.pages.dev").strip().rstrip("/")
 
-    expected_catalog = 0
+    expected_codes = set()
     try:
         from lowprice_catalog import LOW_PRICE_ITEMS
-        expected_catalog = len(LOW_PRICE_ITEMS)
+        expected_codes = {str(x.get("code") or "").strip() for x in LOW_PRICE_ITEMS if x.get("code")}
     except Exception:
-        expected_catalog = 0
+        expected_codes = set()
+    expected_catalog = len(expected_codes)
 
     def _get(url, allow_redirects=True):
         try:
@@ -420,13 +421,18 @@ def _run_sync_check() -> str:
             st = r_status.json()
             c24 = st.get("clicks_24h_by_source") or {}
             deals_tot = int(st.get("deals_total") or 0)
-            parity_icon = "🟢" if (not expected_catalog or deals_tot >= expected_catalog) else "🟡"
-            parity_note = f" (catalog: {expected_catalog})" if expected_catalog else ""
+            live_codes = {str(c).strip() for c in (st.get("deal_codes") or []) if c}
+            missing_codes = sorted(expected_codes - live_codes) if (expected_codes and live_codes) else []
+            parity_ok = (len(missing_codes) == 0) if live_codes else (not expected_catalog or deals_tot >= expected_catalog)
+            parity_icon = "🟢" if parity_ok else "🟡"
+            parity_note = f" (missing {len(missing_codes)})" if missing_codes else (f" ({expected_catalog}/{expected_catalog} synced)" if expected_catalog and live_codes else "")
             lines.append(
                 f"{parity_icon} Render Status: <b>{deals_tot}</b> deals{parity_note} · "
                 f"<b>{st.get('pending_candidates', 0)}</b> pending · "
                 f"24h CF:{c24.get('cf', 0)} PIN:{c24.get('pin', 0)} TG:{c24.get('tg', 0)}"
             )
+            if missing_codes:
+                lines.append(f"   Missing: <code>{_html.escape(', '.join(missing_codes[:5]))}</code>")
         except Exception:
             lines.append("🟡 Render <code>/api/platform_status</code>: invalid JSON")
     else:

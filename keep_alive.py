@@ -3085,6 +3085,7 @@ def api_platform_status():
     """
     from flask import jsonify
     deals_total = 0
+    deal_codes = []
     pending_candidates = 0
     last_click_at = ""
     clicks_24h = {"cf": 0, "pin": 0, "tg": 0, "web": 0}
@@ -3093,9 +3094,10 @@ def api_platform_status():
         from database import _get_conn, get_clicks_24h_by_source, get_site_monitoring_stats
         with _get_conn() as conn:
             r_deals = conn.execute(
-                "SELECT COUNT(*) FROM tracked_links WHERE target_url IS NOT NULL AND target_url != ''"
-            ).fetchone()
-            deals_total = int(r_deals[0]) if r_deals else 0
+                "SELECT code FROM tracked_links WHERE target_url IS NOT NULL AND target_url != ''"
+            ).fetchall()
+            deal_codes = [str(r[0]) for r in r_deals if r and r[0]]
+            deals_total = len(deal_codes)
             try:
                 r_pend = conn.execute(
                     "SELECT COUNT(*) FROM deal_candidates WHERE status = 'pending'"
@@ -3115,6 +3117,7 @@ def api_platform_status():
     return jsonify({
         "ok": True,
         "deals_total": deals_total,
+        "deal_codes": deal_codes[:200],
         "pending_candidates": pending_candidates,
         "last_click_at": last_click_at,
         "clicks_24h_by_source": clicks_24h,
