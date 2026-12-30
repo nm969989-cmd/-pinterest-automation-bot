@@ -363,6 +363,11 @@ header.nav {
   overflow: hidden;
   transition: transform 200ms var(--ease), border-color 150ms var(--ease), background 150ms var(--ease);
 }
+.thumb-wrap { position: relative; width: 100%; }
+.bento-meta {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 0.78rem; color: var(--muted); margin-top: auto;
+}
 .card:hover {
   transform: translateY(-2px);
   border-color: var(--border-bright);
