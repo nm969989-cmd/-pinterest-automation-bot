@@ -48,6 +48,44 @@ def _country_flag(code: str) -> str:
         return "🌍"
 
 
+def _get_weak_ctr_pins(min_views: int = 10, days: int = 7, limit: int = 3) -> list:
+    """
+    Return up to `limit` tracked /p/<code> pins with >= `min_views` bridge visits
+    and 0 merchant clicks in the last `days` days.
+    """
+    try:
+        from database import _get_conn
+        offset = f"-{max(1, int(days))} days"
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT bv.code,
+                       MAX(COALESCE(bv.anime_name, 'Anime')) AS anime_name,
+                       MAX(COALESCE(bv.title, '')) AS title,
+                       COUNT(*) AS views
+                FROM bridge_visits bv
+                LEFT JOIN (
+                    SELECT code, COUNT(*) AS clicks
+                    FROM link_clicks
+                    WHERE clicked_at >= datetime('now', ?)
+                    GROUP BY code
+                ) lc ON bv.code = lc.code
+                WHERE bv.visited_at >= datetime('now', ?)
+                  AND bv.code IS NOT NULL AND bv.code != ''
+                  AND COALESCE(lc.clicks, 0) = 0
+                GROUP BY bv.code
+                HAVING COUNT(*) >= ?
+                ORDER BY views DESC
+                LIMIT ?
+                """,
+                (offset, offset, int(min_views), int(limit)),
+            ).fetchall()
+            return [(str(r[0]), str(r[1] or "Anime"), str(r[2] or ""), int(r[3] or 0)) for r in rows]
+    except Exception as e:
+        logger.debug(f"[DailyDigest] Weak CTR lookup skipped: {e}")
+        return []
+
+
 def build_daily_digest_message(date_str: str = None) -> str:
     """
     Assembles a comprehensive, clean Markdown performance report from
@@ -289,6 +327,18 @@ def build_daily_digest_message(date_str: str = None) -> str:
     if top_image_str:
         top_content_lines.append(f"  • Top Artwork: <b>{top_image_str}</b> 🖼️")
     lines.extend(top_content_lines)
+
+    weak_pins = _get_weak_ctr_pins(min_views=10, days=7, limit=3)
+    if weak_pins:
+        lines.append("")
+        lines.append("⚠️ <b>Low-CTR Titles (7d: ≥10 views, 0 clicks)</b>")
+        for w_code, w_anime, w_title, w_views in weak_pins:
+            label = _html.escape((w_title or w_anime)[:45])
+            safe_code = _html.escape(w_code)
+            lines.append(
+                f"  • <code>{safe_code}</code> — {label} (<b>{w_views}</b> views, 0 clicks)"
+            )
+        lines.append("  <i>Tip: rename weak titles or add /setanime_in deep links.</i>")
 
     lines.extend([
         "",
