@@ -654,6 +654,12 @@ def init_db():
             ON pin_queue (image_url)
         """)
 
+        try:
+            from lowprice_catalog import seed_lowprice_catalog_and_backfill
+            seed_lowprice_catalog_and_backfill(conn)
+        except Exception as _seed_err:
+            logger.debug(f"[DB] lowprice_catalog seed skipped: {_seed_err}")
+
         conn.commit()
     logger.info(f"Database initialized at: {DB_PATH}")
 

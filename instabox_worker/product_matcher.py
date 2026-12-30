@@ -18,7 +18,8 @@ import os
 import re
 import urllib.parse
 
-MIN_PRICE_USD = float(os.environ.get("MIN_PRICE_USD", "15"))
+MIN_PRICE_USD = float(os.environ.get("MIN_PRICE_USD", "3"))
+MAX_PRICE_USD = float(os.environ.get("MAX_PRICE_USD", "25"))
 
 GENERIC_TITLES = {
     "",
@@ -52,9 +53,9 @@ def is_generic_title(title: str) -> bool:
 def build_tagged_search_url(anime_name: str, affiliate_tag: str) -> str:
     clean_anime = (anime_name or "anime").strip()
     if clean_anime.lower() in ("anime", "unknown", ""):
-        query = "anime collectible figure manga"
+        query = "anime hoodie keychain stickers poster"
     else:
-        query = f"{clean_anime} figure manga poster merch"
+        query = f"{clean_anime} hoodie keychain stickers poster"
     q = urllib.parse.quote_plus(query)
     tag = (affiliate_tag or "animeasthet-20").strip()
     return f"https://www.amazon.com/s?k={q}&tag={urllib.parse.quote_plus(tag)}&sort=review-rank"
@@ -189,9 +190,9 @@ def find_verified_replacement(
                 "image_url": img_url,
                 "direct": True,
             }
-            if price >= MIN_PRICE_USD:
+            if MIN_PRICE_USD <= price <= MAX_PRICE_USD:
                 return entry
-            if best_fallback is None or price > best_fallback["price"]:
+            if best_fallback is None or price < best_fallback["price"]:
                 best_fallback = entry
         except Exception:
             continue

@@ -95,8 +95,15 @@ BRIDGE_DOWNLOAD_WAIT_SEC    = int(os.getenv('BRIDGE_DOWNLOAD_WAIT_SEC', '3'))
 TELEGRAM_PUBLIC_CHANNEL_URL = os.getenv('TELEGRAM_PUBLIC_CHANNEL_URL', '').strip()
 KOFI_PACK_URL               = os.getenv('KOFI_PACK_URL', '').strip()
 
-# High-Ticket Amazon Targeting
-AMAZON_MIN_PRICE_USD        = float(os.getenv('AMAZON_MIN_PRICE_USD', '25'))
+# Affordable Impulse-Buy Amazon Targeting & Pin Promo Footer
+AMAZON_MIN_PRICE_USD        = float(os.getenv('AMAZON_MIN_PRICE_USD', '3'))
+AMAZON_MAX_PRICE_USD        = float(os.getenv('AMAZON_MAX_PRICE_USD', '25'))
+AMAZON_MAX_PRICE_INR        = float(os.getenv('AMAZON_MAX_PRICE_INR', '1999'))
+PIN_PROMO_FOOTER_ENABLED    = os.getenv('PIN_PROMO_FOOTER_ENABLED', 'true').lower() in ('true', '1', 'yes')
+PIN_PROMO_FOOTER_TEXT       = os.getenv(
+    'PIN_PROMO_FOOTER_TEXT',
+    'animanoizing.pages.dev  •  Low Prices: Stickers, Hoodies, Dresses & Keychains',
+).strip()
 
 
 

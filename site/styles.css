@@ -423,6 +423,88 @@ header.nav {
 .thumb-fallback {
   font-size: 0.84rem; color: var(--subtle); padding: 14px; text-align: center;
 }
+.wish-btn {
+  position: absolute; top: 10px; right: 10px; z-index: 4;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(9, 9, 11, 0.72);
+  color: #e4e4e7; font-size: 0.92rem; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; backdrop-filter: blur(6px);
+  transition: transform 140ms var(--ease), background 140ms var(--ease), color 140ms var(--ease);
+}
+.wish-btn:hover { transform: scale(1.08); background: rgba(24, 24, 27, 0.92); }
+.wish-btn.saved {
+  background: rgba(244, 63, 94, 0.92); border-color: rgba(251, 113, 133, 0.8); color: #fff;
+}
+.bento-grid {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px; margin: 14px 0 22px;
+}
+@media (max-width: 1040px) { .bento-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bento-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 14px 14px 12px; border-radius: var(--radius-md);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(99, 102, 241, 0.14), transparent 60%),
+    var(--surface);
+  border: 1px solid var(--border);
+  transition: transform 160ms var(--ease), border-color 160ms var(--ease), background 160ms var(--ease);
+}
+.bento-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99, 102, 241, 0.45);
+  background: var(--elevated);
+}
+.bento-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.bento-icon { font-size: 1.35rem; line-height: 1; }
+.bento-count {
+  font-size: 0.7rem; font-weight: 700; color: #c7d2fe;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  font-variant-numeric: tabular-nums;
+}
+.bento-title {
+  font-family: var(--font-display); font-size: 0.94rem; font-weight: 700;
+  color: var(--text); letter-spacing: -0.01em;
+}
+.bento-from {
+  font-size: 0.76rem; font-weight: 600; color: #6ee7b7;
+  font-variant-numeric: tabular-nums;
+}
+.budget-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 12px 0 6px;
+}
+.budget-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 12px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--muted); font-size: 0.78rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: all 140ms var(--ease);
+}
+.budget-chip:hover { color: var(--text); border-color: var(--border-bright); }
+.budget-chip.active {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #6ee7b7;
+}
+.seo-strip {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  margin: 12px auto 14px; max-width: 960px;
+}
+.seo-strip a {
+  font-size: 0.74rem; color: var(--muted);
+  padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface);
+  margin: 0;
+}
+.seo-strip a:hover { color: var(--text); border-color: var(--border-bright); }
 .badge {
   position: absolute; top: 10px; left: 10px;
   display: inline-flex; align-items: center; gap: 5px;

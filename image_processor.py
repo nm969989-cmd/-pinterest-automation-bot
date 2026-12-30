@@ -1,5 +1,5 @@
 import os
-from PIL import Image, ImageFilter, ImageEnhance, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -75,6 +75,73 @@ def create_pinterest_2_3_canvas(img: Image.Image, target_w: int = 1000, target_h
     canvas.paste(bordered_fg, (pos_x, pos_y))
     return canvas
 
+def append_promo_footer(img: Image.Image, text: str = "") -> Image.Image:
+    """
+    Appends a crisp 64px dark obsidian bar (#09090b) OUTSIDE the bottom of the
+    artwork (zero cropping/overlap) with a subtle 2px indigo/violet accent line
+    and centered promotional text.
+    """
+    default_text = "animanoizing.pages.dev  •  Low Prices: Stickers, Hoodies, Dresses & Keychains"
+    if not text:
+        try:
+            import config
+            text = getattr(config, "PIN_PROMO_FOOTER_TEXT", default_text) or default_text
+        except Exception:
+            text = default_text
+
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+
+    w, h = img.size
+    bar_h = 64
+    out = Image.new("RGB", (w, h + bar_h), (9, 9, 11))  # #09090b
+    out.paste(img, (0, 0))
+
+    draw = ImageDraw.Draw(out)
+    # Subtle 2px indigo (#6366f1) -> violet (#8b5cf6) gradient accent divider
+    mid = max(1, w // 2)
+    draw.rectangle([0, h, mid, h + 1], fill=(99, 102, 241))
+    draw.rectangle([mid, h, w, h + 1], fill=(139, 92, 246))
+
+    font_candidates = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "arialbd.ttf",
+        "arial.ttf",
+    )
+
+    max_text_w = max(100, w - 40)
+    font_size = max(14, min(26, int(w / 38)))
+    font = None
+
+    while font_size >= 11:
+        loaded = None
+        for fp in font_candidates:
+            try:
+                loaded = ImageFont.truetype(fp, font_size)
+                break
+            except Exception:
+                continue
+        if loaded is None:
+            font = ImageFont.load_default()
+            break
+        bbox = draw.textbbox((0, 0), text, font=loaded)
+        tw = bbox[2] - bbox[0]
+        if tw <= max_text_w or font_size == 11:
+            font = loaded
+            break
+        font_size -= 1
+
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    tx = max(10, (w - tw) // 2)
+    ty = h + 2 + max(0, (bar_h - 2 - th) // 2)
+    draw.text((tx, ty), text, fill=(228, 228, 231), font=font)
+    return out
+
+
 def process_image(filepath, channel_name=None):
     """
     Processes the downloaded image for Pinterest while preserving
@@ -127,8 +194,24 @@ def process_image(filepath, channel_name=None):
         # Save as JPEG with high quality
         if not processed_path.lower().endswith(('.jpg', '.jpeg')):
             processed_path = os.path.splitext(processed_path)[0] + '.jpg'
-            
+
+        # Append non-destructive Obsidian promo footer bar if enabled
+        footer_img = None
+        try:
+            import config as _cfg
+            if getattr(_cfg, "PIN_PROMO_FOOTER_ENABLED", True):
+                footer_img = append_promo_footer(target_to_save)
+                target_to_save = footer_img
+                logger.info(f"Promo footer bar appended: final size {target_to_save.size}")
+        except Exception as _ft_err:
+            logger.warning(f"[PromoFooter] Non-critical error appending footer: {_ft_err}")
+
         target_to_save.save(processed_path, 'JPEG', quality=92, optimize=True)
+        try:
+            if footer_img is not None:
+                footer_img.close()
+        except Exception:
+            pass
         logger.info(f"Successfully saved full original size image to: {processed_path}")
 
         # Inpaint and clean any Telegram channel watermarks or stamps

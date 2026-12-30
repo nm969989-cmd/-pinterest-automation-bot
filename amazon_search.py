@@ -8,24 +8,24 @@ import pa_api  # Official PA-API (used when credentials set)
 
 logger = get_logger(__name__)
 
-# High-ticket product types — prioritizes $25–$150+ anime items (figures, statues, box sets, lamps, desk mats)
-# Low-ticket items (stickers/keychains) are excluded from default search rotation.
+# Affordable impulse-buy anime merch — prioritizes accessible $3–$25 items
+# (hoodies, oversized tees/dresses, keychains, wall stickers/decals, framed wall art/posters).
 _PRODUCT_TYPES = [
-    "anime scale figure",
-    "anime nendoroid figure",
-    "anime collectible statue",
-    "anime manga box set",
-    "anime led acrylic lamp",
-    "anime rgb desk mat",
-    "anime wall scroll",
-    "anime artbook",
-    "anime wall art poster",
+    "anime hoodie",
+    "anime oversized t-shirt dress",
+    "anime keychain",
+    "anime vinyl stickers pack",
+    "anime wall sticker decal",
+    "anime framed wall art poster",
+    "anime painting poster print",
+    "anime graphic sweatshirt",
+    "anime mini figure",
 ]
 
-_HIGH_TICKET_KEYWORDS = (
-    "scale figure", "nendoroid", "figma", "statue", "box set",
-    "collectible", "artbook", "led lamp", "desk mat", "wall scroll",
-    "action figure", "acrylic stand", "hoodie",
+_LOW_PRICE_KEYWORDS = (
+    "sticker", "decal", "keychain", "hoodie", "sweatshirt",
+    "oversized", "t-shirt", "dress", "poster", "wall art",
+    "wall painting", "print", "tapestry", "chibi", "plush",
 )
 
 # Known dead or delisted ASINs that return Amazon 404 "Looking for something?" error.
@@ -224,24 +224,30 @@ def _extract_price_usd(block: str) -> float:
         return 0.0
 
 
-def _score_product_candidate(title: str, price: float, min_price: float) -> tuple:
-    """Scores a relevant Amazon product candidate to prefer high-ticket ($min_price+) items."""
+def _score_product_candidate(
+    title: str, price: float, min_price: float, max_price: float = 25.0
+) -> tuple:
+    """Scores a relevant Amazon product candidate to prefer affordable impulse-buy ($min_price–$max_price) items."""
     t_lower = (title or "").lower()
-    meets_min = 1 if price >= min_price else 0
-    is_high_ticket_kw = 1 if any(kw in t_lower for kw in _HIGH_TICKET_KEYWORDS) else 0
-    return (meets_min, is_high_ticket_kw, price)
+    in_budget = 1 if (min_price <= price <= max_price) else 0
+    is_low_price_kw = 1 if any(kw in t_lower for kw in _LOW_PRICE_KEYWORDS) else 0
+    # Prefer lower accessible prices when inside budget (negated price for descending sort)
+    price_pref = -price if price > 0 else -9999.0
+    return (in_budget, is_low_price_kw, price_pref)
 
 
 def _fetch_first_asin(search_query: str, anime_name: str = "", character_name: str = "") -> str | None:
     """
     Gets the best relevant, verified live ASIN for a search query, preferring
-    high-ticket listings (>= AMAZON_MIN_PRICE_USD) over cheap stickers/keychains.
+    affordable impulse-buy listings (AMAZON_MIN_PRICE_USD..AMAZON_MAX_PRICE_USD):
+    hoodies, oversized tees/dresses, keychains, stickers, and wall art/posters.
     """
     try:
         import config as _cfg
-        min_price = float(getattr(_cfg, "AMAZON_MIN_PRICE_USD", 25.0))
+        min_price = float(getattr(_cfg, "AMAZON_MIN_PRICE_USD", 3.0))
+        max_price = float(getattr(_cfg, "AMAZON_MAX_PRICE_USD", 25.0))
     except Exception:
-        min_price = 25.0
+        min_price, max_price = 3.0, 25.0
 
     # ── Priority 1: PA-API (official, never gets blocked by Amazon) ──────────
     if pa_api.is_available():
@@ -253,7 +259,7 @@ def _fetch_first_asin(search_query: str, anime_name: str = "", character_name: s
                 r_title = r.get("title", "")
                 if r_asin and r_asin not in _DEAD_ASINS and _is_product_relevant(r_title, anime_name=anime_name, search_query=search_query):
                     r_price = float(r.get("price", 0) or 0)
-                    candidates.append((_score_product_candidate(r_title, r_price, min_price), r_asin))
+                    candidates.append((_score_product_candidate(r_title, r_price, min_price, max_price), r_asin))
             if candidates:
                 break
         if candidates:
@@ -294,7 +300,7 @@ def _fetch_first_asin(search_query: str, anime_name: str = "", character_name: s
 
                 if _is_product_relevant(title, anime_name=anime_name, search_query=search_query):
                     price = _extract_price_usd(block)
-                    candidates.append((_score_product_candidate(title, price, min_price), asin, title, price))
+                    candidates.append((_score_product_candidate(title, price, min_price, max_price), asin, title, price))
                 elif title:
                     logger.debug(f"[Amazon Scraper] Skipped irrelevant ASIN {asin}: '{title[:50]}'")
 
