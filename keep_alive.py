@@ -307,7 +307,8 @@ def redirect_link(code):
     """
     from flask import redirect, request
     explicit_merchant = request.args.get('m', '').strip().lower()
-    direct_mode = request.args.get('direct', '').strip() == '1'
+    is_ping = (request.args.get('ping', '').strip() == '1')
+    direct_mode = (request.args.get('direct', '').strip() == '1') or is_ping
     try:
         from runtime_config import get_effective_bridge_mode
         BRIDGE_MODE_ENABLED = get_effective_bridge_mode()
@@ -346,7 +347,6 @@ def redirect_link(code):
         anime_name        = link_data.get("anime_name", "Anime")
         title             = link_data.get("title", "Anime Merchandise")
         image_url         = link_data.get("image_url", "")
-        is_ping           = (request.args.get("ping") == "1")
 
         # Dynamic Link Redirection & Stock Healer: skip on edge ?ping=1 beacons
         if not is_ping:
