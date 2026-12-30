@@ -199,7 +199,12 @@ def make_hub_callback_handler(is_admin_fn):
             await query.message.reply_text(f"🖼️ Thumbnail Sweep:\n{out}")
         elif action == "build_hub":
             from instabox_bridge import run_build_static_hub
-            await query.message.reply_text("🌐 Rebuilding Cloudflare Pages static hub...")
+            from database import get_metadata
+            last_dt = get_metadata("last_static_hub_build_date", "") or "never"
+            await query.message.reply_text(
+                f"🌐 Rebuilding Cloudflare Pages static hub...\n"
+                f"• Auto-schedule: daily 06:15–06:25 IST (last OK: {last_dt})"
+            )
             res = await asyncio.to_thread(run_build_static_hub, 60)
             out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
             await query.message.reply_text(f"🌐 Static Hub Build:\n{out}")
@@ -229,11 +234,15 @@ def make_hub_callback_handler(is_admin_fn):
             await query.message.reply_text("\n".join(lines))
         elif action == "tumblr":
             from tumblr_uploader import get_tumblr_status
+            from database import get_tumblr_stats
             st = get_tumblr_status()
+            stats = get_tumblr_stats()
             state = "🟢 ON" if (st["enabled"] and st["configured"]) else "⚪ OFF (add OAuth keys on Render)"
             await query.message.reply_text(
                 f"📝 Tumblr Uploader\n"
                 f"• Status: {state}\n"
+                f"• Cross-post: Wired (auto-posts with each pin when ON)\n"
+                f"• Posts: {stats['today']} today · {stats['total']} total\n"
                 f"• Blog: {st['blog'] or '(not set)'}\n"
                 f"• Daily limit: 250 free posts/day (NPF photo + link)"
             )
