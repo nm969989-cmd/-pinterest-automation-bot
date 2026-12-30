@@ -335,6 +335,17 @@ def build_daily_digest_message(date_str: str = None) -> str:
     ]
     if top_image_str:
         top_content_lines.append(f"  • Top Artwork: <b>{top_image_str}</b> 🖼️")
+    try:
+        from database import get_top_clicked_products
+        top_prods = get_top_clicked_products(days=7, limit=5)
+        if top_prods:
+            top_content_lines.append("  • <b>Top Clicked Products (7d):</b>")
+            for tp in top_prods:
+                top_content_lines.append(
+                    f"    - <code>{_html.escape(tp['code'])}</code> {_html.escape(tp['title'])} (<b>{tp['clicks']}</b>)"
+                )
+    except Exception:
+        pass
     lines.extend(top_content_lines)
 
     weak_pins = _get_weak_ctr_pins(min_views=10, days=7, limit=3)

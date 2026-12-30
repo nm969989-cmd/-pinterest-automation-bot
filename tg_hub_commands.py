@@ -316,8 +316,16 @@ def _run_sync_check() -> str:
     import config
     from database import get_metadata
 
+    import os as _os
     render_base = (getattr(config, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
-    cf_base = "https://animanoizing.pages.dev"
+    cf_base = (_os.environ.get("PUBLIC_SITE_URL") or _os.environ.get("SITE_BASE_URL") or "https://animanoizing.pages.dev").strip().rstrip("/")
+
+    expected_catalog = 0
+    try:
+        from lowprice_catalog import LOW_PRICE_ITEMS
+        expected_catalog = len(LOW_PRICE_ITEMS)
+    except Exception:
+        expected_catalog = 0
 
     def _get(url, allow_redirects=True):
         try:
@@ -325,17 +333,19 @@ def _run_sync_check() -> str:
         except Exception as e:
             return e
 
-    with ThreadPoolExecutor(max_workers=5) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         f_health = ex.submit(_get, f"{render_base}/health")
         f_status = ex.submit(_get, f"{render_base}/api/platform_status")
         f_cf_home = ex.submit(_get, f"{cf_base}/")
         f_cf_r = ex.submit(_get, f"{cf_base}/r/dp_B0C3H8LDQR", False)
+        f_cf_new = ex.submit(_get, f"{cf_base}/r/dp_B0HC827K6L", False)
         f_cf_sm = ex.submit(_get, f"{cf_base}/sitemap.xml")
 
     r_health = f_health.result()
     r_status = f_status.result()
     r_cf_home = f_cf_home.result()
     r_cf_r = f_cf_r.result()
+    r_cf_new = f_cf_new.result()
     r_cf_sm = f_cf_sm.result()
 
     lines = ["🔗 <b>Platform Sync Check</b>", "━━━━━━━━━━━━━━━━━━━━"]
@@ -349,8 +359,11 @@ def _run_sync_check() -> str:
         try:
             st = r_status.json()
             c24 = st.get("clicks_24h_by_source") or {}
+            deals_tot = int(st.get("deals_total") or 0)
+            parity_icon = "🟢" if (not expected_catalog or deals_tot >= expected_catalog) else "🟡"
+            parity_note = f" (catalog: {expected_catalog})" if expected_catalog else ""
             lines.append(
-                f"🟢 Render Status: <b>{st.get('deals_total', 0)}</b> deals · "
+                f"{parity_icon} Render Status: <b>{deals_tot}</b> deals{parity_note} · "
                 f"<b>{st.get('pending_candidates', 0)}</b> pending · "
                 f"24h CF:{c24.get('cf', 0)} PIN:{c24.get('pin', 0)} TG:{c24.get('tg', 0)}"
             )
@@ -361,23 +374,26 @@ def _run_sync_check() -> str:
         lines.append(f"🟡 Render Status: {_html.escape(detail)}")
 
     last_ib = get_metadata("last_static_hub_build_date", "") or "never"
-    lines.append(f"{'🟢' if last_ib != 'never' else '🟡'} InstaBox Last Hub Build: <b>{_html.escape(last_ib)}</b>")
+    gh_sync = "ON" if bool((_os.environ.get("GITHUB_SYNC_TOKEN") or "").strip()) else "unset (manual push)"
+    lines.append(f"{'🟢' if last_ib != 'never' else '🟡'} InstaBox Last Hub Build: <b>{_html.escape(last_ib)}</b> · Auto-Push: <b>{gh_sync}</b>")
 
     if not isinstance(r_cf_home, Exception) and r_cf_home.status_code == 200:
-        lines.append("🟢 Cloudflare Pages <code>/</code>: <b>200 OK</b>")
+        lines.append(f"🟢 Cloudflare Pages <code>/</code>: <b>200 OK</b> (<code>{_html.escape(cf_base)}</code>)")
     else:
         detail = str(r_cf_home) if isinstance(r_cf_home, Exception) else f"HTTP {r_cf_home.status_code}"
         lines.append(f"🔴 Cloudflare Pages <code>/</code>: {_html.escape(detail)}")
 
-    if not isinstance(r_cf_r, Exception) and r_cf_r.status_code == 302:
-        loc = r_cf_r.headers.get("Location", "")
-        if "animeasthet06-21" in loc:
-            lines.append("🟢 Edge Redirect <code>/r/dp_B0C3H8LDQR</code>: <b>302 (IN tag OK)</b>")
+    for label, resp in (("dp_B0C3H8LDQR", r_cf_r), ("dp_B0HC827K6L", r_cf_new)):
+        if not isinstance(resp, Exception) and resp.status_code == 302:
+            loc = resp.headers.get("Location", "")
+            asin_part = label.replace("dp_", "")
+            if asin_part in loc and "animeasthet06-21" in loc:
+                lines.append(f"🟢 Edge <code>/r/{label}</code>: <b>302 (ASIN + IN tag OK)</b>")
+            else:
+                lines.append(f"🔴 Edge <code>/r/{label}</code> bad target: <code>{_html.escape(loc[:80])}</code>")
         else:
-            lines.append(f"🟡 Edge Redirect 302 missing IN tag: <code>{_html.escape(loc[:80])}</code>")
-    else:
-        detail = str(r_cf_r) if isinstance(r_cf_r, Exception) else f"HTTP {r_cf_r.status_code}"
-        lines.append(f"🔴 Edge Redirect <code>/r/</code>: {_html.escape(detail)}")
+            detail = str(resp) if isinstance(resp, Exception) else f"HTTP {resp.status_code}"
+            lines.append(f"🔴 Edge <code>/r/{label}</code>: {_html.escape(detail)}")
 
     if not isinstance(r_cf_sm, Exception) and r_cf_sm.status_code == 200:
         url_cnt = len(_re.findall(r"<loc>", r_cf_sm.text or ""))

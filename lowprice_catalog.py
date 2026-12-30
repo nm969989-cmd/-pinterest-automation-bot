@@ -190,7 +190,9 @@ LOW_PRICE_ITEMS = [
         "is_price_drop": 1,
         "price_currency": "INR",
     },
-    # Retired 5 unavailable/non-IN items (B0BBW7JP7T, B0GDRCQ4WJ, B0G44S81LS, B0C45FVB91, B09F2H9YQV)\n    # and added 32 live in-stock priced Amazon.in items (rating + MRP verified):\n    {
+    # Retired 5 unavailable/non-IN items (B0BBW7JP7T, B0GDRCQ4WJ, B0G44S81LS, B0C45FVB91, B09F2H9YQV)
+    # and added 32 live in-stock priced Amazon.in items (rating + MRP verified):
+    {
         "code": "dp_B0HC827K6L",
         "asin": "B0HC827K6L",
         "target_url": f"https://www.amazon.in/dp/B0HC827K6L?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",

@@ -2633,10 +2633,24 @@ def api_tracked_links():
             ):
                 continue
             prev_val = float(r[11]) if (len(r) > 11 and r[11] is not None) else None
+            _anime_val = str(r[1] or "Anime").strip()
+            _title_val = str(r[2] or "Anime Merch").strip()
+            _ek_cat_url = ""
+            if "amazon.in/" in target.lower():
+                try:
+                    from runtime_config import get_anime_in_link, get_cat_in_link, get_effective_earnkaro_url
+                    _ek_cat_url = (
+                        get_anime_in_link(_anime_val, "earnkaro")
+                        or get_cat_in_link(_infer_merch_category(_title_val), "earnkaro")
+                        or get_effective_earnkaro_url()
+                        or ""
+                    )
+                except Exception:
+                    _ek_cat_url = ""
             links.append({
                 "code": str(r[0] or "").strip(),
-                "anime": str(r[1] or "Anime").strip(),
-                "title": str(r[2] or "Anime Merch").strip(),
+                "anime": _anime_val,
+                "title": _title_val,
                 "target_url": target,
                 "image_url": str(r[4] or "").strip(),
                 "last_price": r[5],
@@ -2646,6 +2660,7 @@ def api_tracked_links():
                 "price_currency": str(r[8] or "USD").strip().upper() or "USD",
                 "drop_pct": float(r[9] or 0.0),
                 "is_lowest_30d": bool(r[10]),
+                "earnkaro_url": _ek_cat_url,
             })
         next_offset = (offset + limit) if (offset + limit) < total else 0
         return jsonify({
@@ -2801,7 +2816,19 @@ def api_sync_deals():
                         conn.commit()
                     if is_drop:
                         low_tag = " (Lowest in 30d)" if is_lowest_30d else ""
-                        price_drops.append(f"{anime_name}: -{int(round(drop_pct))}%{low_tag} ({prev_num:.2f} -> {price_num:.2f})")
+                        _site_base = (os.environ.get("PUBLIC_SITE_URL") or os.environ.get("SITE_BASE_URL") or "https://animanoizing.pages.dev").strip().rstrip("/")
+                        _sym = "₹" if price_currency == "INR" else ("$" if price_currency == "USD" else f"{price_currency} ")
+                        _save_amt = max(0.0, prev_num - price_num)
+                        _drop_line = f"{anime_name}: -{int(round(drop_pct))}%{low_tag} ({_sym}{prev_num:,.0f} -> {_sym}{price_num:,.0f})"
+                        if drop_pct >= 20.0 and code:
+                            _deal_link = f"{_site_base}/r/{code}?src=tg"
+                            _caption = (
+                                f"🔥 {matched_title or anime_name} — {_sym}{price_num:,.0f} "
+                                f"(Save {_sym}{_save_amt:,.0f}, -{int(round(drop_pct))}%) {_deal_link}"
+                            )
+                            price_drops.append(f"{_drop_line}\n    Caption: {_caption}")
+                        else:
+                            price_drops.append(_drop_line)
                     continue
             replacement_img = str(item.get("replacement_image_url") or "").strip()
             create_tracked_link(target_url, anime_name=anime_name, title=matched_title or title, image_url=replacement_img or image_url)

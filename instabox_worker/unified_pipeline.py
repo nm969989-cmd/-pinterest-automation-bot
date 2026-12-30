@@ -146,16 +146,49 @@ def _step_audit_over_budget(base_url: str, sync_token: str) -> int:
     return flagged
 
 
-def _step_discover_in_fashion() -> int:
-    """Non-blocking read-only discovery check of Indian fashion search URLs."""
+def _step_discover_in_fashion(base_url: str = "", sync_token: str = "") -> int:
+    """Non-blocking discovery of Indian fashion deals; forwards verified /dp/ candidates to Render."""
     try:
         try:
             from in_fashion_finder import find_indian_fashion_deals
         except ImportError:
             from instabox_worker.in_fashion_finder import find_indian_fashion_deals
         res = find_indian_fashion_deals()
-        count = len(res.get("verified") or [])
-        print(f"[DISCOVER] count={count}")
+        items = res.get("verified") or []
+        count = len(items)
+        submitted = 0
+        if base_url and sync_token and items:
+            headers = {"X-Sync-Token": sync_token, "Content-Type": "application/json"}
+            for it in items[:10]:
+                if not isinstance(it, dict):
+                    continue
+                t_url = str(it.get("target_url") or it.get("url") or "").strip()
+                code = str(it.get("code") or "").strip()
+                if not code or "/dp/" not in t_url or "amazon." not in t_url.lower():
+                    continue
+                try:
+                    pr = requests.post(
+                        f"{base_url.rstrip('/')}/api/candidates",
+                        json={
+                            "code": code,
+                            "target_url": t_url,
+                            "anime_name": str(it.get("anime_name") or it.get("anime") or "Anime"),
+                            "title": str(it.get("title") or "Anime Merch"),
+                            "category": str(it.get("category") or "general"),
+                            "image_url": str(it.get("image_url") or ""),
+                            "last_price": it.get("last_price"),
+                            "prev_price": it.get("prev_price"),
+                            "price_currency": "INR",
+                            "source": "instabox",
+                        },
+                        headers=headers,
+                        timeout=10,
+                    )
+                    if pr.status_code in (200, 201):
+                        submitted += 1
+                except Exception:
+                    continue
+        print(f"[DISCOVER] count={count} submitted={submitted}")
         return count
     except Exception as e:
         print(f"[WARN] in_fashion_finder discovery skipped: {e}")
@@ -308,22 +341,42 @@ def _step_redirect_guard(base_url: str) -> bool:
 
 
 def _step_probe_cloudflare_edge() -> bool:
-    edge_base = (os.environ.get("CF_PAGES_URL") or "https://animanoizing.pages.dev").strip().rstrip("/")
+    edge_base = (
+        os.environ.get("PUBLIC_SITE_URL")
+        or os.environ.get("SITE_BASE_URL")
+        or os.environ.get("CF_PAGES_URL")
+        or "https://animanoizing.pages.dev"
+    ).strip().rstrip("/")
     try:
         home = requests.get(f"{edge_base}/", timeout=15)
         home_ok = home.status_code == 200
         redir = requests.get(f"{edge_base}/r/dp_B0C3H8LDQR", allow_redirects=False, timeout=15)
         loc = (redir.headers.get("Location") or "")
         redir_ok = redir.status_code == 302 and "animeasthet06-21" in loc
-        edge_ok = home_ok and redir_ok
+        sm = requests.get(f"{edge_base}/sitemap.xml", timeout=15)
+        sm_ok = sm.status_code == 200 and "<loc>" in (sm.text or "")
+        edge_ok = home_ok and redir_ok and sm_ok
         print(
             f"[{'OK' if edge_ok else 'WARN'}] cloudflare_edge home={home.status_code} "
-            f"r_status={redir.status_code} tag_ok={'animeasthet06-21' in loc}"
+            f"r_status={redir.status_code} tag_ok={'animeasthet06-21' in loc} sitemap_ok={sm_ok}"
         )
         return edge_ok
     except Exception as e:
         print(f"[WARN] cloudflare_edge probe skipped: {e}")
         return False
+
+
+def ping_gsc_sitemap(site_base: str = "") -> str:
+    """Return canonical sitemap URL ready for Google Search Console submission (zero deprecated ping calls)."""
+    base = (
+        site_base
+        or os.environ.get("PUBLIC_SITE_URL")
+        or os.environ.get("SITE_BASE_URL")
+        or "https://animanoizing.pages.dev"
+    ).strip().rstrip("/")
+    sm_url = f"{base}/sitemap.xml"
+    print(f"[INFO] Canonical sitemap URL (custom-domain ready via PUBLIC_SITE_URL): {sm_url}")
+    return sm_url
 
 
 def run_unified_pipeline() -> dict:
@@ -335,7 +388,7 @@ def run_unified_pipeline() -> dict:
     probe = _step_probe_render(base_url, sync_token)
     broken_thumbs, dead_asins, oos_asins = _step_thumbnail_sweep(base_url)
     over_budget = _step_audit_over_budget(base_url, sync_token)
-    discovered = _step_discover_in_fashion()
+    discovered = _step_discover_in_fashion(base_url, sync_token)
     trending_count = _step_anilist_sync()
     hub_res = _step_build_hub(base_url)
     pushed = _step_optional_git_push()
@@ -343,6 +396,7 @@ def run_unified_pipeline() -> dict:
     anomalies = _step_anomaly_scan(base_url)
     redirect_ok = _step_redirect_guard(base_url)
     edge_ok = _step_probe_cloudflare_edge()
+    ping_gsc_sitemap()
 
     deals_count = int(hub_res.get("items") or probe.get("deals_total") or 0)
     gallery_count = int(hub_res.get("gallery") or probe.get("gallery_total") or 0)

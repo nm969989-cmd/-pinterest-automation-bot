@@ -680,7 +680,7 @@ def init_db():
             from lowprice_catalog import seed_lowprice_catalog_and_backfill
             seed_lowprice_catalog_and_backfill(conn)
         except Exception as _seed_err:
-            logger.debug(f"[DB] lowprice_catalog seed skipped: {_seed_err}")
+            logger.warning(f"[DB] lowprice_catalog seed failed: {_seed_err}")
 
         conn.commit()
     logger.info(f"Database initialized at: {DB_PATH}")
@@ -2879,6 +2879,34 @@ def count_clicks_today() -> int:
             WHERE date(clicked_at, '+5 hours', '+30 minutes') = date('now', '+5 hours', '+30 minutes')
         """).fetchone()
         return row[0] if row else 0
+
+
+def get_top_clicked_products(days: int = 7, limit: int = 5) -> list[dict]:
+    """Returns top clicked products in the last `days` days for daily digest & pin prioritization."""
+    with _get_conn() as conn:
+        try:
+            rows = conn.execute(
+                """
+                SELECT lc.code,
+                       COALESCE(NULLIF(MAX(lc.title), ''), MAX(tl.title), lc.code) AS title,
+                       COALESCE(NULLIF(MAX(lc.anime_name), ''), MAX(tl.anime_name), 'Anime') AS anime_name,
+                       COUNT(*) AS clicks
+                FROM link_clicks lc
+                LEFT JOIN tracked_links tl ON tl.code = lc.code
+                WHERE lc.clicked_at >= datetime('now', ?)
+                  AND lc.code IS NOT NULL AND lc.code != ''
+                GROUP BY lc.code
+                ORDER BY clicks DESC
+                LIMIT ?
+                """,
+                (f"-{int(days)} days", int(limit)),
+            ).fetchall()
+            return [
+                {"code": str(r[0]), "title": str(r[1])[:55], "anime_name": str(r[2]), "clicks": int(r[3] or 0)}
+                for r in rows
+            ]
+        except Exception:
+            return []
 
 
 def get_clicks_24h_by_source() -> dict:
