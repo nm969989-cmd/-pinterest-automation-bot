@@ -478,7 +478,7 @@ def _build_accounts_message(
     )
     ia_icon = _flag_icon(ia_en, ia_ali)
     bridge_on = _rc.get_effective_bridge_mode()
-    ad_slot_on = bool(os.getenv("BRIDGE_AD_HTML", "").strip() or _rc.get_effective_ad_direct_url())
+    ad_slot_on = bool(_rc.get_effective_ad_direct_url())
 
     # Cross-post & image platforms
     bsky_en = os.getenv("BLUESKY_ENABLED", "false").lower() == "true"
@@ -559,7 +559,7 @@ def _build_accounts_message(
         f"• {'🟢' if _rc.get_effective_impact_url() else '⚪'} Impact/Global: {'ON' if _rc.get_effective_impact_url() else 'Not Set'} · /setimpact",
         f"• {'🟢' if os.getenv('FLIPBOARD_MAGAZINE_URL') else '🟡'} Flipboard RSS: <a href=\"{_esc(app_base_url)}/feed.xml\">/feed.xml</a> · <a href=\"{_esc(app_base_url)}/feed/drops.xml\">/feed/drops.xml</a> · <a href=\"https://flipboard.com/\">Flipboard</a>",
         f"• {'🟢' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else '⚪'} InstaBox Worker: {'Configured' if (os.getenv('INSTABOX_API_KEY') and os.getenv('INSTABOX_MACHINE_ID')) else 'Not Set'} · /instabox",
-        f"• Bridge &amp; Ad Linker: {'🟢 Showcase ON (/p/)' if bridge_on else '⚪ Direct (/r/)'} · Ad Slot: {'🟢 Active' if ad_slot_on else '⚪ Optional'}",
+        f"• Bridge Showcase: {'🟢 ON (/p/)' if bridge_on else '⚪ Direct (/r/)'} · Direct Offer: {'🟢 Active' if ad_slot_on else '⚪ Optional'}",
         f"• AI Captions: <code>{_esc(ai_display)}</code> · <a href=\"https://openrouter.ai/activity\">OpenRouter</a>",
         "",
         "🌐 <b>Cross-Post &amp; Image Platforms</b>",
@@ -1252,7 +1252,7 @@ async def cmd_bridge_url(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
             f"🌉 *Bridge Landing Page*\n\n"
             f"Code: `{code}`\n"
             f"Showcase: {bridge}\n"
-            f"4K + Ads: {dl_url}\n"
+            f"4K Wallpaper: {dl_url}\n"
             f"AliExpress: {ali_url}\n"
             f"EarnKaro (IN): {ek_url}\n"
             f"Cuelinks (IN): {cl_url}\n"
@@ -3958,7 +3958,7 @@ def notify_bridge_view(
     clicks_today: int,
     source: str = "Direct",
     country: str = "",
-    page_label: str = "Bridge + Ad",
+    page_label: str = "Bridge",
 ):
     """
     Sends a throttled Telegram alert when a real human views /p/<code> or /dl/<code>.

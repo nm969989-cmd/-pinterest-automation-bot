@@ -122,8 +122,6 @@ services:
       # Bridge Showcase & Involve Asia Ad Linker
       - key: BRIDGE_MODE_ENABLED
         value: "true"
-      - key: BRIDGE_AD_HTML
-        sync: false
       - key: BRIDGE_AD_DIRECT_URL
         sync: false
       - key: INVOLVE_ASIA_ENABLED

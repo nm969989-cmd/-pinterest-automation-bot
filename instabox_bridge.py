@@ -51,7 +51,7 @@ def get_config_checklist() -> dict:
         "SYNC_API_TOKEN": bool(_get_sync_token()),
         "INSTABOX_AUTO_ENABLED": (os.environ.get("INSTABOX_AUTO_ENABLED", "true")).lower() in ("true", "1", "yes"),
         "BRIDGE_MODE_ENABLED": bridge_on,
-        "BRIDGE_AD_CONFIGURED": bool((os.environ.get("BRIDGE_AD_HTML") or "").strip() or ad_direct),
+        "BRIDGE_AD_CONFIGURED": ad_direct,
         "AMAZON_AFFILIATE_TAG_US": bool((os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "").strip()),
         "AMAZON_AFFILIATE_TAG_IN": bool((os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "").strip()),
         "INVOLVE_ASIA_ALIEXPRESS_URL": ali_url,

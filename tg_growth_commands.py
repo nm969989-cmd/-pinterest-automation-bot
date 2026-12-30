@@ -187,7 +187,7 @@ def make_growth_handlers(is_admin_fn):
             f"• SYNC_API_TOKEN: {flag(chk['SYNC_API_TOKEN'])}",
             f"• Auto Schedule (03:00 & 15:00 IST): {flag(chk.get('INSTABOX_AUTO_ENABLED', True))}",
             f"• BRIDGE_MODE_ENABLED: {flag(chk['BRIDGE_MODE_ENABLED'])}",
-            f"• Bridge Ad Unit: {flag(chk['BRIDGE_AD_CONFIGURED'])}",
+            f"• Direct Offer Link: {flag(chk['BRIDGE_AD_CONFIGURED'])}",
             f"• Amazon US Tag: {flag(chk['AMAZON_AFFILIATE_TAG_US'])}",
             f"• Amazon IN Tag: {flag(chk['AMAZON_AFFILIATE_TAG_IN'])}",
             f"• AliExpress Link: {flag(chk['INVOLVE_ASIA_ALIEXPRESS_URL'])}",

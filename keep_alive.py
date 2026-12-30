@@ -377,9 +377,7 @@ def redirect_link(code):
             except Exception:
                 ad_url = getattr(_cfg, "BRIDGE_AD_DIRECT_URL", "").strip()
             if not ad_url:
-                raw_ad = getattr(_cfg, "BRIDGE_AD_HTML", "").strip()
-                if raw_ad.startswith(("http://", "https://")) and "<" not in raw_ad:
-                    ad_url = raw_ad
+                ad_url = ""
             if ad_url and ad_url.startswith(("http://", "https://")):
                 return redirect(ad_url, code=302)
             # Fall back to Amazon below if direct ad URL is not configured
@@ -443,7 +441,7 @@ def _extract_traffic_source(referrer: str) -> str:
     return "Direct"
 
 
-def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_label: str = "Bridge + Ad") -> None:
+def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_label: str = "Bridge") -> None:
     """Sends a rate-limited Telegram alert when a real human views the bridge or 4K download ad page."""
     try:
         from pinterest_analytics import is_bot_user_agent
@@ -484,9 +482,9 @@ def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_
 
 def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
     """
-    Build the ad slot HTML for /p/<code> and /dl/<code>.
-    Supports both raw HTML/JS embed codes (BRIDGE_AD_HTML) and plain Direct Link
-    URLs (BRIDGE_AD_DIRECT_URL, or a bare URL pasted into BRIDGE_AD_HTML).
+    Build optional direct partner CTA button for /p/<code> and /dl/<code>
+    when BRIDGE_AD_DIRECT_URL is set via /setad or env.
+    Third-party HTML/JS banner injection (Adsterra) is removed.
     """
     import html as _html
 
@@ -496,14 +494,7 @@ def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
         direct_url = get_effective_ad_direct_url()
     except Exception:
         direct_url = (getattr(cfg, "BRIDGE_AD_DIRECT_URL", "") or "").strip()
-    ad_raw = (getattr(cfg, "BRIDGE_AD_HTML", "") or "").strip()
     ad_label = (getattr(cfg, "BRIDGE_AD_LABEL", "") or "Sponsored Anime Deals & Drops").strip()
-
-    # If user pasted a plain URL into BRIDGE_AD_HTML, treat it as a clickable direct ad link
-    if ad_raw and ad_raw.startswith(("http://", "https://")) and "<" not in ad_raw:
-        if not direct_url:
-            direct_url = ad_raw
-        ad_raw = ""
 
     if direct_url and direct_url.startswith(("http://", "https://")):
         cta_href = f"{base}/r/{code}?m=ad" if (base and code) else direct_url
@@ -517,10 +508,6 @@ def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
             <span class="btn-sub">Sponsored Partner Offer · Opens in New Tab</span>
           </span>
         </a>""")
-
-    if ad_raw:
-        # Adsterra/third-party HTML banner injection removed — show only clean internal deals link
-        ad_raw = ""
 
     return "\n".join(parts)
 
@@ -571,7 +558,7 @@ def bridge_page(code):
             # Debounced check if this visit crossed a viral surge threshold (max once per 5 min)
             from viral_radar import trigger_debounced_radar_check
             trigger_debounced_radar_check()
-            _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="Bridge + Ad")
+            _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="Bridge")
     except Exception as e:
         logger.debug(f"[KeepAlive] /p/ visit tracking failed: {e}")
 
@@ -1148,7 +1135,7 @@ def wallpaper_download_page(code):
     except Exception as e:
         logger.debug(f"[KeepAlive] /dl/ record_bridge_visit failed: {e}")
 
-    _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="4K Download + Ad")
+    _notify_bridge_or_ad_view(request, code, anime_name, title, page_label="4K Download")
 
     import urllib.parse as _urlparse
     encoded_code = _urlparse.quote(code, safe="")

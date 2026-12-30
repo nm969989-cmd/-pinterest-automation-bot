@@ -87,9 +87,8 @@ CLICK_NOTIFICATION = os.getenv('CLICK_NOTIFICATION', 'true').lower() in ('true',
 # Pinterest Profile URL (for direct buttons in Telegram)
 PINTEREST_PROFILE_URL = os.getenv('PINTEREST_PROFILE_URL', 'https://in.pinterest.com/muthelyrics/')
 
-# Bridge Page & Monetization Config (true = /r/<code> shows multi-merchant showcase + ad slot)
+# Bridge Page & Monetization Config (true = /r/<code> shows multi-merchant showcase)
 BRIDGE_MODE_ENABLED         = os.getenv('BRIDGE_MODE_ENABLED', 'false').lower() in ('true', '1', 'yes')
-BRIDGE_AD_HTML              = os.getenv('BRIDGE_AD_HTML', '').strip()
 BRIDGE_AD_DIRECT_URL        = os.getenv('BRIDGE_AD_DIRECT_URL', '').strip()
 BRIDGE_AD_LABEL             = os.getenv('BRIDGE_AD_LABEL', 'Sponsored Anime Deals & Drops').strip()
 BRIDGE_DOWNLOAD_WAIT_SEC    = int(os.getenv('BRIDGE_DOWNLOAD_WAIT_SEC', '3'))
