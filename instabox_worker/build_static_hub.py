@@ -2405,16 +2405,19 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "", site_base: 
     else:
         cta_label = "View Price on Amazon India →" if is_in else "View on Amazon →"
     fk_url = str(item.get("earnkaro_url") or "").strip()
-    fk_html = (
-        f'<a class="flipkart-link" href="{_html.escape(fk_url, quote=True)}" rel="sponsored noopener" target="_blank">Flipkart ↗</a>'
-        if fk_url.startswith(("http://", "https://")) else ""
-    )
+    gc_url = str(item.get("grabcash_url") or "").strip()
     s_base_card = (site_base or DEFAULT_SITE_BASE).strip().rstrip("/")
     wa_text = urllib.parse.quote(f"{title} — {s_base_card}/r/{code}", safe="")
-    ek_html = (
-        '<a class="ek-link" href="https://fktr.in/9VWVvVb" target="_blank" rel="sponsored noopener noreferrer">Also check Flipkart / Fashion Deals →</a>'
-        if cat in ("hoodies", "dresses") else ""
-    )
+    resolved_fk = fk_url if fk_url.startswith(("http://", "https://")) else ("https://fktr.in/9VWVvVb" if cat in ("hoodies", "dresses") else "")
+    resolved_gc = gc_url if gc_url.startswith(("http://", "https://")) else ("https://grbcsh.in/f3louxs" if cat == "dresses" else "")
+    partner_parts = []
+    if resolved_fk:
+        fk_label = "Flipkart ↗" if resolved_gc else "Also check Flipkart / Fashion →"
+        partner_parts.append(f'<a class="ek-link" href="{_html.escape(resolved_fk, quote=True)}" target="_blank" rel="sponsored noopener noreferrer">{fk_label}</a>')
+    if resolved_gc:
+        partner_parts.append(f'<a class="gc-link" href="{_html.escape(resolved_gc, quote=True)}" target="_blank" rel="sponsored noopener noreferrer">AJIO Tees ↗</a>')
+    ek_html = f'<div class="partner-links">{"".join(partner_parts)}</div>' if partner_parts else ""
+    fk_html = ""
     wa_btn = f'<a class="wa-btn" href="https://wa.me/?text={wa_text}" target="_blank" rel="noopener noreferrer" aria-label="Share on WhatsApp" title="Share on WhatsApp">↗</a>'
     fact_badge = _extract_micro_badge(title)
     fact_html = (
@@ -2765,7 +2768,7 @@ def _page_shell(
   </div>
   <button id="bttBtn" class="btt-btn" type="button" aria-label="Back to top">↑</button>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian22'}" defer></script>
+  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian23'}" defer></script>
 </body>
 </html>
 """
@@ -2969,7 +2972,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     if ".disclosure-bar" not in _existing_css:
         (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
-    css_ver = "obsidian22"
+    css_ver = "obsidian23"
 
     sample_og = next((str(x.get("image_url")) for x in home_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(home_items[0], r_base, nav_prefix="") if home_items else ""
@@ -3303,14 +3306,14 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian22 assets if already newer on disk
+    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian23 assets if already newer on disk
     _existing_js = (site_dir / "app.js").read_text(encoding="utf-8") if (site_dir / "app.js").is_file() else ""
     if "js-combo-total" not in _existing_js:
         _js_body = re.sub(r"</?script>", "", INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")).strip() + "\n"
         (site_dir / "app.js").write_text(_js_body, encoding="utf-8")
     (site_dir / "sw.js").write_text(
         f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v22)\n'
-        f'const CACHE_NAME = "animanoizing-v22";\n'
+        f'const CACHE_NAME = "animanoizing-v23";\n'
         f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/manifest.json"];\n'
         'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
         'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'

@@ -449,7 +449,7 @@ def redirect_link(code):
                 return redirect(shopee_url, code=302)
             # Fall back to Amazon below if Shopee offer URL is not configured
 
-        elif merchant == "earnkaro":
+        elif merchant in ("earnkaro", "flipkart"):
             try:
                 from runtime_config import get_anime_in_link, get_cat_in_link, get_effective_earnkaro_url
                 ek_url = (

@@ -534,7 +534,7 @@
 
   // Track primary buy CTA, thumbnail, and WhatsApp share clicks anonymously
   document.addEventListener('click', e => {
-    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .card .thumb, .card .wa-btn, .spotlight, #modalCta, .ek-link') : null;
+    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .card .thumb, .card .wa-btn, .spotlight, #modalCta, .ek-link, .gc-link') : null;
     if (!a) return;
     let code = '';
     const card = a.closest('.card');

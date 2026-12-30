@@ -180,6 +180,12 @@ const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|face
 const ALLOWED_SRC_RE = /^[a-z]{2,8}$/;
 const VALID_DP_CODE_RE = /^dp_[A-Z0-9]{10}$/;
 
+const PARTNER_ROUTES = {
+  earnkaro: { url: "https://fktr.in/9VWVvVb", m: "earnkaro" },
+  flipkart: { url: "https://fktr.in/9VWVvVb", m: "flipkart" },
+  grabcash: { url: "https://grbcsh.in/f3louxs", m: "grabcash" },
+};
+
 function buildHeaders() {
   return {
     "Cache-Control": "no-store",
@@ -199,13 +205,39 @@ async function handleRedirect(context, isHead) {
   const code = String((context.params && context.params.code) || "").trim();
   const reqUrl = new URL(context.request.url);
   const requestedMerchant = (reqUrl.searchParams.get("m") || "").trim().toLowerCase();
+  const bypassPartnerEdge = reqUrl.searchParams.get("override") === "1";
   const src = resolveSrc(reqUrl);
   const ua = context.request.headers.get("User-Agent") || "";
   const isBot = BOT_UA_RE.test(ua);
   const entry = Object.prototype.hasOwnProperty.call(ROUTES, code) ? ROUTES[code] : null;
+  const partnerEntry =
+    requestedMerchant && !bypassPartnerEdge && Object.prototype.hasOwnProperty.call(PARTNER_ROUTES, requestedMerchant)
+      ? PARTNER_ROUTES[requestedMerchant]
+      : null;
   const headers = buildHeaders();
 
-  // Fallback to Render for unknown codes or non-mapped merchant overrides (e.g. flipkart/grabcash/earnkaro)
+  // Instant edge 302 for India partner redirects (EarnKaro Flipkart & GrabCash AJIO)
+  if (partnerEntry) {
+    if (!isHead && code) {
+      const country = String((context.request.cf && context.request.cf.country) || "").trim().slice(0, 8);
+      let pingUrl =
+        RENDER_BASE +
+        encodeURIComponent(code) +
+        "?m=" +
+        encodeURIComponent(partnerEntry.m) +
+        "&ping=1&src=" +
+        encodeURIComponent(src);
+      if (country) pingUrl += "&cc=" + encodeURIComponent(country);
+      const pingTask = fetch(pingUrl, { method: "GET", redirect: "manual" }).catch(() => {});
+      if (typeof context.waitUntil === "function") {
+        context.waitUntil(pingTask);
+      }
+    }
+    headers.Location = partnerEntry.url;
+    return new Response(null, { status: 302, headers });
+  }
+
+  // Fallback to Render for unknown codes or other merchant overrides (e.g. displate/cuelinks/extrape)
   if (!entry || (requestedMerchant && requestedMerchant !== entry.m)) {
     if (!isHead && !entry && VALID_DP_CODE_RE.test(code) && !isBot) {
       const oosPingUrl =

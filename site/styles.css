@@ -1044,18 +1044,35 @@ header.nav {
   color: #6ee7b7; font-size: 0.7rem; font-weight: 600;
   white-space: nowrap;
 }
+.partner-links {
+  display: flex; flex-wrap: nowrap; gap: 6px;
+  flex: 1 0 100%; width: 100%; min-width: 0;
+}
+.ek-link, .gc-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  flex: 1 1 0; min-width: 0;
+  padding: 6px 8px; border-radius: var(--radius-sm);
+  font-size: 0.72rem; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+}
 .ek-link {
-  display: inline-flex; align-items: center; gap: 4px;
-  flex: 1 0 100%; justify-content: center;
-  padding: 6px 10px; border-radius: var(--radius-sm);
   background: rgba(59, 130, 246, 0.1);
   border: 1px solid rgba(96, 165, 250, 0.28);
-  color: #93c5fd; font-size: 0.73rem; font-weight: 600;
-  white-space: nowrap; transition: background 140ms var(--ease), border-color 140ms var(--ease);
+  color: #93c5fd;
 }
 .ek-link:hover {
   background: rgba(59, 130, 246, 0.18);
   border-color: rgba(96, 165, 250, 0.5);
+}
+.gc-link {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  color: #6ee7b7;
+}
+.gc-link:hover {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.52);
 }
 .empty-state {
   grid-column: 1 / -1; text-align: center; padding: 38px 20px;
@@ -1115,8 +1132,10 @@ header.nav {
 .combo-total-price {
   font-size: 1.3rem; font-weight: 700; color: #6ee7b7; font-variant-numeric: tabular-nums;
 }
-.combo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.combo-actions .cta { flex: 1 1 auto; }
+.combo-actions { display: flex; flex-wrap: nowrap; gap: 8px; }
+.combo-actions .cta { flex: 1 1 auto; min-width: 0; }
+.combo-actions .btn-ghost { flex: 0 0 auto; white-space: nowrap; }
+.combo-partners { margin-top: 2px; }
 .trust-matrix-wrap { overflow-x: auto; margin: 14px 0 28px; }
 .trust-matrix {
   width: 100%; border-collapse: collapse; min-width: 560px;
