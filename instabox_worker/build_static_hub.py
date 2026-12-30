@@ -569,6 +569,9 @@ header.nav {
 .modal-body {
   padding: 24px; display: flex; flex-direction: column; gap: 12px;
 }
+.modal-body .card-meta {
+  padding-right: 42px;
+}
 .modal-title {
   margin: 0; font-family: var(--font-display);
   font-size: 1.2rem; font-weight: 600; line-height: 1.3;
