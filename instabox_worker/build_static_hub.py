@@ -437,6 +437,7 @@ def _page_shell(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="google-site-verification" content="Pn87lzTFfM8nE5dqCL9qmsoNCCO4DZCWIa1yfabfzUk" />
   <title>{safe_title}</title>
   <meta name="description" content="{safe_desc}">
   <link rel="canonical" href="{safe_canon}">
