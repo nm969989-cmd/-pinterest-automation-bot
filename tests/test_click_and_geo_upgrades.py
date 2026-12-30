@@ -36,11 +36,11 @@ class TestMultiCountryAndWallpaperRouting(unittest.TestCase):
     def test_wallpaper_param_renders_dl_even_when_bridge_mode_false(self):
         with patch("database.get_tracked_link_data", return_value=self.sample_link), \
              patch.object(config, "BRIDGE_MODE_ENABLED", False), \
-             patch.object(config, "BRIDGE_AD_HTML", "<div id='ad'>Ad</div>"):
+             patch.object(config, "BRIDGE_AD_DIRECT_URL", ""):
             resp = self.client.get("/r/abc123?m=wallpaper")
             body = resp.get_data(as_text=True)
             self.assertEqual(resp.status_code, 200)
-            self.assertIn("<div id='ad'>Ad</div>", body)
+            self.assertNotIn("adsterra", body.lower())
             self.assertIn("https://ik.imagekit.io/demo/horimiya.png", body)
 
     def test_r_redirects_directly_to_amazon_when_bridge_mode_false(self):

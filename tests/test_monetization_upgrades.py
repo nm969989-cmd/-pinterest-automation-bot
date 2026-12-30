@@ -67,12 +67,12 @@ class TestBridgeAndDownloadPages(unittest.TestCase):
              patch("pinterest_analytics.record_bridge_visit"), \
              patch("viral_radar.trigger_debounced_radar_check"), \
              patch.object(config, "BRIDGE_MODE_ENABLED", True), \
-             patch.object(config, "BRIDGE_AD_HTML", "<div id='test-ad'>Ad</div>"):
+             patch.object(config, "BRIDGE_AD_DIRECT_URL", ""):
             resp = self.client.get("/r/abc123")
             body = resp.get_data(as_text=True)
             self.assertEqual(resp.status_code, 200)
             self.assertIn("/dl/abc123", body)
-            self.assertIn("<div id='test-ad'>Ad</div>", body)
+            self.assertNotIn("<div class=\"ad-slot\">", body)
             self.assertNotIn("<script>alert(1)</script>", body)
 
     def test_r_redirects_when_explicit_merchant_or_direct(self):
@@ -86,15 +86,15 @@ class TestBridgeAndDownloadPages(unittest.TestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertIn("amazon.com", resp.location)
 
-    def test_dl_page_renders_countdown_and_ad(self):
+    def test_dl_page_renders_countdown_and_no_ad_banner(self):
         with patch("database.get_tracked_link_data", return_value=self.sample_link), \
              patch.object(config, "BRIDGE_DOWNLOAD_WAIT_SEC", 3), \
-             patch.object(config, "BRIDGE_AD_HTML", "<div id='dl-ad'>Ad</div>"):
+             patch.object(config, "BRIDGE_AD_DIRECT_URL", ""):
             resp = self.client.get("/dl/abc123")
             body = resp.get_data(as_text=True)
             self.assertEqual(resp.status_code, 200)
             self.assertIn("Unlocking 4K Download in 3s", body)
-            self.assertIn("<div id='dl-ad'>Ad</div>", body)
+            self.assertNotIn("<div class=\"ad-slot\">", body)
             self.assertIn("https://ik.imagekit.io/demo/frieren.png", body)
 
 
