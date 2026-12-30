@@ -1376,7 +1376,10 @@ def bridge_page(code):
 </head>
 <body>
   <div class="topbar">
-    <a class="back-link" href="https://animanoizing.pages.dev/">← Back to Animanoizing Deals</a>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <a class="back-link" href="https://animanoizing.pages.dev/">← Back to Animanoizing Deals</a>
+      <a class="back-link" href="https://animanoizing.pages.dev/gallery/">🖼️ 4K Gallery</a>
+    </div>
     <div class="topbar-right">
       <span class="trust-pill"><span class="trust-dot"></span>IN UPI · Global</span>
       <div class="cur-toggle" role="group" aria-label="Currency">
