@@ -28,6 +28,7 @@ Zero Adsterra / third-party banner ads.
 """
 
 import datetime
+import hashlib
 import html as _html
 import json
 import os
@@ -1064,6 +1065,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
 
     (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
+    css_ver = hashlib.sha256(STYLES_CSS.strip().encode("utf-8")).hexdigest()[:8]
 
     sample_og = next((str(x.get("image_url")) for x in items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(items[0], r_base) if items else ""
@@ -1137,7 +1139,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             "Auto-verified anime figures, manga, hoodies, and wall art deals with India UPI/COD and global shipping.",
             f"{s_base}/",
             home_body,
-            "styles.css",
+            f"styles.css?v={css_ver}",
             "",
             "home",
             og_image=sample_og,
@@ -1165,7 +1167,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             "Browse all verified anime merchandise, collectibles, and apparel deals.",
             f"{s_base}/deals/",
             deals_body,
-            "../styles.css",
+            f"../styles.css?v={css_ver}",
             "../",
             "deals",
             og_image=sample_og,
@@ -1187,7 +1189,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             "Real verified anime merch price drops tracked daily against 30-day highs.",
             f"{s_base}/drops/",
             drops_body,
-            "../styles.css",
+            f"../styles.css?v={css_ver}",
             "../",
             "drops",
             og_image=sample_og,
@@ -1214,7 +1216,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
                 f"Verified {g.capitalize()} anime figures, hoodies, posters, and collectibles.",
                 f"{s_base}/deals/{g}.html",
                 g_body,
-                "../styles.css",
+                f"../styles.css?v={css_ver}",
                 "../",
                 g,
                 og_image=sample_og,
