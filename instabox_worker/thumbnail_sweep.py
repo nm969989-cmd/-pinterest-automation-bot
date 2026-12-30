@@ -58,17 +58,23 @@ DEAD_ASIN_MARKERS = (
     "not a functioning page",
     "page not found",
 )
+OOS_ASIN_MARKERS = (
+    "currently unavailable",
+    "temporarily out of stock",
+    "out of stock",
+    "we don't know when or if this item will be back in stock",
+)
 
 
-def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> list[dict]:
+def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[dict], list[dict]]:
     """
     Lightweight read-only check of up to `limit` direct Amazon /dp/ URLs.
     Stops immediately on CAPTCHA without interacting.
-    Returns list of {"code": str, "url": str, "reason": "404"}.
+    Returns (dead_asins, oos_asins).
     """
     sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
     if not sync_token:
-        return []
+        return [], []
 
     links_url = (os.environ.get("RENDER_LINKS_URL") or f"{base}/api/tracked_links").strip()
     try:
@@ -82,11 +88,11 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> list[dict]:
             timeout=15,
         )
         if not r.ok:
-            return []
+            return [], []
         body = r.json()
         rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
     except Exception:
-        return []
+        return [], []
 
     targets = []
     for row in rows:
@@ -100,9 +106,10 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> list[dict]:
                 break
 
     if not targets:
-        return []
+        return [], []
 
     dead_asins: list[dict] = []
+    oos_asins: list[dict] = []
     ctx = browser.new_context(
         viewport={"width": 1280, "height": 800},
         user_agent=(
@@ -124,17 +131,20 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> list[dict]:
                 text = (page.inner_text("body") or "")[:6000].lower()
                 combined = f"{title}\n{text}"
                 if any(m in combined for m in CAPTCHA_MARKERS):
-                    print(f"[WARN] CAPTCHA encountered on {code} — stopping ASIN 404 check early.")
+                    print(f"[WARN] CAPTCHA encountered on {code} — stopping ASIN 404/OOS check early.")
                     break
                 if status == 404 or any(m in combined for m in DEAD_ASIN_MARKERS):
                     dead_asins.append({"code": code, "url": url, "reason": "404"})
                     print(f"[DEAD_ASIN] {code} 404")
+                elif any(m in combined for m in OOS_ASIN_MARKERS):
+                    oos_asins.append({"code": code, "url": url, "reason": "oos"})
+                    print(f"[OOS_ASIN] {code} currently_unavailable")
             except Exception as exc:
                 print(f"[WARN] ASIN check failed for {code}: {exc}")
     finally:
         ctx.close()
 
-    return dead_asins
+    return dead_asins, oos_asins
 
 
 def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
@@ -142,16 +152,17 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
     codes = _collect_codes(base, limit)
     if not codes:
         print("[WARN] No live /p/<code> links found in /feed.xml or /deals")
-        return {"ok": True, "checked": 0, "broken": [], "dead_asins": [], "queued": 0}
+        return {"ok": True, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "queued": 0}
 
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as e:
         print(f"[FAIL] Playwright unavailable: {e}")
-        return {"ok": False, "checked": 0, "broken": [], "dead_asins": [], "queued": 0}
+        return {"ok": False, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "queued": 0}
 
     broken: list[str] = []
     dead_asins: list[dict] = []
+    oos_asins: list[dict] = []
     checked = 0
     with sync_playwright() as p:
         exec_path = os.environ.get("CHROMIUM_EXECUTABLE_PATH", "").strip()
@@ -188,7 +199,7 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
                         print(f"[BROKEN] {code} ({len(imgs)} img(s), naturalWidth=0)")
                 except Exception as exc:
                     print(f"[WARN] {code} check failed: {exc}")
-            dead_asins = _check_amazon_404_asins(browser, base, limit=12)
+            dead_asins, oos_asins = _check_amazon_404_asins(browser, base, limit=12)
         finally:
             browser.close()
 
@@ -213,8 +224,18 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
         except Exception as exc:
             print(f"[WARN] Failed queuing dead_image_codes: {exc}")
 
-    print(f"[SUMMARY] ok=True checked={checked} broken={len(broken)} dead_asins={len(dead_asins)} queued={queued}")
-    return {"ok": True, "checked": checked, "broken": broken, "dead_asins": dead_asins, "queued": queued}
+    print(
+        f"[SUMMARY] ok=True checked={checked} broken={len(broken)} "
+        f"dead_asins={len(dead_asins)} oos_asins={len(oos_asins)} queued={queued}"
+    )
+    return {
+        "ok": True,
+        "checked": checked,
+        "broken": broken,
+        "dead_asins": dead_asins,
+        "oos_asins": oos_asins,
+        "queued": queued,
+    }
 
 
 if __name__ == "__main__":

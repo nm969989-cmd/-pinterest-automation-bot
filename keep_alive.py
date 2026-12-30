@@ -910,24 +910,40 @@ def bridge_page(code):
           <span class="m-chev">→</span>
         </a>"""
 
-    # Fetch optional last_price + real price_currency for Pinterest Rich-Pin metadata & display
+    # Fetch optional last_price, prev_price, drop_pct + real price_currency for Pinterest Rich-Pin metadata & display
     rich_price_meta = ""
     stored_price = None
+    stored_prev_price = None
+    stored_drop_pct = 0.0
     stored_cur = "USD"
     try:
         from database import _get_conn
         with _get_conn() as conn:
             try:
                 pr = conn.execute(
-                    "SELECT last_price, price_currency FROM tracked_links WHERE code = ?", (code,)
+                    "SELECT last_price, prev_price, COALESCE(drop_pct, 0), price_currency "
+                    "FROM tracked_links WHERE code = ?", (code,)
                 ).fetchone()
             except Exception:
-                pr = conn.execute(
-                    "SELECT last_price, '' FROM tracked_links WHERE code = ?", (code,)
-                ).fetchone()
+                try:
+                    pr = conn.execute(
+                        "SELECT last_price, NULL, 0, price_currency FROM tracked_links WHERE code = ?", (code,)
+                    ).fetchone()
+                except Exception:
+                    pr = conn.execute(
+                        "SELECT last_price, NULL, 0, '' FROM tracked_links WHERE code = ?", (code,)
+                    ).fetchone()
             if pr and pr[0] and float(pr[0]) > 0:
                 stored_price = float(pr[0])
-                raw_cur = str(pr[1] or "").strip().upper()
+                if pr[1] is not None and float(pr[1]) > stored_price:
+                    stored_prev_price = float(pr[1])
+                    raw_drop = float(pr[2] or 0)
+                    stored_drop_pct = (
+                        raw_drop
+                        if raw_drop > 0
+                        else round(((stored_prev_price - stored_price) / stored_prev_price) * 100.0, 1)
+                    )
+                raw_cur = str(pr[3] or "").strip().upper()
                 stored_cur = raw_cur if raw_cur in ("USD", "EUR", "GBP", "INR", "CAD", "JPY") else "USD"
                 rich_price_meta = (
                     f'\n  <meta property="product:price:amount" content="{stored_price:.2f}" />'
@@ -969,26 +985,64 @@ def bridge_page(code):
     eur_to_usd = 1.06
 
     default_cur = "INR" if is_india else "USD"
+    has_real_savings = bool(
+        stored_price is not None
+        and stored_prev_price is not None
+        and stored_prev_price > stored_price > 0
+    )
+    mrp_html = ""
+    save_pill_html = ""
+    callout_html = ""
+    prev_attr = f"{stored_prev_price:.2f}" if has_real_savings else "0"
     if stored_price is not None:
+        sym = {"USD": "$", "EUR": "€", "GBP": "£", "CAD": "CA$", "JPY": "¥", "INR": "₹"}.get(stored_cur, f"{stored_cur} ")
         if stored_cur == "INR":
             price_main_html = f"₹{stored_price:,.0f}"
             price_sub_html = "Verified India store price"
+            if has_real_savings:
+                save_amt = stored_prev_price - stored_price
+                mrp_html = f'<span class="price-mrp" id="priceMrp">MRP ₹{stored_prev_price:,.0f}</span>'
+                save_pill_html = f'<span class="save-pill" id="savePill">Save ₹{save_amt:,.0f} (-{int(round(stored_drop_pct))}%)</span>'
         elif is_india and stored_cur == "USD":
             inr_est = stored_price * usd_to_inr
             price_main_html = f"~₹{inr_est:,.0f}"
             price_sub_html = f"${stored_price:,.2f} USD · Approx. live rate"
+            if has_real_savings:
+                prev_inr = stored_prev_price * usd_to_inr
+                save_inr = prev_inr - inr_est
+                mrp_html = f'<span class="price-mrp" id="priceMrp">MRP ~₹{prev_inr:,.0f}</span>'
+                save_pill_html = f'<span class="save-pill" id="savePill">Save ~₹{save_inr:,.0f} (-{int(round(stored_drop_pct))}%)</span>'
         elif is_india and stored_cur == "EUR":
             inr_est = stored_price * eur_to_inr
             price_main_html = f"~₹{inr_est:,.0f}"
             price_sub_html = f"€{stored_price:,.2f} EUR · Approx. live rate"
+            if has_real_savings:
+                prev_inr = stored_prev_price * eur_to_inr
+                save_inr = prev_inr - inr_est
+                mrp_html = f'<span class="price-mrp" id="priceMrp">MRP ~₹{prev_inr:,.0f}</span>'
+                save_pill_html = f'<span class="save-pill" id="savePill">Save ~₹{save_inr:,.0f} (-{int(round(stored_drop_pct))}%)</span>'
         else:
-            sym = {"USD": "$", "EUR": "€", "GBP": "£", "CAD": "CA$", "JPY": "¥"}.get(stored_cur, f"{stored_cur} ")
             price_main_html = f"{sym}{stored_price:,.2f}"
             price_sub_html = f"Last verified {stored_cur} price"
+            if has_real_savings:
+                save_amt = stored_prev_price - stored_price
+                mrp_html = f'<span class="price-mrp" id="priceMrp">MRP {sym}{stored_prev_price:,.2f}</span>'
+                save_pill_html = f'<span class="save-pill" id="savePill">Save {sym}{save_amt:,.2f} (-{int(round(stored_drop_pct))}%)</span>'
+        if has_real_savings:
+            callout_html = (
+                '<div class="discount-callout">'
+                'Verified Discount · Shop here for live Amazon India UPI/Bank offers &amp; COD — zero ads'
+                '</div>'
+            )
         price_block_html = (
-            f'<div class="price-box" id="priceBox" data-price-num="{stored_price:.2f}" data-price-cur="{stored_cur}">'
+            f'<div class="price-box" id="priceBox" data-price-num="{stored_price:.2f}" '
+            f'data-prev-num="{prev_attr}" data-drop-pct="{stored_drop_pct:.1f}" data-price-cur="{stored_cur}">'
+            f'<div class="price-main-row">'
             f'<span class="price-main" id="priceMain">{price_main_html}</span>'
+            f'{mrp_html}{save_pill_html}'
+            f'</div>'
             f'<span class="price-sub" id="priceSub">{price_sub_html}</span>'
+            f'{callout_html}'
             f'</div>'
         )
     else:
@@ -1356,6 +1410,37 @@ def bridge_page(code):
       text-decoration: none;
       transition: background .15s, border-color .15s;
     }}
+    .price-main-row {{
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }}
+    .price-mrp {{
+      font-size: 0.9rem;
+      color: var(--muted);
+      text-decoration: line-through;
+    }}
+    .save-pill {{
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #34d399;
+      background: rgba(16,185,129,0.14);
+      border: 1px solid rgba(16,185,129,0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.02em;
+    }}
+    .discount-callout {{
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(99,102,241,0.10);
+      border: 1px solid rgba(99,102,241,0.28);
+      color: #c7d2fe;
+      font-size: 0.76rem;
+      line-height: 1.4;
+    }}
     .btn-wallpaper-outline:hover {{
       background: rgba(16,185,129,0.15);
       border-color: rgba(16,185,129,0.75);
@@ -1449,30 +1534,64 @@ def bridge_page(code):
       var box = document.getElementById('priceBox');
       var mainEl = document.getElementById('priceMain');
       var subEl = document.getElementById('priceSub');
+      var mrpEl = document.getElementById('priceMrp');
+      var saveEl = document.getElementById('savePill');
       var btns = document.querySelectorAll('.cur-btn');
       function applyCur(cur) {{
         btns.forEach(function(b) {{ b.classList.toggle('active', b.getAttribute('data-cur') === cur); }});
         if (!box || !mainEl || !subEl) return;
         var num = parseFloat(box.getAttribute('data-price-num') || '0');
+        var prev = parseFloat(box.getAttribute('data-prev-num') || '0');
+        var dropPct = Math.round(parseFloat(box.getAttribute('data-drop-pct') || '0'));
         var stored = (box.getAttribute('data-price-cur') || 'USD').toUpperCase();
         if (!(num > 0)) return;
         var sym = syms[stored] || (stored + ' ');
+        var hasPrev = prev > num;
         if (stored === 'INR') {{
-          mainEl.textContent = '₹' + Math.round(num).toLocaleString('en-IN');
-          subEl.textContent = 'Verified India store price';
+          if (cur === 'USD') {{
+            var usdVal = num / rateUsdInr;
+            mainEl.textContent = '~$' + usdVal.toFixed(2);
+            subEl.textContent = '₹' + Math.round(num).toLocaleString('en-IN') + ' INR · Approx. live rate';
+            if (hasPrev && mrpEl && saveEl) {{
+              var prevUsd = prev / rateUsdInr;
+              mrpEl.textContent = 'MRP ~$' + prevUsd.toFixed(2);
+              saveEl.textContent = 'Save ~$' + (prevUsd - usdVal).toFixed(2) + (dropPct > 0 ? ' (-' + dropPct + '%)' : '');
+            }}
+          }} else {{
+            mainEl.textContent = '₹' + Math.round(num).toLocaleString('en-IN');
+            subEl.textContent = 'Verified India store price';
+            if (hasPrev && mrpEl && saveEl) {{
+              mrpEl.textContent = 'MRP ₹' + Math.round(prev).toLocaleString('en-IN');
+              saveEl.textContent = 'Save ₹' + Math.round(prev - num).toLocaleString('en-IN') + (dropPct > 0 ? ' (-' + dropPct + '%)' : '');
+            }}
+          }}
           return;
         }}
         if (cur === 'INR' && ratesToInr[stored]) {{
           var inr = Math.round(num * ratesToInr[stored]);
           mainEl.textContent = '~₹' + inr.toLocaleString('en-IN');
           subEl.textContent = sym + num.toFixed(2) + ' ' + stored + ' · Approx. live rate';
+          if (hasPrev && mrpEl && saveEl) {{
+            var prevInr = Math.round(prev * ratesToInr[stored]);
+            mrpEl.textContent = 'MRP ~₹' + prevInr.toLocaleString('en-IN');
+            saveEl.textContent = 'Save ~₹' + Math.max(0, prevInr - inr).toLocaleString('en-IN') + (dropPct > 0 ? ' (-' + dropPct + '%)' : '');
+          }}
         }} else if (cur === 'USD' && stored !== 'USD' && ratesToUsd[stored]) {{
           var usd = num * ratesToUsd[stored];
           mainEl.textContent = '~$' + usd.toFixed(2);
           subEl.textContent = sym + num.toFixed(2) + ' ' + stored + ' · Approx. live rate';
+          if (hasPrev && mrpEl && saveEl) {{
+            var pUsd = prev * ratesToUsd[stored];
+            mrpEl.textContent = 'MRP ~$' + pUsd.toFixed(2);
+            saveEl.textContent = 'Save ~$' + (pUsd - usd).toFixed(2) + (dropPct > 0 ? ' (-' + dropPct + '%)' : '');
+          }}
         }} else {{
           mainEl.textContent = sym + num.toFixed(2);
           subEl.textContent = 'Last verified ' + stored + ' price';
+          if (hasPrev && mrpEl && saveEl) {{
+            mrpEl.textContent = 'MRP ' + sym + prev.toFixed(2);
+            saveEl.textContent = 'Save ' + sym + (prev - num).toFixed(2) + (dropPct > 0 ? ' (-' + dropPct + '%)' : '');
+          }}
         }}
       }}
       btns.forEach(function(b) {{
@@ -1973,15 +2092,21 @@ def _render_deals_page(genre: str = ""):
         return "Genre not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
 
     base = (os.environ.get("APP_BASE_URL") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    try:
+        from lowprice_catalog import EXCLUDED_LEGACY_CODES
+    except Exception:
+        EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+
     rows = []
-    fetch_limit = 200 if g_filter else 24
+    fetch_limit = 200 if g_filter else 40
     try:
         from database import _get_conn
         with _get_conn() as conn:
             try:
                 rows = conn.execute(
                     "SELECT code, anime_name, title, image_url, last_price, "
-                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), COALESCE(price_currency, '') "
+                    "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), COALESCE(price_currency, ''), "
+                    "prev_price "
                     "FROM tracked_links "
                     "WHERE target_url IS NOT NULL AND target_url != '' "
                     "ORDER BY is_price_drop DESC, COALESCE(last_checked_at, '') DESC, id DESC "
@@ -1989,13 +2114,25 @@ def _render_deals_page(genre: str = ""):
                     (fetch_limit,),
                 ).fetchall()
             except Exception:
-                rows = conn.execute(
-                    "SELECT code, anime_name, title, image_url, NULL, 0, 0, '' "
-                    "FROM tracked_links "
-                    "WHERE target_url IS NOT NULL AND target_url != '' "
-                    "ORDER BY id DESC LIMIT ?",
-                    (fetch_limit,),
-                ).fetchall()
+                try:
+                    rows = conn.execute(
+                        "SELECT code, anime_name, title, image_url, last_price, "
+                        "COALESCE(is_price_drop, 0), COALESCE(drop_pct, 0), COALESCE(price_currency, ''), "
+                        "NULL "
+                        "FROM tracked_links "
+                        "WHERE target_url IS NOT NULL AND target_url != '' "
+                        "ORDER BY is_price_drop DESC, COALESCE(last_checked_at, '') DESC, id DESC "
+                        "LIMIT ?",
+                        (fetch_limit,),
+                    ).fetchall()
+                except Exception:
+                    rows = conn.execute(
+                        "SELECT code, anime_name, title, image_url, NULL, 0, 0, '', NULL "
+                        "FROM tracked_links "
+                        "WHERE target_url IS NOT NULL AND target_url != '' "
+                        "ORDER BY id DESC LIMIT ?",
+                        (fetch_limit,),
+                    ).fetchall()
     except Exception:
         rows = []
 
@@ -2008,7 +2145,7 @@ def _render_deals_page(genre: str = ""):
     cards = []
     for r in rows:
         code = str(r[0] or "").strip()
-        if not code:
+        if not code or code in EXCLUDED_LEGACY_CODES:
             continue
         raw_anime = str(r[1] or "Anime")
         raw_title = str(r[2] or "Anime Merch")
@@ -2020,29 +2157,43 @@ def _render_deals_page(genre: str = ""):
         last_price = r[4]
         is_drop = bool(r[5])
         drop_pct = float(r[6] or 0)
-        cur_code = str(r[7] if len(r) > 7 and r[7] else "USD").strip().upper()
+        cur_code = str(r[7] if len(r) > 7 and r[7] else "INR").strip().upper()
+        prev_price = float(r[8]) if (len(r) > 8 and r[8] is not None and float(r[8]) > 0) else None
         sym_map = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£", "CAD": "CA$", "JPY": "¥"}
         price_prefix = sym_map.get(cur_code, f"{cur_code} ")
         safe_href = _html.escape(f"{base}/r/{_up.quote(code, safe='')}", quote=True)
+        price_val = float(last_price) if (last_price is not None and float(last_price) > 0) else 0.0
+        has_mrp = bool(prev_price is not None and price_val > 0 and prev_price > price_val)
+        save_amt = (prev_price - price_val) if has_mrp else 0.0
+        effective_drop = drop_pct if drop_pct > 0 else (round((save_amt / prev_price) * 100.0) if has_mrp else 0)
         badge = (
-            f"<span class='badge drop'>-{int(round(drop_pct))}% DROP</span>"
-            if (is_drop and drop_pct >= 15)
+            f"<span class='badge drop'>-{int(round(effective_drop))}%</span>"
+            if (has_mrp or (is_drop and effective_drop >= 10))
             else "<span class='badge ok'>VERIFIED</span>"
         )
-        price_html = (
-            f"<span class='price'>{_html.escape(price_prefix)}{float(last_price):.2f}</span>"
-            if (last_price is not None and float(last_price) > 0)
-            else ""
-        )
+        if price_val > 0:
+            fmt_cur = f"{price_val:,.0f}" if cur_code == "INR" else f"{price_val:,.2f}"
+            mrp_part = ""
+            save_part = ""
+            if has_mrp:
+                fmt_prev = f"{prev_price:,.0f}" if cur_code == "INR" else f"{prev_price:,.2f}"
+                fmt_save = f"{save_amt:,.0f}" if cur_code == "INR" else f"{save_amt:,.2f}"
+                mrp_part = f"<span class='mrp'>{_html.escape(price_prefix)}{fmt_prev}</span>"
+                save_part = f"<span class='save-tag'>Save {_html.escape(price_prefix)}{fmt_save}</span>"
+            price_html = f"<div class='price-row'><span class='price'>{_html.escape(price_prefix)}{fmt_cur}</span>{mrp_part}{save_part}</div>"
+        else:
+            price_html = "<div class='price-row'><span class='price-check'>Check live price →</span></div>"
+        is_studio = "m.media-amazon.com" in img_url.lower()
+        thumb_cls = "thumb studio" if is_studio else "thumb"
         img_html = (
-            f"<div class='thumb'><img src='{_html.escape(img_url, quote=True)}' alt='{title}' loading='lazy'></div>"
+            f"<div class='{thumb_cls}'><img src='{_html.escape(img_url, quote=True)}' alt='{title}' loading='lazy'></div>"
             if img_url.startswith(("http://", "https://"))
             else "<div class='thumb placeholder'>🎌</div>"
         )
         cards.append(
             f"<a class='deal-card' href='{safe_href}' rel='sponsored noopener' target='_blank'>"
-            f"{img_html}<div class='meta'><div class='top'>{badge}{price_html}</div>"
-            f"<div class='anime'>{anime}</div><div class='title'>{title}</div></div></a>"
+            f"{img_html}<div class='meta'><div class='top'><span class='anime'>{anime}</span>{badge}</div>"
+            f"<div class='title'>{title}</div>{price_html}</div></a>"
         )
         if len(cards) >= 24:
             break
@@ -2068,48 +2219,72 @@ def _render_deals_page(genre: str = ""):
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Animanoizing — {heading}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <style>
+    :root {{ --bg: #09090b; --card: #121216; --surface: #18181f; --border: #27272f; --text: #f4f4f5; --muted: #a1a1aa; --accent: #6366f1; --accent2: #8b5cf6; --ok: #34d399; }}
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; background: #0b0b12; color: #f0f0f8; padding: 28px 16px 60px; }}
-    .wrap {{ max-width: 980px; margin: 0 auto; }}
+    body {{ font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: radial-gradient(circle at 20% 0%, rgba(99,102,241,0.12), transparent 40%), var(--bg); color: var(--text); min-height: 100vh; padding: 22px 16px 60px; }}
+    .wrap {{ max-width: 1120px; margin: 0 auto; }}
+    .topbar {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }}
+    .brand {{ font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 1.05rem; color: var(--text); text-decoration: none; letter-spacing: -0.02em; }}
+    .nav-links {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
+    .nav-link {{ font-size: 0.8rem; font-weight: 600; color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); }}
+    .nav-link:hover {{ color: var(--text); border-color: var(--accent); }}
+    .cur-pill {{ font-size: 0.74rem; font-weight: 700; color: #c7d2fe; background: rgba(99,102,241,0.16); border: 1px solid rgba(99,102,241,0.35); padding: 5px 10px; border-radius: 999px; }}
     header {{ text-align: center; margin-bottom: 18px; }}
-    h1 {{ font-size: 1.85rem; margin-bottom: 8px; }}
-    .sub {{ color: #a8a8c4; font-size: 0.95rem; }}
-    .pills {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 18px; }}
-    .pill {{ text-decoration: none; font-size: 0.78rem; font-weight: 700; color: #cbd5e1; background: #151522; border: 1px solid rgba(255,255,255,0.08); padding: 6px 12px; border-radius: 999px; }}
-    .pill.active, .pill:hover {{ background: #4f46e5; color: #fff; border-color: #6366f1; }}
-    .ad-slot {{ margin: 18px auto 26px; max-width: 728px; padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.12); text-align: center; min-height: 50px; overflow: hidden; }}
-    .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }}
-    .deal-card {{ display: flex; flex-direction: column; text-decoration: none; color: inherit; background: #151522; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; overflow: hidden; transition: transform .15s ease, border-color .15s ease; }}
-    .deal-card:hover {{ transform: translateY(-2px); border-color: rgba(99,102,241,0.55); }}
-    .thumb {{ width: 100%; height: 170px; background: #0f0f1a; display: flex; align-items: center; justify-content: center; overflow: hidden; }}
+    h1 {{ font-family: 'Space Grotesk', sans-serif; font-size: 1.95rem; letter-spacing: -0.025em; margin-bottom: 8px; }}
+    .sub {{ color: var(--muted); font-size: 0.94rem; }}
+    .pills {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 18px 0 20px; }}
+    .pill {{ text-decoration: none; font-size: 0.78rem; font-weight: 600; color: var(--muted); background: var(--card); border: 1px solid var(--border); padding: 6px 13px; border-radius: 999px; transition: border-color .15s, color .15s; }}
+    .pill.active, .pill:hover {{ background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border-color: transparent; }}
+    .ad-slot {{ margin: 14px auto 24px; max-width: 728px; padding: 10px; border-radius: 12px; background: var(--card); border: 1px dashed var(--border); text-align: center; min-height: 50px; overflow: hidden; }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 16px; }}
+    .deal-card {{ display: flex; flex-direction: column; text-decoration: none; color: inherit; background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; transition: transform .15s ease, border-color .15s ease; }}
+    .deal-card:hover {{ transform: translateY(-2px); border-color: rgba(99,102,241,0.6); }}
+    .thumb {{ width: 100%; height: 210px; background: var(--surface); display: flex; align-items: center; justify-content: center; overflow: hidden; }}
+    .thumb.studio {{ background: #f4f4f5; padding: 12px; }}
     .thumb img {{ width: 100%; height: 100%; object-fit: cover; }}
+    .thumb.studio img {{ object-fit: contain; }}
     .thumb.placeholder {{ font-size: 2rem; }}
-    .meta {{ padding: 12px; display: flex; flex-direction: column; gap: 6px; }}
+    .meta {{ padding: 14px; display: flex; flex-direction: column; gap: 7px; flex: 1; }}
     .top {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
-    .badge {{ font-size: 0.68rem; font-weight: 800; padding: 3px 7px; border-radius: 6px; letter-spacing: .04em; }}
-    .badge.ok {{ background: rgba(16,185,129,0.16); color: #34d399; }}
-    .badge.drop {{ background: rgba(239,68,68,0.2); color: #f87171; }}
-    .price {{ font-size: 0.85rem; font-weight: 700; color: #fbbf24; }}
-    .anime {{ font-size: 0.78rem; color: #818cf8; font-weight: 700; }}
-    .title {{ font-size: 0.88rem; color: #e6e6f5; line-height: 1.35; }}
-    .empty {{ text-align: center; color: #9d9db5; grid-column: 1 / -1; padding: 40px 0; }}
-    footer {{ text-align: center; margin-top: 34px; color: #7e7e99; font-size: 0.8rem; }}
+    .badge {{ font-size: 0.68rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; letter-spacing: .03em; }}
+    .badge.ok {{ background: rgba(16,185,129,0.14); color: var(--ok); }}
+    .badge.drop {{ background: rgba(239,68,68,0.18); color: #f87171; }}
+    .anime {{ font-size: 0.72rem; color: #a5b4fc; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }}
+    .title {{ font-size: 0.88rem; color: var(--text); line-height: 1.38; font-weight: 500; }}
+    .price-row {{ margin-top: auto; padding-top: 6px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }}
+    .price {{ font-family: 'Space Grotesk', sans-serif; font-size: 1.05rem; font-weight: 700; color: #fff; }}
+    .mrp {{ font-size: 0.76rem; color: var(--muted); text-decoration: line-through; }}
+    .save-tag {{ font-size: 0.68rem; font-weight: 700; color: var(--ok); background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 6px; }}
+    .price-check {{ font-size: 0.8rem; color: var(--muted); font-weight: 500; }}
+    .empty {{ text-align: center; color: var(--muted); grid-column: 1 / -1; padding: 44px 0; }}
+    footer {{ text-align: center; margin-top: 38px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.78rem; line-height: 1.7; }}
     footer a {{ color: #a5b4fc; text-decoration: none; margin: 0 8px; }}
   </style>
 </head>
 <body>
   <div class="wrap">
+    <nav class="topbar">
+      <a class="brand" href="https://animanoizing.pages.dev/">Animanoizing</a>
+      <div class="nav-links">
+        <a class="nav-link" href="https://animanoizing.pages.dev/">← Deals Hub</a>
+        <a class="nav-link" href="https://animanoizing.pages.dev/gallery/">🖼️ 4K Gallery</a>
+        <span class="cur-pill">₹ INR Default</span>
+      </div>
+    </nav>
     <header>
       <h1>{heading}</h1>
-      <p class="sub">Auto-checked for stock and price drops twice daily. Links route automatically to your region.</p>
+      <p class="sub">Auto-checked for stock and verified MRP savings. Zero ads, direct store links.</p>
     </header>
     <div class="pills">{pills_html}</div>
     {ad_slot}
     <div class="grid">{grid_html}</div>
     <footer>
-      <p>As an affiliate, we earn from qualifying purchases.</p>
-      <p><a href="{_html.escape(base, quote=True)}">Home</a> · <a href="{_html.escape(base, quote=True)}/feed.xml">RSS Feed</a> · <a href="{_html.escape(base, quote=True)}/feed/drops.xml">Drops RSS</a> · <a href="{_html.escape(base, quote=True)}/privacy">Privacy</a></p>
+      <p>#ad — As an Amazon Associate &amp; affiliate partner, we may earn from qualifying purchases.</p>
+      <p><a href="https://animanoizing.pages.dev/">Deals Hub</a> · <a href="https://animanoizing.pages.dev/gallery/">4K Gallery</a> · <a href="{_html.escape(base, quote=True)}/feed.xml">RSS Feed</a> · <a href="{_html.escape(base, quote=True)}/feed/drops.xml">Drops RSS</a> · <a href="{_html.escape(base, quote=True)}/privacy">Privacy</a></p>
     </footer>
   </div>
 </body>
@@ -2164,6 +2339,49 @@ def api_public_gallery():
         s = (u or "").strip().split("?", 1)[0].rstrip("/").lower()
         return s
 
+    try:
+        from lowprice_catalog import EXCLUDED_LEGACY_CODES
+    except Exception:
+        EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+
+    _canonical_series = {
+        "attack on titan": "Attack on Titan",
+        "jujutsu kaisen": "Jujutsu Kaisen",
+        "demon slayer": "Demon Slayer",
+        "one piece": "One Piece",
+        "naruto": "Naruto",
+        "naruto shippuden": "Naruto Shippuden",
+        "dragon ball": "Dragon Ball",
+        "dragon ball z": "Dragon Ball Z",
+        "my hero academia": "My Hero Academia",
+        "chainsaw man": "Chainsaw Man",
+        "tokyo ghoul": "Tokyo Ghoul",
+        "solo leveling": "Solo Leveling",
+        "death note": "Death Note",
+        "hunter x hunter": "Hunter x Hunter",
+        "bleach": "Bleach",
+        "fairy tail": "Fairy Tail",
+        "spy x family": "Spy x Family",
+        "fullmetal alchemist": "Fullmetal Alchemist",
+        "black clover": "Black Clover",
+        "anime": "Anime",
+    }
+
+    def _norm_series(name: str) -> str:
+        s = " ".join((name or "").strip().split())
+        if not s:
+            return "Anime"
+        low = s.lower()
+        if low in _canonical_series:
+            return _canonical_series[low]
+        return s
+
+    def _clean_gallery_title(val: str) -> str:
+        s = (val or "").strip()
+        if not s or s.strip(".… ") == "" or s in ("Anime Artwork", "Anime"):
+            return "Anime Aesthetic Art"
+        return s
+
     table_specs = [
         ("imagekit_posts",  "ImageKit CDN", "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imagekit_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
         ("imgbb_posts",     "ImgBB CDN",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imgbb_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
@@ -2189,12 +2407,14 @@ def api_public_gallery():
                 except Exception:
                     continue
                 for r in rows:
-                    title = str(r[0] or "Anime Artwork").strip()
-                    anime = str(r[1] or "Anime").strip() or "Anime"
+                    title = _clean_gallery_title(str(r[0] or ""))
+                    anime = _norm_series(str(r[1] or "Anime"))
                     img_url = str(r[2] or "").strip()
                     src_raw = str(r[3] or "").strip()
                     posted_at = str(r[4] or "").strip()
 
+                    if tbl == "tracked_links" and src_raw in EXCLUDED_LEGACY_CODES:
+                        continue
                     if not _is_permanent_url(img_url):
                         continue
                     key = _norm_img_key(img_url)
@@ -2223,7 +2443,7 @@ def api_public_gallery():
                     else:
                         if entry["anime_name"] in ("", "Anime") and anime not in ("", "Anime"):
                             entry["anime_name"] = anime
-                        if entry["title"] in ("", "Anime Artwork", "Anime") and title:
+                        if entry["title"] in ("", "Anime Aesthetic Art", "Anime Artwork", "Anime") and title != "Anime Aesthetic Art":
                             entry["title"] = title
                         if not entry["posted_at"] and posted_at:
                             entry["posted_at"] = posted_at
@@ -2299,7 +2519,8 @@ def api_tracked_links():
                     "COALESCE(lc.cnt, 0) AS click_count, "
                     "COALESCE(tl.price_currency, 'USD'), "
                     "COALESCE(tl.drop_pct, 0), "
-                    "COALESCE(tl.is_lowest_30d, 0) "
+                    "COALESCE(tl.is_lowest_30d, 0), "
+                    "tl.prev_price "
                     "FROM tracked_links tl "
                     "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
                     "ON tl.code = lc.code "
@@ -2315,7 +2536,7 @@ def api_tracked_links():
                         "tl.last_price, COALESCE(tl.is_price_drop, 0), "
                         "COALESCE(lc.cnt, 0) AS click_count, "
                         "COALESCE(tl.price_currency, 'USD'), "
-                        "COALESCE(tl.drop_pct, 0), 0 "
+                        "COALESCE(tl.drop_pct, 0), 0, tl.prev_price "
                         "FROM tracked_links tl "
                         "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
                         "ON tl.code = lc.code "
@@ -2326,7 +2547,7 @@ def api_tracked_links():
                     ).fetchall()
                 except Exception:
                     rows = conn.execute(
-                        "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0, 'USD', 0, 0 "
+                        "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0, 'USD', 0, 0, NULL "
                         "FROM tracked_links "
                         "WHERE target_url IS NOT NULL AND target_url != '' "
                         "ORDER BY id DESC LIMIT ? OFFSET ?",
@@ -2342,6 +2563,7 @@ def api_tracked_links():
                 or "onrender.com" in target
             ):
                 continue
+            prev_val = float(r[11]) if (len(r) > 11 and r[11] is not None) else None
             links.append({
                 "code": str(r[0] or "").strip(),
                 "anime": str(r[1] or "Anime").strip(),
@@ -2349,6 +2571,7 @@ def api_tracked_links():
                 "target_url": target,
                 "image_url": str(r[4] or "").strip(),
                 "last_price": r[5],
+                "prev_price": prev_val,
                 "is_price_drop": bool(r[6]),
                 "clicks": int(r[7] or 0),
                 "price_currency": str(r[8] or "USD").strip().upper() or "USD",

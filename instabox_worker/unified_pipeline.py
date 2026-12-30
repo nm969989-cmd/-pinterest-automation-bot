@@ -19,6 +19,15 @@ import requests
 DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
 WORKER_DIR = Path(__file__).resolve().parent
 REPO_ROOT = WORKER_DIR.parent
+LOW_PRICE_MAX_INR = float(os.environ.get("LOW_PRICE_MAX_INR", "2500"))
+_TO_INR_RATES = {
+    "INR": 1.0,
+    "USD": float(os.environ.get("USD_TO_INR_RATE", "93.70")),
+    "EUR": 100.0,
+    "GBP": 118.0,
+    "CAD": 68.0,
+    "JPY": 0.62,
+}
 
 
 def _get_base_url() -> str:
@@ -79,7 +88,7 @@ def _step_probe_render(base_url: str, sync_token: str) -> dict:
     return info
 
 
-def _step_thumbnail_sweep(base_url: str) -> tuple[int, int]:
+def _step_thumbnail_sweep(base_url: str) -> tuple[int, int, int]:
     try:
         try:
             from thumbnail_sweep import run_thumbnail_sweep
@@ -88,10 +97,69 @@ def _step_thumbnail_sweep(base_url: str) -> tuple[int, int]:
         res = run_thumbnail_sweep(base_url)
         broken = res.get("broken") or []
         dead_asins = res.get("dead_asins") or []
-        return len(broken), len(dead_asins)
+        oos_asins = res.get("oos_asins") or []
+        return len(broken), len(dead_asins), len(oos_asins)
     except Exception as e:
         print(f"[WARN] thumbnail_sweep skipped: {e}")
-        return 0, 0
+        return 0, 0, 0
+
+
+def _step_audit_over_budget(base_url: str, sync_token: str) -> int:
+    """Flag tracked_links whose conservative INR price exceeds LOW_PRICE_MAX_INR."""
+    if not sync_token:
+        return 0
+    flagged = 0
+    try:
+        r = requests.get(
+            f"{base_url}/api/tracked_links?limit=100&offset=0",
+            headers={
+                "Authorization": f"Bearer {sync_token}",
+                "X-Sync-Token": sync_token,
+                "Accept": "application/json",
+            },
+            timeout=15,
+        )
+        if not r.ok:
+            return 0
+        body = r.json()
+        rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            raw_p = row.get("last_price")
+            if raw_p in (None, "", 0):
+                continue
+            try:
+                price = float(raw_p)
+            except (TypeError, ValueError):
+                continue
+            cur = str(row.get("price_currency") or "USD").strip().upper()
+            rate = _TO_INR_RATES.get(cur)
+            if not rate:
+                continue
+            inr_est = price * rate
+            if inr_est > LOW_PRICE_MAX_INR:
+                flagged += 1
+                print(f"[OVER_BUDGET] {row.get('code', '?')} ~INR {inr_est:.0f} > {LOW_PRICE_MAX_INR:.0f}")
+    except Exception as e:
+        print(f"[WARN] over_budget audit skipped: {e}")
+    return flagged
+
+
+def _step_discover_in_fashion() -> int:
+    """Non-blocking read-only discovery check of Indian fashion search URLs."""
+    try:
+        try:
+            from in_fashion_finder import find_indian_fashion_deals
+        except ImportError:
+            from instabox_worker.in_fashion_finder import find_indian_fashion_deals
+        res = find_indian_fashion_deals()
+        count = len(res.get("verified") or [])
+        print(f"[DISCOVER] count={count}")
+        return count
+    except Exception as e:
+        print(f"[WARN] in_fashion_finder discovery skipped: {e}")
+        return 0
 
 
 def _step_anilist_sync() -> int:
@@ -201,7 +269,9 @@ def run_unified_pipeline() -> dict:
 
     print(f"[INFO] Starting unified pipeline against {base_url} at {synced_at}")
     probe = _step_probe_render(base_url, sync_token)
-    broken_thumbs, dead_asins = _step_thumbnail_sweep(base_url)
+    broken_thumbs, dead_asins, oos_asins = _step_thumbnail_sweep(base_url)
+    over_budget = _step_audit_over_budget(base_url, sync_token)
+    discovered = _step_discover_in_fashion()
     trending_count = _step_anilist_sync()
     hub_res = _step_build_hub(base_url)
     pushed = _step_optional_git_push()
@@ -212,7 +282,8 @@ def run_unified_pipeline() -> dict:
 
     print(
         f"[SUMMARY] ok={ok} deals={deals_count} gallery={gallery_count} "
-        f"broken_thumbs={broken_thumbs} dead_asins={dead_asins} trending={trending_count} "
+        f"broken_thumbs={broken_thumbs} dead_asins={dead_asins} oos_asins={oos_asins} "
+        f"over_budget={over_budget} discovered={discovered} trending={trending_count} "
         f"pushed={pushed} synced_at={synced_at}"
     )
     return {
@@ -221,6 +292,9 @@ def run_unified_pipeline() -> dict:
         "gallery": gallery_count,
         "broken_thumbs": broken_thumbs,
         "dead_asins": dead_asins,
+        "oos_asins": oos_asins,
+        "over_budget": over_budget,
+        "discovered": discovered,
         "trending": trending_count,
         "pushed": pushed,
         "synced_at": synced_at,

@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=obsidian11">
+  <link rel="stylesheet" href="../styles.css?v=obsidian12">
 </head>
 <body>
   <header class="nav">
@@ -56,8 +56,8 @@
         <a href="../gallery/index.html">4K Anime Gallery</a>
         <a href="../deals/collector.html">Collector Statues</a>
       </div>
-      <div class="sync-badge"><span class="sync-dot"></span>Synced via Render + InstaBox · 16 Verified Deals · 41 Collected Artworks</div>
-      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 13:19 UTC.</p>
+      <div class="sync-badge"><span class="sync-dot"></span>Synced via Render + InstaBox · 15 Verified Deals · 37 Collected Artworks</div>
+      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 13:42 UTC.</p>
       <p><a href="../index.html">Home</a><a href="../deals/index.html">All Deals</a><a href="../gallery/index.html">Gallery</a><a href="../drops/index.html">Price Drops</a><a href="../sitemap.xml">Sitemap</a><a href="../privacy/index.html">Privacy</a></p>
     </div>
   </footer>
@@ -69,7 +69,11 @@
         <div class="card-meta"><span id="modalSeries" class="anime-tag"></span><span id="modalCat" class="stat-pill" style="padding:3px 8px;font-size:0.7rem;"></span></div>
         <h3 id="modalTitle" class="modal-title"></h3>
         <div id="modalPrice" class="modal-price"></div>
-        <div class="modal-info">🇮🇳 Direct verified <strong>Amazon India</strong> product page (COD &amp; UPI available) — or Global checkout with zero ads.</div>
+        <div id="modalSavings" class="modal-savings" style="display:none;">
+          <span id="modalMrp" class="modal-mrp"></span>
+          <span id="modalSave" class="save-pill"></span>
+        </div>
+        <div class="discount-callout">Verified Discount · Shop here for live Amazon India UPI/Bank offers &amp; COD — zero ads.</div>
         <div class="modal-actions">
           <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Check Real Product →</a>
           <button id="modalShare" class="btn-ghost" type="button" style="padding:10px 13px;">↗ Share</button>
@@ -255,11 +259,14 @@
   const mSeries = document.getElementById('modalSeries');
   const mTitle = document.getElementById('modalTitle');
   const mPrice = document.getElementById('modalPrice');
+  const mMrp = document.getElementById('modalMrp');
+  const mSave = document.getElementById('modalSave');
+  const mSavingsWrap = document.getElementById('modalSavings');
   const mCat = document.getElementById('modalCat');
   const mCta = document.getElementById('modalCta');
   const mShare = document.getElementById('modalShare');
 
-  // Currency toggle (auto-detects India via Asia/Kolkata tz or en-IN locale)
+  // Currency toggle (defaults to INR unless user explicitly saved USD)
   const USD_INR = 93.70;
   const curBtns = Array.from(document.querySelectorAll('.cur-btn[data-cur]'));
   function detectDefaultCurrency() {
@@ -267,16 +274,15 @@
       const saved = localStorage.getItem('anim_cur');
       if (saved === 'INR' || saved === 'USD') return saved;
     } catch (e) {}
-    try {
-      const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
-      const loc = (navigator.language || '');
-      if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' || loc.toLowerCase().endsWith('-in')) return 'INR';
-    } catch (e) {}
-    return 'USD';
+    return 'INR';
   }
   function formatDisplayPrice(num, baseCur, targetCur) {
     if (!num || isNaN(num) || num <= 0) return { text: 'Live Price', title: '' };
     if (baseCur === 'INR') {
+      if (targetCur === 'USD') {
+        const usd = num / USD_INR;
+        return { text: '$' + usd.toFixed(2), title: '₹' + Math.round(num).toLocaleString('en-IN') + ' INR approx.' };
+      }
       return { text: '₹' + Math.round(num).toLocaleString('en-IN'), title: 'Native INR price' };
     }
     if (targetCur === 'INR' && baseCur === 'USD') {
@@ -286,6 +292,21 @@
     const syms = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', JPY: '¥', INR: '₹' };
     const sym = syms[baseCur] || (baseCur + ' ');
     return { text: sym + num.toFixed(2), title: '' };
+  }
+  function formatSaveText(mrpNum, priceNum, baseCur, targetCur, pct) {
+    if (!mrpNum || !priceNum || mrpNum <= priceNum || priceNum <= 0) return '';
+    const diff = mrpNum - priceNum;
+    const pctTxt = pct > 0 ? (' (-' + pct + '%)') : '';
+    if (baseCur === 'INR') {
+      if (targetCur === 'USD') return 'Save $' + (diff / USD_INR).toFixed(2) + pctTxt;
+      return 'Save ₹' + Math.round(diff).toLocaleString('en-IN') + pctTxt;
+    }
+    if (targetCur === 'INR' && baseCur === 'USD') {
+      return 'Save ₹' + Math.round(diff * USD_INR).toLocaleString('en-IN') + pctTxt;
+    }
+    const syms = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', JPY: '¥', INR: '₹' };
+    const sym = syms[baseCur] || (baseCur + ' ');
+    return 'Save ' + sym + diff.toFixed(2) + pctTxt;
   }
   let activeCur = detectDefaultCurrency();
   function applyCurrency(cur) {
@@ -299,10 +320,34 @@
       if (fmt.title) el.setAttribute('title', fmt.title);
       else el.removeAttribute('title');
     });
+    document.querySelectorAll('.price-mrp[data-mrp-num]').forEach(el => {
+      const mn = parseFloat(el.getAttribute('data-mrp-num') || '0');
+      const bc = (el.getAttribute('data-price-cur') || 'INR').toUpperCase();
+      if (mn > 0) el.textContent = 'MRP ' + formatDisplayPrice(mn, bc, cur).text;
+    });
+    document.querySelectorAll('.save-pill[data-save-mrp]').forEach(el => {
+      const mn = parseFloat(el.getAttribute('data-save-mrp') || '0');
+      const pn = parseFloat(el.getAttribute('data-save-price') || '0');
+      const bc = (el.getAttribute('data-price-cur') || 'INR').toUpperCase();
+      const pct = parseInt(el.getAttribute('data-save-pct') || '0', 10) || 0;
+      const txt = formatSaveText(mn, pn, bc, cur, pct);
+      if (txt) el.textContent = txt.replace(/\s*\(-\d+%\)$/, '');
+    });
     if (modalBg && modalBg.classList.contains('open') && mPrice) {
       const mn = parseFloat(mPrice.getAttribute('data-price-num') || '0');
       const mbc = (mPrice.getAttribute('data-price-cur') || 'USD').toUpperCase();
       if (mn > 0) mPrice.textContent = formatDisplayPrice(mn, mbc, cur).text;
+      if (mMrp && mSave && mSavingsWrap) {
+        const mrpVal = parseFloat(mMrp.getAttribute('data-mrp-num') || '0');
+        const pctVal = parseInt(mSave.getAttribute('data-save-pct') || '0', 10) || 0;
+        if (mrpVal > mn && mn > 0) {
+          mMrp.textContent = 'MRP ' + formatDisplayPrice(mrpVal, mbc, cur).text;
+          mSave.textContent = formatSaveText(mrpVal, mn, mbc, cur, pctVal);
+          mSavingsWrap.style.display = 'flex';
+        } else {
+          mSavingsWrap.style.display = 'none';
+        }
+      }
     }
   }
   curBtns.forEach(b => b.addEventListener('click', () => {
@@ -332,9 +377,22 @@
       if (mPrice) {
         const pn = parseFloat(card.getAttribute('data-price-num') || '0');
         const pc = (card.getAttribute('data-price-cur') || 'USD').toUpperCase();
+        const mrpVal = parseFloat(card.getAttribute('data-mrp') || '0');
+        const pctVal = parseInt(card.getAttribute('data-drop-pct') || '0', 10) || 0;
         mPrice.setAttribute('data-price-num', pn > 0 ? String(pn) : '');
         mPrice.setAttribute('data-price-cur', pc);
         mPrice.textContent = pn > 0 ? formatDisplayPrice(pn, pc, activeCur).text : 'Live Price';
+        if (mMrp && mSave && mSavingsWrap) {
+          mMrp.setAttribute('data-mrp-num', mrpVal > pn && pn > 0 ? String(mrpVal) : '');
+          mSave.setAttribute('data-save-pct', pctVal > 0 ? String(pctVal) : '0');
+          if (mrpVal > pn && pn > 0) {
+            mMrp.textContent = 'MRP ' + formatDisplayPrice(mrpVal, pc, activeCur).text;
+            mSave.textContent = formatSaveText(mrpVal, pn, pc, activeCur, pctVal);
+            mSavingsWrap.style.display = 'flex';
+          } else {
+            mSavingsWrap.style.display = 'none';
+          }
+        }
       }
       if (mCat) mCat.textContent = (card.getAttribute('data-cat') || 'collectible').replace('-', ' ').toUpperCase();
       if (mCta) mCta.href = card.getAttribute('data-href') || '#';

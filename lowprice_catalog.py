@@ -23,6 +23,14 @@ matches `animanoizing.pages.dev` inside AND outside 100%.
 TAG_IN = "animeasthet06-21"
 TAG_US = "animeasthet-20"
 
+# Dead, over-budget, or mismatched-image legacy codes excluded from catalog/gallery/deals
+EXCLUDED_LEGACY_CODES = {
+    "dp_B0FPJ1YNDR",
+    "dp_B0GPNQ2D7C",
+    "dp_B0C86793PS",
+    "dp_B0FFSJPWT8",
+}
+
 # Verified HTTP-200 image backfill map for existing Render DB codes
 LEGACY_IMAGE_BACKFILL = {
     "dp_B09X592PR7": "https://static.wixstatic.com/media/793711_9754bd70a4164538b6ccd7c0a04e18d1~mv2.jpg/v1/fill/w_1000,h_900,al_c,q_85,enc_avif,quality_auto/793711_9754bd70a4164538b6ccd7c0a04e18d1~mv2.jpg",
@@ -135,6 +143,7 @@ LOW_PRICE_ITEMS = [
         "drop_pct": 0.0,
         "is_price_drop": 0,
         "price_currency": "USD",
+        "in_stock": False,
     },
     # ── Keychains & Bag Charms ────────────────────────────────────────────────
     {
@@ -150,6 +159,7 @@ LOW_PRICE_ITEMS = [
         "drop_pct": 0.0,
         "is_price_drop": 0,
         "price_currency": "INR",
+        "in_stock": False,
     },
     {
         "code": "dp_B0GDRCQ4WJ",
@@ -164,6 +174,7 @@ LOW_PRICE_ITEMS = [
         "drop_pct": 0.0,
         "is_price_drop": 0,
         "price_currency": "INR",
+        "in_stock": False,
     },
     {
         "code": "dp_B0G44S81LS",
@@ -178,6 +189,7 @@ LOW_PRICE_ITEMS = [
         "drop_pct": 0.0,
         "is_price_drop": 0,
         "price_currency": "INR",
+        "in_stock": False,
     },
     # ── Wall Stickers & Vinyl Decals ──────────────────────────────────────────
     {
@@ -221,6 +233,7 @@ LOW_PRICE_ITEMS = [
         "drop_pct": 0.0,
         "is_price_drop": 0,
         "price_currency": "USD",
+        "in_stock": False,
     },
     # ── Wall Paintings, Framed Prints & Split Art ─────────────────────────────
     {
@@ -237,20 +250,7 @@ LOW_PRICE_ITEMS = [
         "is_price_drop": 1,
         "price_currency": "INR",
     },
-    {
-        "code": "dp_B0FFSJPWT8",
-        "asin": "B0FFSJPWT8",
-        "target_url": f"https://www.amazon.in/dp/B0FFSJPWT8?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
-        "anime_name": "Fairy Tail",
-        "title": "BLINKART Erza Scarlet Fairy Tail Framed A4 Wall Painting",
-        "category": "wall-paint",
-        "image_url": "https://m.media-amazon.com/images/I/419CsYJyOoL._QL92_SH45_SS200_.jpg",
-        "last_price": 389.0,
-        "prev_price": 799.0,
-        "drop_pct": 51.0,
-        "is_price_drop": 1,
-        "price_currency": "INR",
-    },
+    # Note: dp_B0FFSJPWT8 (BLINKART Erza Scarlet Fairy Tail) removed — served a 200px Nico Robin image mismatch.
     {
         "code": "dp_B0HMY7S9N8",
         "asin": "B0HMY7S9N8",
@@ -303,6 +303,8 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
     # 2. Seed curated low-price products (INSERT OR IGNORE; fill blank image/price if missing)
     for item in LOW_PRICE_ITEMS:
         code = item["code"]
+        if code in EXCLUDED_LEGACY_CODES:
+            continue
         existing = conn.execute(
             "SELECT target_url, image_url, last_price FROM tracked_links WHERE code = ?", (code,)
         ).fetchone()

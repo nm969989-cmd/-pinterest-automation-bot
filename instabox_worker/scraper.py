@@ -45,7 +45,8 @@ AMAZON_AFFILIATE_TAG = (
     or "animeasthet-20"
 ).strip()
 PRICE_DROP_THRESHOLD = float(os.environ.get("PRICE_DROP_THRESHOLD", "15"))
-MIN_PRICE_USD = float(os.environ.get("MIN_PRICE_USD", "35"))
+MIN_PRICE_USD = float(os.environ.get("MIN_PRICE_USD", "3"))
+LOW_PRICE_MAX_INR = float(os.environ.get("LOW_PRICE_MAX_INR", "2500"))
 SLOW_LOAD_MS = int(os.environ.get("SLOW_LOAD_MS", "10000"))
 MAX_CHECKS = max(1, min(100, int(os.environ.get("MAX_CHECKS", "10"))))
 MAX_SWAPS_PER_RUN = max(1, min(20, int(os.environ.get("MAX_SWAPS_PER_RUN", "2"))))
@@ -72,6 +73,48 @@ PRICE_SELECTORS = (
     "#price",
     ".a-price .a-offscreen",
 )
+MRP_SELECTORS = (
+    "#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen",
+    "#corePrice_feature_div .basisPrice .a-offscreen",
+    ".basisPrice .a-price.a-text-price .a-offscreen",
+    ".a-price.a-text-price .a-offscreen",
+    "#listPrice",
+)
+_TO_INR_RATES = {
+    "INR": 1.0,
+    "USD": float(os.environ.get("USD_TO_INR_RATE", "93.70")),
+    "EUR": 100.0,
+    "GBP": 118.0,
+    "CAD": 68.0,
+    "JPY": 0.62,
+}
+
+
+def estimate_inr_price(price: float | None, currency: str = "") -> float | None:
+    if price is None or price <= 0:
+        return None
+    cur = (currency or "USD").strip().upper()
+    rate = _TO_INR_RATES.get(cur)
+    if not rate:
+        return None
+    return round(float(price) * rate, 2)
+
+
+def extract_mrp_from_page(page, live_price: float | None = None) -> float | None:
+    """Extract real strikethrough MRP / basisPrice when strictly greater than live_price."""
+    for sel in MRP_SELECTORS:
+        try:
+            loc = page.locator(sel)
+            count = min(loc.count(), 4)
+            for idx in range(count):
+                txt = (loc.nth(idx).text_content(timeout=1500) or "").strip()
+                val = extract_price(txt)
+                if val is not None and val > 0:
+                    if live_price is None or val > live_price:
+                        return val
+        except Exception:
+            continue
+    return None
 
 
 def init_db(db_path: str) -> sqlite3.Connection:
@@ -462,6 +505,7 @@ def check_products(
                     pat in lower for pat in OUT_OF_STOCK_PATTERNS
                 )
                 price, price_currency = extract_price_and_currency(page, body_text)
+                mrp_price = extract_mrp_from_page(page, live_price=price)
                 high_price, low_price, prev_price, sample_count, window_days = get_price_stats(conn, url)
 
                 conn.execute(
@@ -473,7 +517,14 @@ def check_products(
                 )
                 conn.commit()
 
-                ref_price = high_price if (high_price and sample_count >= 2) else prev_price
+                # Prefer real strikethrough MRP when available; otherwise use historical high / prev price
+                ref_price = mrp_price if (mrp_price and price and mrp_price > price) else (
+                    high_price if (high_price and sample_count >= 2) else prev_price
+                )
+                inr_est = estimate_inr_price(price, price_currency or ("INR" if region == "in" else "USD"))
+                if inr_est is not None and inr_est > LOW_PRICE_MAX_INR:
+                    print(f"[OVER_BUDGET] {anime} ({code}) est_inr={inr_est:.2f} > {LOW_PRICE_MAX_INR:.0f}")
+                    warnings.append(f"Over-budget listing ({inr_est:.0f} INR) on {code or anime}")
                 drop_pct = 0.0
                 if ref_price and price and ref_price > 0 and price < ref_price:
                     drop_pct = round(((ref_price - price) / ref_price) * 100.0, 1)

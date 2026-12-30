@@ -135,6 +135,35 @@ LANDING_CATEGORIES = (
 )
 
 MAX_HOME_INR = 2500.0
+EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+
+SERIES_CANON_MAP = {
+    "attack on titan": "Attack on Titan",
+    "jujutsu kaisen": "Jujutsu Kaisen",
+    "one piece": "One Piece",
+    "demon slayer": "Demon Slayer",
+    "my hero academia": "My Hero Academia",
+    "dragon ball": "Dragon Ball",
+    "death note": "Death Note",
+    "solo leveling": "Solo Leveling",
+    "tokyo ghoul": "Tokyo Ghoul",
+    "chainsaw man": "Chainsaw Man",
+    "hunter x hunter": "Hunter x Hunter",
+    "black clover": "Black Clover",
+    "blue lock": "Blue Lock",
+    "spy x family": "Spy x Family",
+    "fullmetal alchemist": "Fullmetal Alchemist",
+    "re:zero": "Re:Zero",
+    "apothecary diaries": "Apothecary Diaries",
+    "naruto": "Naruto",
+    "bleach": "Bleach",
+    "berserk": "Berserk",
+    "frieren": "Frieren",
+    "evangelion": "Evangelion",
+    "gundam": "Gundam",
+    "haikyuu": "Haikyuu",
+    "gachiakuta": "Gachiakuta",
+}
 
 STYLES_CSS = """
 :root {
@@ -991,6 +1020,38 @@ header.nav {
   display: flex; align-items: center; gap: 8px;
 }
 
+/* ── Real Price Slash / Savings Display ──────────────────────────────────── */
+.price-row {
+  display: flex; align-items: baseline; justify-content: flex-end;
+  flex-wrap: wrap; gap: 6px;
+}
+.price-mrp {
+  color: var(--subtle); font-size: 0.76rem; font-weight: 500;
+  text-decoration: line-through; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.save-pill {
+  display: inline-flex; align-items: center;
+  padding: 2px 7px; border-radius: 999px;
+  background: var(--emerald-bg);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  color: #6ee7b7; font-size: 0.68rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.modal-savings {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.modal-mrp {
+  color: var(--subtle); font-size: 0.92rem; font-weight: 500;
+  text-decoration: line-through; font-variant-numeric: tabular-nums;
+}
+.discount-callout {
+  padding: 10px 12px; border-radius: var(--radius);
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #a7f3d0; font-size: 0.82rem; line-height: 1.4;
+}
+
 /* ── Toast Notification ─────────────────────────────────────────────────── */
 .toast {
   position: fixed; bottom: 24px; left: 50%; z-index: 200;
@@ -1180,11 +1241,14 @@ INTERACTIVE_JS = """
   const mSeries = document.getElementById('modalSeries');
   const mTitle = document.getElementById('modalTitle');
   const mPrice = document.getElementById('modalPrice');
+  const mMrp = document.getElementById('modalMrp');
+  const mSave = document.getElementById('modalSave');
+  const mSavingsWrap = document.getElementById('modalSavings');
   const mCat = document.getElementById('modalCat');
   const mCta = document.getElementById('modalCta');
   const mShare = document.getElementById('modalShare');
 
-  // Currency toggle (auto-detects India via Asia/Kolkata tz or en-IN locale)
+  // Currency toggle (defaults to INR unless user explicitly saved USD)
   const USD_INR = __USD_TO_INR__;
   const curBtns = Array.from(document.querySelectorAll('.cur-btn[data-cur]'));
   function detectDefaultCurrency() {
@@ -1192,16 +1256,15 @@ INTERACTIVE_JS = """
       const saved = localStorage.getItem('anim_cur');
       if (saved === 'INR' || saved === 'USD') return saved;
     } catch (e) {}
-    try {
-      const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
-      const loc = (navigator.language || '');
-      if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' || loc.toLowerCase().endsWith('-in')) return 'INR';
-    } catch (e) {}
-    return 'USD';
+    return 'INR';
   }
   function formatDisplayPrice(num, baseCur, targetCur) {
     if (!num || isNaN(num) || num <= 0) return { text: 'Live Price', title: '' };
     if (baseCur === 'INR') {
+      if (targetCur === 'USD') {
+        const usd = num / USD_INR;
+        return { text: '$' + usd.toFixed(2), title: '₹' + Math.round(num).toLocaleString('en-IN') + ' INR approx.' };
+      }
       return { text: '₹' + Math.round(num).toLocaleString('en-IN'), title: 'Native INR price' };
     }
     if (targetCur === 'INR' && baseCur === 'USD') {
@@ -1211,6 +1274,21 @@ INTERACTIVE_JS = """
     const syms = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', JPY: '¥', INR: '₹' };
     const sym = syms[baseCur] || (baseCur + ' ');
     return { text: sym + num.toFixed(2), title: '' };
+  }
+  function formatSaveText(mrpNum, priceNum, baseCur, targetCur, pct) {
+    if (!mrpNum || !priceNum || mrpNum <= priceNum || priceNum <= 0) return '';
+    const diff = mrpNum - priceNum;
+    const pctTxt = pct > 0 ? (' (-' + pct + '%)') : '';
+    if (baseCur === 'INR') {
+      if (targetCur === 'USD') return 'Save $' + (diff / USD_INR).toFixed(2) + pctTxt;
+      return 'Save ₹' + Math.round(diff).toLocaleString('en-IN') + pctTxt;
+    }
+    if (targetCur === 'INR' && baseCur === 'USD') {
+      return 'Save ₹' + Math.round(diff * USD_INR).toLocaleString('en-IN') + pctTxt;
+    }
+    const syms = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', JPY: '¥', INR: '₹' };
+    const sym = syms[baseCur] || (baseCur + ' ');
+    return 'Save ' + sym + diff.toFixed(2) + pctTxt;
   }
   let activeCur = detectDefaultCurrency();
   function applyCurrency(cur) {
@@ -1224,10 +1302,34 @@ INTERACTIVE_JS = """
       if (fmt.title) el.setAttribute('title', fmt.title);
       else el.removeAttribute('title');
     });
+    document.querySelectorAll('.price-mrp[data-mrp-num]').forEach(el => {
+      const mn = parseFloat(el.getAttribute('data-mrp-num') || '0');
+      const bc = (el.getAttribute('data-price-cur') || 'INR').toUpperCase();
+      if (mn > 0) el.textContent = 'MRP ' + formatDisplayPrice(mn, bc, cur).text;
+    });
+    document.querySelectorAll('.save-pill[data-save-mrp]').forEach(el => {
+      const mn = parseFloat(el.getAttribute('data-save-mrp') || '0');
+      const pn = parseFloat(el.getAttribute('data-save-price') || '0');
+      const bc = (el.getAttribute('data-price-cur') || 'INR').toUpperCase();
+      const pct = parseInt(el.getAttribute('data-save-pct') || '0', 10) || 0;
+      const txt = formatSaveText(mn, pn, bc, cur, pct);
+      if (txt) el.textContent = txt.replace(/\s*\(-\d+%\)$/, '');
+    });
     if (modalBg && modalBg.classList.contains('open') && mPrice) {
       const mn = parseFloat(mPrice.getAttribute('data-price-num') || '0');
       const mbc = (mPrice.getAttribute('data-price-cur') || 'USD').toUpperCase();
       if (mn > 0) mPrice.textContent = formatDisplayPrice(mn, mbc, cur).text;
+      if (mMrp && mSave && mSavingsWrap) {
+        const mrpVal = parseFloat(mMrp.getAttribute('data-mrp-num') || '0');
+        const pctVal = parseInt(mSave.getAttribute('data-save-pct') || '0', 10) || 0;
+        if (mrpVal > mn && mn > 0) {
+          mMrp.textContent = 'MRP ' + formatDisplayPrice(mrpVal, mbc, cur).text;
+          mSave.textContent = formatSaveText(mrpVal, mn, mbc, cur, pctVal);
+          mSavingsWrap.style.display = 'flex';
+        } else {
+          mSavingsWrap.style.display = 'none';
+        }
+      }
     }
   }
   curBtns.forEach(b => b.addEventListener('click', () => {
@@ -1257,9 +1359,22 @@ INTERACTIVE_JS = """
       if (mPrice) {
         const pn = parseFloat(card.getAttribute('data-price-num') || '0');
         const pc = (card.getAttribute('data-price-cur') || 'USD').toUpperCase();
+        const mrpVal = parseFloat(card.getAttribute('data-mrp') || '0');
+        const pctVal = parseInt(card.getAttribute('data-drop-pct') || '0', 10) || 0;
         mPrice.setAttribute('data-price-num', pn > 0 ? String(pn) : '');
         mPrice.setAttribute('data-price-cur', pc);
         mPrice.textContent = pn > 0 ? formatDisplayPrice(pn, pc, activeCur).text : 'Live Price';
+        if (mMrp && mSave && mSavingsWrap) {
+          mMrp.setAttribute('data-mrp-num', mrpVal > pn && pn > 0 ? String(mrpVal) : '');
+          mSave.setAttribute('data-save-pct', pctVal > 0 ? String(pctVal) : '0');
+          if (mrpVal > pn && pn > 0) {
+            mMrp.textContent = 'MRP ' + formatDisplayPrice(mrpVal, pc, activeCur).text;
+            mSave.textContent = formatSaveText(mrpVal, pn, pc, activeCur, pctVal);
+            mSavingsWrap.style.display = 'flex';
+          } else {
+            mSavingsWrap.style.display = 'none';
+          }
+        }
       }
       if (mCat) mCat.textContent = (card.getAttribute('data-cat') || 'collectible').replace('-', ' ').toUpperCase();
       if (mCta) mCta.href = card.getAttribute('data-href') || '#';
@@ -1666,7 +1781,63 @@ def _clean_gallery_sources(sources) -> list[dict]:
     return out
 
 
-def _fetch_public_gallery(render_base: str, fallback_items: list[dict], site_dir: Path, limit: int = 48) -> list[dict]:
+def _normalize_series_label(raw: str) -> str:
+    s = re.sub(r"\s+", " ", (raw or "").strip())
+    if not s:
+        return "Anime"
+    low = s.lower()
+    if low in SERIES_CANON_MAP:
+        return SERIES_CANON_MAP[low]
+    return re.sub(r"\bOn\b", "on", s.title()) if s.islower() or " On " in s else s
+
+
+def _normalize_gallery_title(raw: str) -> str:
+    s = re.sub(r"\s+", " ", (raw or "").strip())
+    if not s or s in ("...", "…", "-", "—"):
+        return "Anime Aesthetic Art"
+    return s[:140]
+
+
+def _extract_real_mrp(item: dict) -> tuple[float, float, int]:
+    """Return (price, mrp, save_pct) strictly when real mrp/prev_price > last_price > 0."""
+    try:
+        price = float(item.get("last_price") or 0)
+    except (TypeError, ValueError):
+        price = 0.0
+    try:
+        mrp = float(item.get("mrp") or item.get("prev_price") or 0)
+    except (TypeError, ValueError):
+        mrp = 0.0
+    if price > 0 and mrp > price:
+        pct = int(round(((mrp - price) / mrp) * 100.0))
+        return price, mrp, pct
+    return price, 0.0, 0
+
+
+def _price_block_html(item: dict, price_str: str, price_num: str, price_cur: str, spotlight: bool = False) -> tuple[str, str, str, int]:
+    """Return (price_html, mrp_attr, save_inr_attr, save_pct)."""
+    if not (price_str and price_num):
+        return '<span class="price-live">Live Price</span>', "", "0", 0
+    price_val, mrp_val, save_pct = _extract_real_mrp(item)
+    cur_up = (price_cur or "USD").strip().upper()
+    style_attr = ' style="font-size:1.1rem;"' if spotlight else ""
+    main_span = f'<span class="price"{style_attr} data-price-num="{price_num}" data-price-cur="{cur_up}">{price_str}</span>'
+    if mrp_val > price_val > 0:
+        sym = CURRENCY_SYMBOLS.get(cur_up, f"{cur_up} ")
+        mrp_fmt = f"{sym}{int(round(mrp_val)):,}" if cur_up == "INR" else f"{sym}{mrp_val:,.2f}"
+        save_diff = mrp_val - price_val
+        save_inr = save_diff if cur_up == "INR" else save_diff * USD_TO_INR_RATE
+        save_fmt = f"{sym}{int(round(save_diff)):,}" if cur_up == "INR" else f"{sym}{save_diff:,.2f}"
+        mrp_span = f'<span class="price-mrp" data-mrp-num="{mrp_val:.2f}" data-price-cur="{cur_up}">MRP {mrp_fmt}</span>'
+        save_span = (
+            f'<span class="save-pill" data-save-mrp="{mrp_val:.2f}" data-save-price="{price_val:.2f}" '
+            f'data-price-cur="{cur_up}" data-save-pct="{save_pct}">Save {save_fmt}</span>'
+        )
+        return f'<div class="price-row">{main_span}{mrp_span}{save_span}</div>', f"{mrp_val:.2f}", f"{save_inr:.0f}", save_pct
+    return main_span, "", "0", 0
+
+
+def _fetch_public_gallery(render_base: str, fallback_items: list[dict], site_dir: Path, limit: int = 60) -> list[dict]:
     """Fetch public 4K gallery items from Render, falling back to snapshot or tracked_links."""
     url = f"{render_base}/api/public_gallery?limit={max(1, min(limit, 60))}"
     raw_list: list[dict] = []
@@ -1699,16 +1870,20 @@ def _fetch_public_gallery(render_base: str, fallback_items: list[dict], site_dir
         img_url = str(row.get("image_url") or "").strip()
         if not _is_safe_public_img(img_url):
             continue
+        code_hint = str(row.get("code") or "").strip()
+        if code_hint in EXCLUDED_LEGACY_CODES:
+            continue
+        merch_raw = str(row.get("merch_url") or "").strip()
+        if any(f"/r/{bad}" in merch_raw for bad in EXCLUDED_LEGACY_CODES):
+            merch_raw = ""
         norm = img_url.rstrip("/")
         if norm in seen_urls:
             continue
         seen_urls.add(norm)
-        title = str(row.get("title") or "4K Anime Artwork").strip()[:140]
-        anime = _infer_series_name(str(row.get("anime_name") or ""), title)
+        title = _normalize_gallery_title(str(row.get("title") or ""))
+        anime = _normalize_series_label(_infer_series_name(str(row.get("anime_name") or ""), title))
         art_id = str(row.get("id") or hashlib.sha1(norm.encode("utf-8")).hexdigest()[:12])
-        merch = str(row.get("merch_url") or "").strip()
-        if merch and not _is_safe_public_img(merch):
-            merch = ""
+        merch = merch_raw if (merch_raw and _is_safe_public_img(merch_raw)) else ""
         sources = _clean_gallery_sources(row.get("sources"))
         out.append({
             "id": art_id,
@@ -1730,13 +1905,15 @@ def _fetch_public_gallery(render_base: str, fallback_items: list[dict], site_dir
             img_url = str(item.get("image_url") or "").strip()
             if not _is_safe_public_img(img_url):
                 continue
+            code = str(item.get("code") or "").strip()
+            if code in EXCLUDED_LEGACY_CODES:
+                continue
             norm = img_url.rstrip("/")
             if norm in seen_urls:
                 continue
             seen_urls.add(norm)
-            title = str(item.get("title") or "Anime Artwork").strip()[:140]
-            anime = _infer_series_name(str(item.get("anime_name") or item.get("anime") or ""), title)
-            code = str(item.get("code") or "").strip()
+            title = _normalize_gallery_title(str(item.get("title") or ""))
+            anime = _normalize_series_label(_infer_series_name(str(item.get("anime_name") or item.get("anime") or ""), title))
             merch_url = f"{render_base}/r/{urllib.parse.quote(code, safe='')}" if code else ""
             out.append({
                 "id": hashlib.sha1(norm.encode("utf-8")).hexdigest()[:12],
@@ -1754,8 +1931,8 @@ def _fetch_public_gallery(render_base: str, fallback_items: list[dict], site_dir
 
 def _render_gallery_tile(art: dict, eager: bool = False) -> str:
     art_id = _html.escape(str(art.get("id") or ""), quote=True)
-    title = _html.escape(str(art.get("title") or "4K Anime Artwork"), quote=True)
-    series = _html.escape(str(art.get("anime_name") or "Anime"), quote=True)
+    title = _html.escape(_normalize_gallery_title(str(art.get("title") or "")), quote=True)
+    series = _html.escape(_normalize_series_label(str(art.get("anime_name") or "Anime")), quote=True)
     img = _html.escape(str(art.get("image_url") or ""), quote=True)
     merch = _html.escape(str(art.get("merch_url") or ""), quote=True)
     sources = art.get("sources") if isinstance(art.get("sources"), list) else []
@@ -1863,10 +2040,9 @@ def _render_card(item: dict, render_base: str) -> str:
         price_num = ""
     price_cur = _html.escape(str(item.get("price_currency") or "USD").strip().upper(), quote=True)
     price_str = _html.escape(_format_price(item), quote=True)
-    if price_str and price_num:
-        price_html = f'<span class="price" data-price-num="{price_num}" data-price-cur="{price_cur}">{price_str}</span>'
-    else:
-        price_html = '<span class="price-live">Live Price</span>'
+    price_html, mrp_attr, save_inr_attr, save_pct_val = _price_block_html(item, price_str, price_num, price_cur, spotlight=False)
+    if save_pct_val > drop_pct_val:
+        drop_pct_val = save_pct_val
     search_blob = _html.escape(f"{anime} {title} {genre} {cat}".lower(), quote=True)
 
     thumb_cls = "thumb thumb-studio" if is_studio else "thumb thumb-dark"
@@ -1884,7 +2060,8 @@ def _render_card(item: dict, render_base: str) -> str:
         f'<article class="card" data-code="{safe_code}" data-search="{search_blob}" data-cat="{cat}" '
         f'data-drop="{"1" if is_drop_flag else "0"}" data-drop-pct="{drop_pct_val}" data-series="{safe_anime}" '
         f'data-title="{safe_title}" data-price="{price_str}" data-price-num="{price_num}" '
-        f'data-price-cur="{price_cur}" data-price-inr="{inr_attr}" data-img="{safe_img}" '
+        f'data-price-cur="{price_cur}" data-price-inr="{inr_attr}" data-mrp="{mrp_attr}" '
+        f'data-save-inr="{save_inr_attr}" data-img="{safe_img}" '
         f'data-studio="{"1" if is_studio else "0"}" data-href="{safe_href}">'
         f'<div style="position:relative;">'
         f'<a class="{thumb_cls}" href="{safe_href}" rel="sponsored noopener" target="_blank">{thumb_inner}{badge}</a>'
@@ -1921,10 +2098,7 @@ def _render_spotlight(item: dict, render_base: str) -> str:
         price_num = ""
     price_cur = _html.escape(str(item.get("price_currency") or "USD").strip().upper(), quote=True)
     price_str = _html.escape(_format_price(item))
-    if price_str and price_num:
-        price_html = f'<span class="price" style="font-size:1.1rem;" data-price-num="{price_num}" data-price-cur="{price_cur}">{price_str}</span>'
-    else:
-        price_html = '<span class="price-live">Live Price</span>'
+    price_html, _sp_mrp, _sp_save, _sp_pct = _price_block_html(item, price_str, price_num, price_cur, spotlight=True)
 
     safe_anime = _html.escape(anime, quote=True)
     safe_title = _html.escape(title, quote=True)
@@ -2037,13 +2211,18 @@ def _page_shell(
 
     nav_items = (
         f'<a href="{nav_prefix}index.html"{_cls("home")}>Home</a>'
-        f'<a href="{nav_prefix}deals/index.html"{_cls("deals")}>All Deals</a>'
-        f'<a href="{nav_prefix}drops/index.html"{_cls("drops")}>Price Drops</a>'
+        f'<a href="{nav_prefix}deals/under-999.html"{_cls("under-999")}>Under ₹999</a>'
+        f'<a href="{nav_prefix}deals/hoodies.html"{_cls("hoodies")}>Hoodies</a>'
+        f'<a href="{nav_prefix}deals/dresses.html"{_cls("dresses")}>Dresses</a>'
+        f'<a href="{nav_prefix}deals/keychains.html"{_cls("keychains")}>Keychains</a>'
+        f'<a href="{nav_prefix}deals/wall-stickers.html"{_cls("wall-stickers")}>Wall Stickers</a>'
         f'<a href="{nav_prefix}gallery/index.html"{_cls("gallery")}>Gallery</a>'
-        f'<a href="{nav_prefix}deals/shonen.html"{_cls("shonen")}>Shonen</a>'
-        f'<a href="{nav_prefix}deals/isekai.html"{_cls("isekai")}>Isekai</a>'
-        f'<a href="{nav_prefix}deals/fantasy.html"{_cls("fantasy")}>Fantasy</a>'
-        f'<a href="{nav_prefix}privacy/index.html">Privacy</a>'
+    )
+    mobile_nav_items = (
+        nav_items
+        + f'<a href="{nav_prefix}deals/wall-paint.html"{_cls("wall-paint")}>Wall Paint</a>'
+        + f'<a href="{nav_prefix}deals/index.html"{_cls("deals")}>All Deals</a>'
+        + f'<a href="{nav_prefix}privacy/index.html">Privacy</a>'
     )
     sync_badge_html = (
         f'<div class="sync-badge"><span class="sync-dot"></span>'
@@ -2082,14 +2261,14 @@ def _page_shell(
       <nav class="nav-links" aria-label="Primary">{nav_items}</nav>
       <div class="nav-right">
         <div id="curToggle" class="cur-toggle" role="group" aria-label="Currency switcher">
-          <button type="button" class="cur-btn" data-cur="INR">₹</button>
-          <button type="button" class="cur-btn active" data-cur="USD">$</button>
+          <button type="button" class="cur-btn active" data-cur="INR">₹</button>
+          <button type="button" class="cur-btn" data-cur="USD">$</button>
         </div>
-        <span class="trust-pill"><span class="trust-dot"></span>IN UPI · Global</span>
+        <span class="trust-pill"><span class="trust-dot"></span>India UPI · COD</span>
         <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
       </div>
     </div>
-    <nav id="mobileDrawer" class="mobile-drawer" aria-label="Mobile">{nav_items}</nav>
+    <nav id="mobileDrawer" class="mobile-drawer" aria-label="Mobile">{mobile_nav_items}</nav>
   </header>
   <main class="wrap">
     {body_html}
@@ -2128,7 +2307,11 @@ def _page_shell(
         <div class="card-meta"><span id="modalSeries" class="anime-tag"></span><span id="modalCat" class="stat-pill" style="padding:3px 8px;font-size:0.7rem;"></span></div>
         <h3 id="modalTitle" class="modal-title"></h3>
         <div id="modalPrice" class="modal-price"></div>
-        <div class="modal-info">🌍 Auto-routed: <strong>India UPI/COD</strong> (Amazon IN, EarnKaro, GrabCash) or <strong>Global</strong> checkout at no extra cost.</div>
+        <div id="modalSavings" class="modal-savings" style="display:none;">
+          <span id="modalMrp" class="modal-mrp"></span>
+          <span id="modalSave" class="save-pill"></span>
+        </div>
+        <div class="discount-callout">Verified Discount · Shop here for live Amazon India UPI/Bank offers &amp; COD — zero ads.</div>
         <div class="modal-actions">
           <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Check Deal →</a>
           <button id="modalShare" class="btn-ghost" type="button" style="padding:10px 13px;">Share</button>
@@ -2259,8 +2442,13 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
                 seen_codes.add(c)
                 raw_items.append(lp)
 
-    clean_items = [x for x in raw_items if not _is_low_quality_item(x)]
-    items = clean_items if len(clean_items) >= 8 else raw_items
+    clean_items = [
+        x for x in raw_items
+        if not _is_low_quality_item(x) and str(x.get("code") or "").strip() not in EXCLUDED_LEGACY_CODES
+    ]
+    items = clean_items if len(clean_items) >= 8 else [
+        x for x in raw_items if str(x.get("code") or "").strip() not in EXCLUDED_LEGACY_CODES
+    ]
 
     items.sort(
         key=lambda x: (
@@ -2458,8 +2646,15 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Dedicated 4K Anime Gallery page
-    gallery_series = sorted({str(a.get("anime_name") or "Anime").strip() for a in gallery_items if a.get("anime_name")})
+    # Dedicated 4K Anime Gallery page (case-insensitive series chip deduping)
+    series_map: dict[str, str] = {}
+    for a in gallery_items:
+        norm_s = _normalize_series_label(str(a.get("anime_name") or "Anime"))
+        a["anime_name"] = norm_s
+        key_s = norm_s.lower()
+        if key_s not in series_map:
+            series_map[key_s] = norm_s
+    gallery_series = sorted(series_map.values(), key=lambda s: s.lower())
     g_series_chips = ['<button type="button" class="chip active" data-gseries="all">All Series</button>']
     for s_name in gallery_series[:14]:
         g_series_chips.append(
