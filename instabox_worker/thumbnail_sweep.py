@@ -337,6 +337,120 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
     }
 
 
+def find_demand_candidates(
+    query: str,
+    base_url: str,
+    sync_token: str,
+    max_items: int = 3,
+) -> dict:
+    """
+    Search Amazon.in via Playwright for a 0-result user buying query and stage
+    up to `max_items` verified in-stock <=2500 INR candidates into /api/candidates.
+    Stops immediately on any CAPTCHA.
+    """
+    clean_q = (query or "").strip()[:80]
+    if not clean_q or not base_url or not sync_token:
+        return {"ok": False, "query": clean_q, "staged": 0, "error": "missing query/base/token"}
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as e:
+        return {"ok": False, "query": clean_q, "staged": 0, "error": f"playwright unavailable: {e}"}
+
+    tag_in = (os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
+    staged = 0
+    seen: set[str] = set()
+    with sync_playwright() as p:
+        exec_path = os.environ.get("CHROMIUM_EXECUTABLE_PATH", "").strip()
+        if not exec_path and os.path.exists("/usr/bin/chromium"):
+            exec_path = "/usr/bin/chromium"
+        launch_kwargs = {"headless": True}
+        if exec_path:
+            launch_kwargs["executable_path"] = exec_path
+        browser = p.chromium.launch(**launch_kwargs)
+        try:
+            ctx = browser.new_context(
+                viewport={"width": 1280, "height": 800},
+                user_agent="Mozilla/5.0 (X11; Linux x86_64) InstaBox-DemandFinder/1.0",
+            )
+            page = ctx.new_page()
+            s_url = f"https://www.amazon.in/s?k={urllib.parse.quote_plus(clean_q)}"
+            page.goto(s_url, wait_until="domcontentloaded", timeout=15000)
+            body = (page.content() or "").lower()
+            if any(m in body for m in CAPTCHA_MARKERS):
+                print("[WARN] CAPTCHA detected during demand search — stopping cleanly")
+                return {"ok": False, "query": clean_q, "staged": 0, "error": "captcha_stopped"}
+            items = page.evaluate(
+                """(maxN) => {
+                    const out = [];
+                    const cards = Array.from(document.querySelectorAll('[data-asin]'));
+                    for (const c of cards) {
+                        const asin = (c.getAttribute('data-asin') || '').trim();
+                        if (!asin || asin.length !== 10) continue;
+                        const img = c.querySelector('img.s-image');
+                        const titleEl = c.querySelector('h2 span');
+                        const priceEl = c.querySelector('.a-price .a-offscreen');
+                        const mrpEl = c.querySelector('.a-price.a-text-price .a-offscreen');
+                        if (!img || !titleEl || !priceEl) continue;
+                        const p = parseFloat((priceEl.textContent || '').replace(/[^0-9.]/g, ''));
+                        if (!p || p < 89 || p > 2500) continue;
+                        const mrp = mrpEl ? parseFloat((mrpEl.textContent || '').replace(/[^0-9.]/g, '')) : null;
+                        const src = img.getAttribute('src') || '';
+                        if (!src.startsWith('https://m.media-amazon.com/')) continue;
+                        out.push({
+                            asin,
+                            title: (titleEl.textContent || '').trim().slice(0, 120),
+                            img: src,
+                            price: p,
+                            mrp: (mrp && mrp > p) ? mrp : null,
+                        });
+                        if (out.length >= maxN) break;
+                    }
+                    return out;
+                }""",
+                max_items * 2,
+            ) or []
+            for it in items:
+                asin = str(it.get("asin") or "").strip()
+                if not asin or asin in seen:
+                    continue
+                seen.add(asin)
+                payload = {
+                    "code": f"dp_{asin}",
+                    "target_url": f"https://www.amazon.in/dp/{asin}?tag={tag_in}&linkCode=ogi&th=1&psc=1",
+                    "anime_name": clean_q.title()[:40],
+                    "title": str(it.get("title") or clean_q),
+                    "category": "",
+                    "image_url": str(it["img"]),
+                    "last_price": float(it["price"]),
+                    "prev_price": float(it["mrp"]) if it.get("mrp") else None,
+                    "price_currency": "INR",
+                    "source": "instabox_demand",
+                }
+                try:
+                    pr = requests.post(
+                        f"{base_url.rstrip('/')}/api/candidates",
+                        headers={"X-Sync-Token": sync_token, "Content-Type": "application/json"},
+                        json=payload,
+                        timeout=12,
+                    )
+                    if pr.status_code in (200, 201):
+                        staged += 1
+                        print(f"[DEMAND_STAGED] {asin} query='{clean_q}' INR {it['price']:.0f}")
+                        if staged >= max_items:
+                            break
+                except Exception as exc:
+                    print(f"[WARN] demand candidate POST failed for {asin}: {exc}")
+        finally:
+            browser.close()
+    print(f"[SUMMARY] ok=True mode=demand query='{clean_q}' staged={staged}")
+    return {"ok": True, "query": clean_q, "staged": staged}
+
+
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--demand":
+        demand_q = " ".join(sys.argv[2:]).strip()
+        tok = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+        res = find_demand_candidates(demand_q, _get_base_url(), tok, max_items=3)
+        sys.exit(0 if res.get("ok") else 1)
     res = run_thumbnail_sweep(_get_base_url())
     sys.exit(0 if res.get("ok") else 1)

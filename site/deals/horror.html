@@ -17,12 +17,13 @@
   <meta property="og:description" content="Curated affordable horror anime merch, stickers, hoodies and prints.">
   <meta property="og:url" content="https://animanoizing.pages.dev/deals/horror.html">
   <meta property="og:image" content="https://m.media-amazon.com/images/I/41dpqWOtx2L._AC_UL640_.jpg">
+  <meta name="twitter:image" content="https://m.media-amazon.com/images/I/41dpqWOtx2L._AC_UL640_.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Animanoizing Deals","url":"https://animanoizing.pages.dev/","primaryImageOfPage":{"@type":"ImageObject","contentUrl":"https://m.media-amazon.com/images/I/41dpqWOtx2L._AC_UL640_.jpg"},"potentialAction":{"@type":"SearchAction","target":"https://animanoizing.pages.dev/deals/?q={search_term_string}","query-input":"required name=search_term_string"}},{"@type":"ItemList","name":"Affordable Anime Hoodies, Dresses, Keychains, Wall Stickers \u0026 Paintings","url":"https://animanoizing.pages.dev/deals/horror.html","numberOfItems":0,"itemListElement":[]}]}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=obsidian16">
+  <link rel="stylesheet" href="../styles.css?v=obsidian17">
 </head>
 <body data-nav-prefix="../">
   <header class="nav">
@@ -679,6 +680,7 @@
       if (e.key === 'ArrowRight') renderLightboxAt(activeArtIdx + 1);
     }
   });
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 })();
 </script>
 </body>

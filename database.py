@@ -2989,6 +2989,21 @@ def record_site_event(
         return False
 
 
+def prune_old_site_events(days: int = 30) -> int:
+    """Delete anonymous site_events rows older than `days` days to keep SQLite compact."""
+    d = max(7, min(365, int(days or 30)))
+    try:
+        with _get_conn() as conn:
+            cur = conn.execute(
+                "DELETE FROM site_events WHERE created_at < datetime('now', ?)",
+                (f"-{d} days",),
+            )
+            conn.commit()
+            return int(cur.rowcount or 0)
+    except Exception:
+        return 0
+
+
 def get_site_monitoring_stats(hours: int = 24) -> dict:
     """Aggregate anonymous website traffic, searches, zero-result searches, and buy clicks."""
     h = max(1, min(720, int(hours or 24)))

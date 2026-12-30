@@ -227,8 +227,34 @@ def make_hub_callback_handler(is_admin_fn):
             txt = await asyncio.to_thread(_run_sync_check)
             await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
         elif action == "traffic":
-            txt = await asyncio.to_thread(_format_traffic_summary)
-            await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            txt, top_zero_q = await asyncio.to_thread(_format_traffic_summary_with_demand)
+            kb = None
+            if top_zero_q:
+                label = top_zero_q[:28]
+                kb = InlineKeyboardMarkup([[
+                    InlineKeyboardButton(f"🔍 Fill Demand: {label}", callback_data="hub:fill_demand"),
+                ]])
+            await query.message.reply_text(
+                txt, parse_mode="HTML", reply_markup=kb, disable_web_page_preview=True
+            )
+        elif action == "fill_demand":
+            from database import get_site_monitoring_stats
+            from instabox_bridge import run_demand_finder
+            st = await asyncio.to_thread(get_site_monitoring_stats, 24)
+            zqs = st.get("zero_result_queries") or []
+            if not zqs:
+                await query.message.reply_text("✅ No 0-result buying searches waiting right now!")
+            else:
+                target_q = str(zqs[0][0]).strip()
+                await query.message.reply_text(
+                    f"⏳ Asking InstaBox to find real in-stock Amazon.in deals for <code>{_html.escape(target_q)}</code>...",
+                    parse_mode="HTML",
+                )
+                res = await asyncio.to_thread(run_demand_finder, target_q, 90)
+                out = (res.get("stdout") or res.get("error") or "(done)")[:1000]
+                await query.message.reply_text(f"🔍 Fill Demand Result:\n{out}")
+                await _send_next_candidate_card(query.message)
         elif action == "review_deals":
             await _send_next_candidate_card(query.message)
         elif action.startswith("cand_ok:"):
@@ -312,8 +338,8 @@ def make_hub_callback_handler(is_admin_fn):
     return handle_hub_callback
 
 
-def _format_traffic_summary() -> str:
-    """Format anonymous 24h website visitor & search monitoring stats for Telegram /hub."""
+def _format_traffic_summary_with_demand() -> tuple[str, str]:
+    """Return (HTML traffic summary, top 0-result query or '')."""
     from database import get_site_monitoring_stats
     st = get_site_monitoring_stats(24)
     lines = [
@@ -330,9 +356,16 @@ def _format_traffic_summary() -> str:
     if tq:
         lines.append("\n<b>Top Searches:</b> " + ", ".join(f"<code>{_html.escape(q)}</code> ({c})" for q, c in tq))
     zq = st.get("zero_result_queries") or []
+    top_zero_q = ""
     if zq:
+        top_zero_q = str(zq[0][0] or "").strip()
         lines.append("<b>0-Result Searches (Add next!):</b> " + ", ".join(f"<code>{_html.escape(q)}</code> ({c})" for q, c in zq))
-    return "\n".join(lines)
+    return "\n".join(lines), top_zero_q
+
+
+def _format_traffic_summary() -> str:
+    txt, _ = _format_traffic_summary_with_demand()
+    return txt
 
 
 def _run_sync_check() -> str:

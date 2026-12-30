@@ -2,7 +2,8 @@
 // Zero cookies, zero raw IP stored — only a daily rotating SHA-256 12-char hash prefix + country code.
 
 const RENDER_EVENT_URL = "https://pinterest-automation-bot.onrender.com/api/site_event";
-const ALLOWED_EVENTS = new Set(["pageview", "search", "zero_search", "buy_click"]);
+const ALLOWED_EVENTS = new Set(["pageview", "search", "zero_search", "buy_click", "oos_report"]);
+const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|facebookexternalhit|twitterbot|whatsapp|telegrambot|uptimerobot/i;
 
 async function makeVisitorKey(ip) {
   const day = new Date().toISOString().slice(0, 10);
@@ -28,6 +29,10 @@ export async function onRequestPost(context) {
     return new Response(null, { status: 204, headers });
   }
 
+  const ua = context.request.headers.get("User-Agent") || "";
+  if (BOT_UA_RE.test(ua)) {
+    return new Response(null, { status: 204, headers });
+  }
   const eventType = String((body && body.event_type) || "").trim().toLowerCase();
   if (!ALLOWED_EVENTS.has(eventType)) {
     return new Response(null, { status: 204, headers });

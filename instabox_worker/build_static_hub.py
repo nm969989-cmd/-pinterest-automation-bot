@@ -1757,6 +1757,9 @@ INTERACTIVE_JS = """
       if (e.key === 'ArrowRight') renderLightboxAt(activeArtIdx + 1);
     }
   });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 })();
 </script>
 """
@@ -2514,7 +2517,12 @@ def _page_shell(
     safe_title = _html.escape(title, quote=True)
     safe_desc = _html.escape(description, quote=True)
     safe_canon = _html.escape(canonical_url, quote=True)
-    og_img_tag = f'<meta property="og:image" content="{_html.escape(og_image, quote=True)}">' if og_image else ""
+    og_img_tag = (
+        f'<meta property="og:image" content="{_html.escape(og_image, quote=True)}">\n'
+        f'  <meta name="twitter:image" content="{_html.escape(og_image, quote=True)}">'
+        if og_image
+        else ""
+    )
     robots_tag = f'<meta name="robots" content="{_html.escape(robots_meta, quote=True)}">' if robots_meta else ""
 
     def _cls(name: str) -> str:
@@ -3126,6 +3134,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         </section>
         <div class="grid">{p_cards}</div>
         {_build_buyer_guide_html(page_h1, p_faqs)}"""
+        page_og = next((str(x.get("image_url") or "").strip() for x in p_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), sample_og)
         (site_dir / "deals" / f"{slug}.html").write_text(
             _page_shell(
                 f"{page_h1} — Best Prices & UPI/COD | Animanoizing",
@@ -3135,7 +3144,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
                 f"../styles.css?v={css_ver}",
                 "../",
                 "deals",
-                og_image=sample_og,
+                og_image=page_og,
                 updated_label=updated_label,
                 jsonld_html=_build_jsonld(s_base, r_base, p_items) + _build_faq_jsonld(p_faqs),
                 deals_count=deals_cnt,
@@ -3157,6 +3166,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         </section>
         {_category_tabs_html()}
         <div class="grid">{g_cards}</div>"""
+        g_og = next((str(x.get("image_url") or "").strip() for x in g_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), sample_og)
         (site_dir / "deals" / f"{g}.html").write_text(
             _page_shell(
                 f"{g.capitalize()} Anime Deals | Animanoizing",
@@ -3166,7 +3176,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
                 f"../styles.css?v={css_ver}",
                 "../",
                 g,
-                og_image=sample_og,
+                og_image=g_og,
                 updated_label=updated_label,
                 jsonld_html=_build_jsonld(s_base, r_base, g_items),
                 deals_count=deals_cnt,

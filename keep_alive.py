@@ -3033,17 +3033,36 @@ def api_candidates():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+_SITE_EVENT_RATE_LOCK = __import__("threading").Lock()
+_SITE_EVENT_RATE: dict[str, list[float]] = {}
+
+
 @app.route('/api/site_event', methods=['POST'])
 def api_site_event():
     """
     Privacy-friendly anonymous website event intake (called by Cloudflare Pages /api/event).
     Stores pageview, search, zero_search, buy_click, or oos_report with zero raw IP/PII.
+    Applies a lightweight in-memory per-visitor_key cap (30 events / 60s).
     """
+    import time as _time
     from flask import request
     payload = request.get_json(silent=True) or {}
     ev = str(payload.get("event_type") or "").strip().lower()
     if ev not in ("pageview", "search", "zero_search", "buy_click", "oos_report"):
         return "", 204
+    vkey = str(payload.get("visitor_key") or "").strip()[:16]
+    if vkey:
+        now_t = _time.monotonic()
+        with _SITE_EVENT_RATE_LOCK:
+            bucket = [t for t in _SITE_EVENT_RATE.get(vkey, []) if now_t - t < 60.0]
+            if len(bucket) >= 30:
+                return "", 204
+            bucket.append(now_t)
+            _SITE_EVENT_RATE[vkey] = bucket
+            if len(_SITE_EVENT_RATE) > 2000:
+                stale = [k for k, v in _SITE_EVENT_RATE.items() if not v or now_t - v[-1] >= 60.0]
+                for k in stale[:1000]:
+                    _SITE_EVENT_RATE.pop(k, None)
     try:
         from database import record_site_event
         record_site_event(
@@ -3052,7 +3071,7 @@ def api_site_event():
             query=str(payload.get("query") or "")[:80],
             code=str(payload.get("code") or "")[:64],
             country=str(payload.get("country") or "")[:8],
-            visitor_key=str(payload.get("visitor_key") or "")[:16],
+            visitor_key=vkey,
         )
     except Exception:
         pass

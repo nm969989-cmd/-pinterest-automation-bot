@@ -664,6 +664,15 @@ class PinScheduler:
             from ghost_pin_reviver import check_and_run_daily_reviver
             check_and_run_daily_reviver()
 
+        def _prune_events():
+            from database import get_metadata, set_metadata, prune_old_site_events
+            key = f"site_events_prune_{today_ist}"
+            if not get_metadata(key, ""):
+                deleted = prune_old_site_events(30)
+                set_metadata(key, f"deleted={deleted}")
+                if deleted > 0:
+                    logger.info(f"[Scheduler] Pruned {deleted} old site_events rows (>30d)")
+
         _safe("Daily digest check", _digest)
         if radar_due:
             _safe("Viral radar check", _radar)
@@ -672,6 +681,7 @@ class PinScheduler:
         _safe("Weekly report check", _weekly)
         _safe("Revenue refresh", _revenue)
         _safe("Ghost reviver", _reviver)
+        _safe("Site events 30d prune", _prune_events)
 
     def _worker_loop(self):
         """Supervisor: an unexpected exception must not kill the posting thread."""

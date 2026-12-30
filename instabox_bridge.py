@@ -390,6 +390,18 @@ def run_thumbnail_sweep(timeout_sec: int = 90) -> dict:
     return _exec_worker_script("thumbnail_sweep.py", timeout_sec=timeout_sec)
 
 
+def run_demand_finder(query: str, timeout_sec: int = 90) -> dict:
+    """Search Amazon.in on InstaBox for a 0-result buying query and stage up to 3 candidates."""
+    import shlex
+    clean_q = (query or "").strip()[:80]
+    if not clean_q:
+        return {"ok": False, "error": "empty demand query"}
+    return _exec_worker_script(
+        f"thumbnail_sweep.py --demand {shlex.quote(clean_q)}",
+        timeout_sec=timeout_sec,
+    )
+
+
 def run_build_static_hub(timeout_sec: int = 60) -> dict:
     """Rebuild Cloudflare Pages static anime deals hub inside site/ on InstaBox."""
     return _exec_worker_script("build_static_hub.py", timeout_sec=timeout_sec)
