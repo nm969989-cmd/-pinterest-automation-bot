@@ -72,7 +72,10 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
             launch_kwargs["executable_path"] = exec_path
         browser = p.chromium.launch(**launch_kwargs)
         try:
-            context = browser.new_context(viewport={"width": 1280, "height": 800})
+            context = browser.new_context(
+                viewport={"width": 1280, "height": 800},
+                user_agent="Mozilla/5.0 (X11; Linux x86_64) InstaBox-ThumbSweep/1.0",
+            )
             page = context.new_page()
             for code in codes:
                 url = f"{base}/p/{urllib.parse.quote(code, safe='')}"

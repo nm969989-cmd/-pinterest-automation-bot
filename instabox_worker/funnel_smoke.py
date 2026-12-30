@@ -77,7 +77,10 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
             launch_kwargs["executable_path"] = exec_path
         browser = p.chromium.launch(**launch_kwargs)
         try:
-            context = browser.new_context(viewport={"width": 1280, "height": 800})
+            context = browser.new_context(
+                viewport={"width": 1280, "height": 800},
+                user_agent="Mozilla/5.0 (X11; Linux x86_64) InstaBox-SmokeTest/1.0",
+            )
             page = context.new_page()
             t0 = time.monotonic()
             resp = page.goto(url, wait_until="domcontentloaded", timeout=20000)
