@@ -54,6 +54,68 @@ class TestMultiCountryAndWallpaperRouting(unittest.TestCase):
             self.assertEqual(resp.status_code, 302)
             self.assertIn("amazon.com", resp.location)
 
+    def test_normalize_amazon_tag_fixes_wrong_regional_tag(self):
+        fixed = keep_alive._normalize_amazon_tag(
+            "https://www.amazon.com/dp/B0FKGQ5842?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
+            "www.amazon.com",
+            "animeasthet-20",
+        )
+        self.assertIn("tag=animeasthet-20", fixed)
+        self.assertNotIn("animeasthet06-21", fixed)
+        self.assertIn("/dp/B0FKGQ5842", fixed)
+
+    def test_clean_search_query_strips_boilerplate_and_pipes(self):
+        q1 = keep_alive._build_clean_amazon_search_query(
+            "Anime",
+            "Kotobukiya Re:Zero - Starting Life in Another World: Emilia (Memory's Journey) PVC Statue",
+        )
+        self.assertNotIn("scale figure collectible poster", q1.lower())
+        self.assertIn("Kotobukiya", q1)
+        self.assertIn("Emilia", q1)
+        q2 = keep_alive._build_clean_amazon_search_query(
+            "Anime",
+            "Anime Fan Art & Poster | Dark Aesthetic Wallpaper HD",
+        )
+        self.assertNotIn("|", q2)
+        self.assertNotIn("Dark Aesthetic Wallpaper", q2)
+
+    def test_india_bridge_shows_exact_us_product_and_similar_in_search(self):
+        us_item = {
+            "target_url": "https://www.amazon.com/dp/B09H28X35Q?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
+            "anime_name": "Re:Zero",
+            "title": "Kotobukiya Re:Zero Emilia PVC Statue",
+            "image_url": "https://m.media-amazon.com/images/I/612roRv4a1L.jpg",
+        }
+        with patch("database.get_tracked_link_data", return_value=us_item), \
+             patch("link_healer.resolve_or_heal_link", return_value=us_item["target_url"]), \
+             patch("pinterest_analytics.record_bridge_visit"), \
+             patch("viral_radar.trigger_debounced_radar_check"), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", True):
+            resp = self.client.get("/r/dp_B09H28X35Q", headers={"CF-IPCountry": "IN"})
+            body = resp.get_data(as_text=True)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("View Exact Product on Amazon.com ($)", body)
+            self.assertIn("?m=amazon_us", body)
+            self.assertIn("Search Similar on Amazon India (₹)", body)
+            self.assertIn("?m=amazon_in", body)
+
+    def test_india_redirect_preserves_real_amazon_in_dp_asin(self):
+        in_item = {
+            "target_url": "https://www.amazon.in/dp/B09TEST123?tag=wrong-21",
+            "anime_name": "Naruto",
+            "title": "Naruto Action Figure",
+            "image_url": "",
+        }
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("database.record_link_click"), \
+             patch("database.count_clicks_today", return_value=1), \
+             patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", True), \
+             patch.object(config, "CLICK_NOTIFICATION", False):
+            resp = self.client.get("/r/dp_B09TEST123?m=amazon_in", headers={"CF-IPCountry": "IN"})
+            self.assertEqual(resp.status_code, 302)
+            self.assertIn("https://www.amazon.in/dp/B09TEST123?tag=animeasthet06-21", resp.location)
+
 
 class TestAsinMetadataRecovery(unittest.TestCase):
     def test_lookup_asin_metadata_from_pin_queue(self):

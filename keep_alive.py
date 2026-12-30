@@ -153,6 +153,95 @@ def get_visitor_country(req) -> str:
     return country[:2]
 
 
+def _extract_amazon_asin(url: str) -> str:
+    """Extracts a 10-character Amazon ASIN from /dp/ or /gp/product/ URLs."""
+    import re as _re
+    m = _re.search(r"/(?:dp|gp/product)/([A-Z0-9]{10})(?:[/?#]|$)", str(url or ""))
+    return m.group(1) if m else ""
+
+
+def _normalize_amazon_tag(url: str, target_domain: str, amz_tag: str) -> str:
+    """
+    Ensures an Amazon URL uses the resolved storefront's affiliate tag
+    (e.g., animeasthet-20 on amazon.com, animeasthet06-21 on amazon.in)
+    and fixes legacy sort=review-rank -> s=review-rank.
+    """
+    import urllib.parse as _up
+    if not url or not url.startswith(("http://", "https://")) or not amz_tag:
+        return url
+    try:
+        parsed = _up.urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        target_host = (target_domain or "").lower()
+        if not host or (target_host and host != target_host and not host.endswith(target_host.replace("www.", ""))):
+            return url
+        params = _up.parse_qsl(parsed.query, keep_blank_values=False)
+        clean_params = []
+        for k, v in params:
+            if k.lower() == "tag":
+                continue
+            if k.lower() == "sort" and v == "review-rank":
+                clean_params.append(("s", "review-rank"))
+                continue
+            clean_params.append((k, v))
+        clean_params.append(("tag", amz_tag))
+        return _up.urlunsplit((parsed.scheme or "https", parsed.netloc, parsed.path, _up.urlencode(clean_params), ""))
+    except Exception:
+        return url
+
+
+def _build_clean_amazon_search_query(anime_name: str, title: str) -> str:
+    """
+    Builds a concise, clean Amazon search query without mid-word truncation,
+    pipe suffixes, emojis, wallpaper boilerplate, or irrelevant appended keywords.
+    """
+    import re as _re
+    raw_anime = (anime_name or "").strip()
+    raw_title = (title or "").strip()
+
+    # Prefer part before "|" to strip SEO/art tags like "| Aesthetic Art - Epic Anime Poster"
+    core = raw_title.split("|", 1)[0].strip() if raw_title else ""
+    # Strip emojis & non-word symbols except spaces, colons, apostrophes, hyphens
+    core = _re.sub(r"[^\w\s:'\-]", " ", core, flags=_re.UNICODE)
+    core = _re.sub(
+        r"\b(hd\s*wallpaper|4k\s*wallpaper|oled\s*lockscreen|minimalist\s*oled|aesthetic\s*art|epic\s*anime\s*poster|fan\s*art|anime\s*art|free|cleanest\s*blade\s*in\s*the\s*corps|1\s*pack|single\s*box|mystery|collectible\s*figures|prepainted|plastic|free\s*shipping|starting\s*life\s*in\s*another\s*world|memory'?s\s*journey|anime\s*product|anime\s*merchandise)\b",
+        " ",
+        core,
+        flags=_re.IGNORECASE,
+    )
+    core = _re.sub(r"[\s\-:]+", " ", core).strip()
+
+    is_generic_anime = (not raw_anime) or raw_anime.lower() in ("anime", "curated", "general", "unknown")
+    words = []
+    seen = set()
+    if not is_generic_anime:
+        for w in _re.sub(r"[^\w\s:]", " ", raw_anime).split():
+            lw = w.lower()
+            if lw not in seen:
+                seen.add(lw)
+                words.append(w)
+    for w in core.split():
+        lw = w.lower()
+        if lw in ("the", "and", "for", "with", "in", "of", "a", "an", "to"):
+            continue
+        if lw not in seen:
+            seen.add(lw)
+            words.append(w)
+        if len(words) >= 6:
+            break
+
+    if not words:
+        return "anime figure collectible"
+    has_product_noun = any(
+        w.lower() in ("figure", "statue", "pvc", "figma", "nendoroid", "hoodie", "shirt", "tee", "manga", "poster", "plush", "stickers", "sticker", "blind", "box", "mat", "controller", "keychain")
+        for w in words
+    )
+    query = " ".join(words)
+    if not has_product_noun and len(words) <= 4:
+        query = f"{query} anime figure"
+    return query.strip()
+
+
 def _resolve_amazon_storefront(country: str, explicit_merchant: str = "") -> tuple[str, str, str, str]:
     """
     Resolves visitor country / explicit merchant to (merchant_key, domain, tag, display_name).
@@ -396,31 +485,51 @@ def redirect_link(code):
             # Fall back to Amazon below if no safe wallpaper/target URL exists
 
         # Amazon (Geo-Targeted) — also serves as safe fallback when another merchant URL is empty
+        import urllib.parse as _up
+        dest = target_amazon_url or ""
+        if "/r/" in dest or "/p/" in dest or f"/r/{code}" in dest or f"/p/{code}" in dest or "onrender.com" in dest:
+            from database import get_tracked_target_url
+            dest = get_tracked_target_url(dest)
+        is_safe_dest = (
+            bool(dest)
+            and dest.startswith(("http://", "https://"))
+            and "/r/" not in dest
+            and "/p/" not in dest
+            and "onrender.com" not in dest
+        )
+        dest_asin = _extract_amazon_asin(dest) if is_safe_dest else ""
+        dest_host = (_up.urlsplit(dest).hostname or "").lower() if is_safe_dest else ""
+        is_same_storefront = is_safe_dest and (dest_host == amz_domain.lower() or dest_host == amz_domain.lower().replace("www.", ""))
+
         if amz_domain != "www.amazon.com":
-            # Regional storefront (IN, DE, UK, CA, JP, FR) with local tag
-            clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime collectible")
-            import urllib.parse
-            encoded = urllib.parse.quote_plus(f"{clean_anime} scale figure collectible poster".strip())
-            regional_url = f"https://{amz_domain}/s?k={encoded}&tag={amz_tag}&sort=review-rank"
+            # Regional storefront (IN, DE, UK, CA, JP, FR):
+            # 1) If target URL already belongs to this regional storefront, go straight to the real product page!
+            if is_same_storefront and dest_asin:
+                return redirect(f"https://{amz_domain}/dp/{dest_asin}?tag={amz_tag}&linkCode=ogi&th=1&psc=1", code=302)
+            if is_same_storefront:
+                return redirect(_normalize_amazon_tag(dest, amz_domain, amz_tag), code=302)
+            # 2) Otherwise (US-only ASIN that may 404 on regional store), use a clean keyword search (no truncation / noise)
+            clean_q = _build_clean_amazon_search_query(anime_name, title)
+            encoded = _up.quote_plus(clean_q)
+            regional_url = f"https://{amz_domain}/s?k={encoded}&tag={amz_tag}&s=review-rank"
             return redirect(regional_url, code=302)
         else:
-            # Amazon US / Global in $ USD (OneLink-compatible)
-            dest = target_amazon_url or f"https://www.amazon.com/s?k=anime+merchandise+poster+figure&tag={amz_tag}&sort=review-rank"
-            if "/r/" in dest or "/p/" in dest or f"/r/{code}" in dest or f"/p/{code}" in dest or "onrender.com" in dest:
-                from database import get_tracked_target_url
-                dest = get_tracked_target_url(dest)
-            if "/r/" in dest or "/p/" in dest or f"/r/{code}" in dest or f"/p/{code}" in dest or "onrender.com" in dest:
-                clean_anime = anime_name if anime_name and anime_name.lower() != "anime" else (title[:30] if title else "anime merchandise")
-                import urllib.parse
-                encoded = urllib.parse.quote_plus(f"{clean_anime} merchandise poster figure".strip())
-                dest = f"https://www.amazon.com/s?k={encoded}&tag={amz_tag}&sort=review-rank"
-            return redirect(dest, code=302)
+            # Amazon US / Global in $ USD — ALWAYS preserve /dp/<ASIN> and enforce US tag (fixes tag leakage!)
+            if is_same_storefront and dest_asin:
+                return redirect(f"https://www.amazon.com/dp/{dest_asin}?tag={amz_tag}&linkCode=ogi&th=1&psc=1", code=302)
+            if is_same_storefront:
+                return redirect(_normalize_amazon_tag(dest, "www.amazon.com", amz_tag), code=302)
+            if dest_asin:
+                return redirect(f"https://www.amazon.com/dp/{dest_asin}?tag={amz_tag}&linkCode=ogi&th=1&psc=1", code=302)
+            clean_q = _build_clean_amazon_search_query(anime_name, title)
+            encoded = _up.quote_plus(clean_q)
+            return redirect(f"https://www.amazon.com/s?k={encoded}&tag={amz_tag}&s=review-rank", code=302)
 
     except Exception as e:
         from config import AMAZON_AFFILIATE_TAG_US, AMAZON_AFFILIATE_TAG
         tag = AMAZON_AFFILIATE_TAG_US or AMAZON_AFFILIATE_TAG or "animeasthet-20"
         return redirect(
-            f"https://www.amazon.com/s?k=anime+merchandise+poster+figure&tag={tag}&sort=review-rank",
+            f"https://www.amazon.com/s?k=anime+figure+collectible&tag={tag}&s=review-rank",
             code=302
         )
 
@@ -575,7 +684,27 @@ def bridge_page(code):
     safe_title = _html.escape(title or "Anime Merchandise", quote=True)
     safe_img_url = _html.escape(image_url, quote=True) if image_url and image_url.startswith(("http://", "https://")) else ""
 
-    if is_india:
+    target_is_amazon_in = "amazon.in/" in (target_amazon_url or "").lower()
+    target_is_direct_us_dp = bool(_extract_amazon_asin(target_amazon_url)) and not target_is_amazon_in
+    amazon_in_similar_html = ""
+    if is_india and target_is_direct_us_dp:
+        # Real product ASIN is on Amazon.com (US) — make primary button open the EXACT product page,
+        # and offer a clearly labeled "Search Similar on Amazon India" button right below!
+        amazon_cta = f"{base}/r/{encoded_code}?m=amazon_us" if base else target_amazon_url
+        amazon_btn_title = "View Exact Product on Amazon.com ($)"
+        amazon_btn_sub = "Exact Item Shown · Direct Product Page"
+        in_search_cta = f"{base}/r/{encoded_code}?m=amazon_in" if base else f"https://www.amazon.in/s?k={_urlparse.quote_plus(_build_clean_amazon_search_query(anime_name, title))}"
+        safe_in_search_cta = _html.escape(in_search_cta, quote=True)
+        amazon_in_similar_html = f"""
+        <!-- Amazon India Similar Search -->
+        <a class="btn-option btn-amazon-in" href="{safe_in_search_cta}" rel="sponsored noopener" target="_blank">
+          <span class="icon">🇮🇳</span>
+          <span class="btn-text">
+            <span class="btn-title">Search Similar on Amazon India (₹)</span>
+            <span class="btn-sub">Fast India Delivery · COD &amp; UPI Available</span>
+          </span>
+        </a>"""
+    elif is_india:
         amazon_cta = f"{base}/r/{encoded_code}?m=amazon_in" if base else target_amazon_url
         amazon_btn_title = "Shop on Amazon India (₹)"
         amazon_btn_sub = "Fast Delivery · COD & UPI Available"
@@ -805,7 +934,7 @@ def bridge_page(code):
     if country in ("MY", "SG", "PH", "ID"):
         secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{impact_btn_html}\n{displate_btn_html}"
     elif is_india:
-        secondary_merchants_html = f"{earnkaro_btn_html}\n{cuelinks_btn_html}\n{grabcash_btn_html}\n{extrape_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
+        secondary_merchants_html = f"{amazon_in_similar_html}\n{earnkaro_btn_html}\n{cuelinks_btn_html}\n{grabcash_btn_html}\n{extrape_btn_html}\n{aliexpress_btn_html}\n{displate_btn_html}"
     else:
         secondary_merchants_html = f"{impact_btn_html}\n{aliexpress_btn_html}\n{shopee_btn_html}\n{displate_btn_html}"
 
@@ -890,18 +1019,22 @@ def bridge_page(code):
     }}
     .art-preview {{
       width: 100%;
-      max-height: 280px;
+      height: 290px;
       overflow: hidden;
-      background: #000;
+      background: #14141e;
       display: flex;
       align-items: center;
       justify-content: center;
+      padding: 10px;
     }}
     .art-preview img {{
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
       display: block;
+      border-radius: 10px;
       transition: transform .3s ease;
     }}
     .art-preview:hover img {{
@@ -971,6 +1104,11 @@ def bridge_page(code):
     .btn-displate {{
       background: linear-gradient(135deg, #06b6d4, #4f46e5);
       box-shadow: 0 8px 24px rgba(79,70,229,.3);
+    }}
+    /* Secondary Amazon India similar search */
+    .btn-amazon-in {{
+      background: linear-gradient(135deg, #d97706, #b45309);
+      box-shadow: 0 8px 24px rgba(217,119,6,.24);
     }}
     /* Merchant 3: AliExpress (Involve Asia) */
     .btn-aliexpress {{
