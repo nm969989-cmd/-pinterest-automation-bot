@@ -1488,7 +1488,7 @@ INTERACTIVE_JS = """
       const bc = (el.getAttribute('data-price-cur') || 'INR').toUpperCase();
       const pct = parseInt(el.getAttribute('data-save-pct') || '0', 10) || 0;
       const txt = formatSaveText(mn, pn, bc, cur, pct);
-      if (txt) el.textContent = txt.replace(/\s*\(-\d+%\)$/, '');
+      if (txt) el.textContent = txt.replace(/\\s*\\(-\\d+%\\)$/, '');
     });
     if (modalBg && modalBg.classList.contains('open') && mPrice) {
       const mn = parseFloat(mPrice.getAttribute('data-price-num') || '0');
@@ -3191,7 +3191,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    sitemap_urls = [f"{s_base}/", f"{s_base}/deals/", f"{s_base}/drops/", f"{s_base}/gallery/", f"{s_base}/deals/combos", f"{s_base}/deals/festival-deals"]
+    sitemap_urls = [f"{s_base}/", f"{s_base}/deals/", f"{s_base}/drops/", f"{s_base}/gallery/", f"{s_base}/deals/combos", f"{s_base}/deals/festival-deals", f"{s_base}/privacy/"]
 
     def _match_series(x: dict, needle: str) -> bool:
         blob = f"{x.get('anime_name') or ''} {x.get('anime') or ''} {x.get('title') or ''}".lower()
