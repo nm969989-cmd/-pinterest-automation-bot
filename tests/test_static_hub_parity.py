@@ -8,6 +8,13 @@ Verifies:
   4. Required static assets exist: 404.html, sw.js, app.js, robots.txt, _headers, manifest.json.
   5. robots.txt disallows /r/ & /api/; _headers includes Permissions-Policy.
   6. Per-page og:image + matching twitter:image across fandom hubs & gallery.
+  7. Clean extensionless URLs (zero .html in canonical, og:url, sitemap.xml).
+  8. Verbatim Amazon disclosure above first affiliate buy link on deal pages.
+  9. site/404.html loads app.js?v=obsidian22 and does not emit oos_report.
+ 10. deals/collector is noindex,follow and absent from sitemap.xml.
+ 11. deals/combos and deals/festival-deals exist and are in sitemap.xml.
+ 12. All HTML pages use obsidian22 asset versions.
+ 13. dp_B0G3PDDZ7P Spotlight price matches catalog and grid (1250).
 """
 
 import re
@@ -69,6 +76,132 @@ class TestStaticHubParity(unittest.TestCase):
             self.assertEqual(m_og.group(1), m_tw.group(1))
             imgs.add(m_og.group(1))
         self.assertEqual(len(imgs), 4)
+
+    def test_clean_extensionless_canonicals_og_url_and_sitemap(self):
+        html_files = sorted(SITE.rglob("*.html"))
+        self.assertGreaterEqual(len(html_files), 25)
+        bad_canonicals = []
+        bad_og_urls = []
+        for path in html_files:
+            rel = path.relative_to(SITE).as_posix()
+            txt = path.read_text(encoding="utf-8")
+            m_can = re.search(r'<link[^>]+rel="canonical"[^>]+href="([^"]+)"', txt)
+            if m_can and ".html" in m_can.group(1):
+                bad_canonicals.append((rel, m_can.group(1)))
+            m_og = re.search(r'<meta[^>]+property="og:url"[^>]+content="([^"]+)"', txt)
+            if m_og and ".html" in m_og.group(1):
+                bad_og_urls.append((rel, m_og.group(1)))
+        self.assertEqual(bad_canonicals, [], f"Canonical contains .html: {bad_canonicals}")
+        self.assertEqual(bad_og_urls, [], f"og:url contains .html: {bad_og_urls}")
+
+        sitemap = (SITE / "sitemap.xml").read_text(encoding="utf-8")
+        locs = re.findall(r"<loc>([^<]+)</loc>", sitemap)
+        self.assertGreater(len(locs), 10)
+        bad_locs = [loc for loc in locs if ".html" in loc]
+        self.assertEqual(bad_locs, [], f"sitemap.xml contains .html: {bad_locs}")
+
+    def test_verbatim_amazon_disclosure_above_first_buy_link(self):
+        phrase = "As an Amazon Associate I earn from qualifying purchases."
+        checked = 0
+        for path in sorted(SITE.rglob("*.html")):
+            txt = path.read_text(encoding="utf-8")
+            m_body = re.search(r"<body[^>]*>(.*)</body>", txt, flags=re.S | re.I)
+            if not m_body:
+                continue
+            body = m_body.group(1)
+            m_buy = re.search(r'href="[^"]*(?:/r/dp_[A-Z0-9]{10}|amazon\.(?:in|com)/dp/[A-Z0-9]{10})', body)
+            if not m_buy:
+                continue
+            checked += 1
+            rel = path.relative_to(SITE).as_posix()
+            disc_idx = body.find(phrase)
+            self.assertNotEqual(disc_idx, -1, f"Missing verbatim Amazon disclosure in {rel}")
+            self.assertLess(
+                disc_idx,
+                m_buy.start(),
+                f"Disclosure appears after first affiliate buy link in {rel}",
+            )
+        self.assertGreaterEqual(checked, 10)
+
+    def test_404_loads_app_js_and_skips_oos_report(self):
+        txt = (SITE / "404.html").read_text(encoding="utf-8")
+        self.assertIn("app.js?v=obsidian22", txt)
+        self.assertNotIn("oos_report", txt)
+
+    def test_collector_noindex_and_excluded_from_sitemap(self):
+        collector_candidates = [
+            SITE / "deals" / "collector.html",
+            SITE / "deals" / "collector" / "index.html",
+        ]
+        existing = [p for p in collector_candidates if p.is_file()]
+        self.assertTrue(existing, "Missing deals/collector page")
+        for p in existing:
+            txt = p.read_text(encoding="utf-8")
+            self.assertRegex(
+                txt,
+                r'<meta[^>]+name="robots"[^>]+content="[^"]*noindex\s*,\s*follow[^"]*"',
+                f"{p.relative_to(SITE).as_posix()} must be noindex,follow",
+            )
+        sitemap = (SITE / "sitemap.xml").read_text(encoding="utf-8")
+        self.assertNotIn("/deals/collector", sitemap)
+
+    def test_combos_and_festival_deals_exist_and_in_sitemap(self):
+        sitemap = (SITE / "sitemap.xml").read_text(encoding="utf-8")
+        for slug in ("combos", "festival-deals"):
+            exists = (
+                (SITE / "deals" / slug / "index.html").is_file()
+                or (SITE / "deals" / f"{slug}.html").is_file()
+            )
+            self.assertTrue(exists, f"Missing deals/{slug} page")
+            self.assertIn(f"/deals/{slug}", sitemap, f"Missing /deals/{slug} in sitemap.xml")
+
+    def test_all_pages_use_obsidian22_assets(self):
+        html_files = sorted(SITE.rglob("*.html"))
+        self.assertGreaterEqual(len(html_files), 25)
+        for path in html_files:
+            rel = path.relative_to(SITE).as_posix()
+            txt = path.read_text(encoding="utf-8")
+            self.assertIn("styles.css?v=obsidian22", txt, f"Missing styles.css?v=obsidian22 in {rel}")
+            self.assertIn("app.js?v=obsidian22", txt, f"Missing app.js?v=obsidian22 in {rel}")
+            stale_css = re.findall(r"styles\.css\?v=(?!obsidian22[\"'\s&])[^\s\"'>]+", txt)
+            stale_js = re.findall(r"app\.js\?v=(?!obsidian22[\"'\s&])[^\s\"'>]+", txt)
+            self.assertEqual(stale_css, [], f"Stale CSS version in {rel}: {stale_css}")
+            self.assertEqual(stale_js, [], f"Stale JS version in {rel}: {stale_js}")
+
+    def test_spotlight_dp_B0G3PDDZ7P_matches_catalog_and_grid(self):
+        from lowprice_catalog import LOW_PRICE_ITEMS
+
+        cat_item = next((x for x in LOW_PRICE_ITEMS if x.get("code") == "dp_B0G3PDDZ7P"), None)
+        self.assertIsNotNone(cat_item)
+        self.assertEqual(float(cat_item["last_price"]), 1250.0)
+
+        idx = (SITE / "index.html").read_text(encoding="utf-8")
+        m_spot = re.search(r'<a[^>]+class="[^"]*spotlight[^"]*"[^>]*>.*?</a>', idx, flags=re.S)
+        if not m_spot:
+            m_spot = re.search(r'<div[^>]+class="[^"]*spotlight[^"]*"[^>]*>.*?</div>', idx, flags=re.S)
+        self.assertIsNotNone(m_spot, "Missing spotlight section in site/index.html")
+        spot = m_spot.group(0)
+        self.assertIn("dp_B0G3PDDZ7P", spot)
+        self.assertIn("1,250", spot)
+        self.assertNotIn("1,381", spot)
+        self.assertNotIn("1381", spot)
+
+        m_card = re.search(
+            r'<article[^>]*data-code="dp_B0G3PDDZ7P"[^>]*>.*?</article>',
+            idx,
+            flags=re.S,
+        )
+        if not m_card:
+            m_card = re.search(
+                r'<div[^>]*data-code="dp_B0G3PDDZ7P"[^>]*>.*?</div>',
+                idx,
+                flags=re.S,
+            )
+        self.assertIsNotNone(m_card, "Missing dp_B0G3PDDZ7P card in site/index.html")
+        card = m_card.group(0)
+        self.assertIn("1,250", card)
+        self.assertNotIn("1,381", card)
+        self.assertNotIn("1381", card)
 
 
 if __name__ == "__main__":

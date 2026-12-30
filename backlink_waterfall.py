@@ -39,14 +39,21 @@ _FANDOM_HUB_PATHS = (
     ("one piece", "/deals/one-piece"),
     ("luffy", "/deals/one-piece"),
     ("zoro", "/deals/one-piece"),
+    ("sanji", "/deals/one-piece"),
     ("naruto", "/deals/naruto"),
     ("itachi", "/deals/naruto"),
+    ("madara", "/deals/naruto"),
     ("jujutsu", "/deals/jujutsu-kaisen"),
     ("gojo", "/deals/jujutsu-kaisen"),
+    ("sukuna", "/deals/jujutsu-kaisen"),
     ("demon slayer", "/deals/demon-slayer"),
     ("tanjiro", "/deals/demon-slayer"),
+    ("nezuko", "/deals/demon-slayer"),
     ("attack on titan", "/deals/attack-on-titan"),
     ("levi", "/deals/attack-on-titan"),
+    ("eren", "/deals/attack-on-titan"),
+    ("mikasa", "/deals/attack-on-titan"),
+    ("desk mat", "/deals/anime-desk-setup"),
 )
 
 

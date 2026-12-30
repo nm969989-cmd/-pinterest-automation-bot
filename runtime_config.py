@@ -37,7 +37,7 @@ IFTTT_CREDITS_PER_PIN = 40  # 20 trigger + 20 action
 
 
 def _ist_now() -> datetime.datetime:
-    return datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
 
 
 def get_setting(key: str, default: str = "") -> str:
@@ -343,7 +343,7 @@ def set_anime_in_link(anime_name: str, merchant: str, url: str) -> None:
 
 
 KEY_CAT_IN_LINKS = "cat_in_links"
-VALID_MERCH_CATEGORIES = ("hoodies", "dresses", "keychains", "wall-stickers", "wall-paint")
+VALID_MERCH_CATEGORIES = ("hoodies", "dresses", "keychains", "wall-stickers", "wall-paint", "desk-setup")
 
 
 def list_cat_in_links() -> dict:

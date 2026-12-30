@@ -66,6 +66,8 @@ INVOLVE_ASIA_SHOPEE_SG_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_SG_URL', '').strip(
 INVOLVE_ASIA_SHOPEE_PH_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_PH_URL', '').strip()
 INVOLVE_ASIA_SHOPEE_ID_URL  = os.getenv('INVOLVE_ASIA_SHOPEE_ID_URL', '').strip()
 EARNKARO_IN_URL             = os.getenv('EARNKARO_IN_URL', 'https://fktr.in/9VWVvVb').strip()
+# Optional EarnKaro apparel partner Profit Links can be configured dynamically via
+# Telegram /setcat_in (slots: bewakoof, souled_store, myntra) — zero fake/hardcoded URLs.
 CUELINKS_URL                = os.getenv('CUELINKS_URL', '').strip()
 GRABCASH_URL                = os.getenv('GRABCASH_URL', 'https://grbcsh.in/f3louxs').strip()
 EXTRAPE_URL                 = os.getenv('EXTRAPE_URL', '').strip()
@@ -93,6 +95,7 @@ BRIDGE_AD_DIRECT_URL        = os.getenv('BRIDGE_AD_DIRECT_URL', '').strip()
 BRIDGE_AD_LABEL             = os.getenv('BRIDGE_AD_LABEL', 'Sponsored Anime Deals & Drops').strip()
 BRIDGE_DOWNLOAD_WAIT_SEC    = int(os.getenv('BRIDGE_DOWNLOAD_WAIT_SEC', '3'))
 TELEGRAM_PUBLIC_CHANNEL_URL = os.getenv('TELEGRAM_PUBLIC_CHANNEL_URL', '').strip()
+WHATSAPP_CHANNEL_URL        = os.getenv('WHATSAPP_CHANNEL_URL', '').strip()
 
 # Affordable Impulse-Buy Amazon Targeting & Pin Promo Footer
 AMAZON_MIN_PRICE_USD        = float(os.getenv('AMAZON_MIN_PRICE_USD', '3'))

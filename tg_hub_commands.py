@@ -262,11 +262,20 @@ def make_hub_callback_handler(is_admin_fn):
             from database import decide_deal_candidate
             res = await asyncio.to_thread(decide_deal_candidate, cand_code, "approved")
             if res.get("ok"):
-                await query.message.reply_text(
-                    f"✅ Approved &amp; published <code>{_html.escape(cand_code)}</code> to tracked_links!\n"
-                    f"Run 🌐 Build Pages Hub or ⚡ Full Sync to push it live.",
-                    parse_mode="HTML",
-                )
+                target_c = str(res.get("target_code") or cand_code)
+                replaces_c = str(res.get("replaces_code") or "")
+                if replaces_c and target_c != cand_code:
+                    msg = (
+                        f"✅ Approved &amp; replaced <code>{_html.escape(target_c)}</code> "
+                        f"(with <code>{_html.escape(cand_code)}</code>) in tracked_links!\n"
+                        f"Run 🌐 Build Pages Hub or ⚡ Full Sync to push it live."
+                    )
+                else:
+                    msg = (
+                        f"✅ Approved &amp; published <code>{_html.escape(target_c)}</code> to tracked_links!\n"
+                        f"Run 🌐 Build Pages Hub or ⚡ Full Sync to push it live."
+                    )
+                await query.message.reply_text(msg, parse_mode="HTML")
             else:
                 await query.message.reply_text(f"❌ Could not approve: {res.get('error', 'unknown')}")
             await _send_next_candidate_card(query.message)

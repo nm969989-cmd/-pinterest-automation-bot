@@ -23,9 +23,9 @@ LOW_PRICE_MAX_INR = float(os.environ.get("LOW_PRICE_MAX_INR", "2500"))
 _TO_INR_RATES = {
     "INR": 1.0,
     "USD": float(os.environ.get("USD_TO_INR_RATE", "93.70")),
-    "EUR": 100.0,
-    "GBP": 118.0,
-    "CAD": 68.0,
+    "EUR": 99.45,
+    "GBP": 118.50,
+    "CAD": 68.50,
     "JPY": 0.62,
 }
 

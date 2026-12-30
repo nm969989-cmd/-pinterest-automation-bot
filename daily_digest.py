@@ -27,14 +27,14 @@ logger = get_logger(__name__)
 _PLATFORMS = [
     "arena", "bluesky", "mastodon", "pixelfed", "raindrop",
     "freeimage", "imghippo", "wallhaven", "deviantart",
-    "imgbb", "imagekit", "imgpile", "nostr", "diigo",
+    "imgbb", "imagekit", "imgpile", "nostr", "diigo", "tumblr",
 ]
 
 
 
 def _get_ist_now() -> datetime.datetime:
     """Returns current datetime in Indian Standard Time (UTC + 5:30)."""
-    return datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
 
 
 def _country_flag(code: str) -> str:

@@ -393,13 +393,14 @@ def _post_tumblr(filename, title, description, link, public_img_url, is_stealth,
             try:
                 from backlink_waterfall import resolve_website_hub_url, format_waterfall_caption
                 hub_url = resolve_website_hub_url(anime_name)
-                _ = format_waterfall_caption("tumblr", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=is_stealth)
+                tumblr_caption = format_waterfall_caption("tumblr", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=is_stealth)
             except Exception:
                 hub_url = ""
+                tumblr_caption = title
             target_link = "" if is_stealth else (hub_url or link or pin_url)
             res = post_to_tumblr(
                 image_url=public_img_url,
-                title=title,
+                title=tumblr_caption or title,
                 link_url=target_link,
                 tags=tags,
             )

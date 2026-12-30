@@ -288,6 +288,7 @@ def _infer_merch_category(title: str) -> str:
         ("hoodies", r"\b(hoodies?|sweatshirts?|jackets?|pullovers?)\b"),
         ("dresses", r"\b(dresses?|skirts?|kimonos?|yukatas?|haori|gowns?|frocks?|cosplay|t-?shirts?|shirts?|kurtis?|sarees?)\b"),
         ("keychains", r"\b(key\s*chains?|key\s*rings?|lanyards?|charms?|pendants?|acrylic\s*stands?|badges?)\b"),
+        ("desk-setup", r"\b(mouse\s*pads?|desk\s*mats?|keyboards?|wrist\s*rests?|lamps?)\b"),
     )
     for cat, pat in rules:
         if _re.search(pat, t):
@@ -345,15 +346,17 @@ def redirect_link(code):
         anime_name        = link_data.get("anime_name", "Anime")
         title             = link_data.get("title", "Anime Merchandise")
         image_url         = link_data.get("image_url", "")
+        is_ping           = (request.args.get("ping") == "1")
 
-        # Dynamic Link Redirection & Stock Healer: hot-swaps dead/out-of-stock items in <15ms
-        try:
-            from link_healer import resolve_or_heal_link
-            target_amazon_url = resolve_or_heal_link(
-                code, fallback_anime=anime_name, fallback_title=title, current_url=target_amazon_url
-            )
-        except Exception:
-            pass
+        # Dynamic Link Redirection & Stock Healer: skip on edge ?ping=1 beacons
+        if not is_ping:
+            try:
+                from link_healer import resolve_or_heal_link
+                target_amazon_url = resolve_or_heal_link(
+                    code, fallback_anime=anime_name, fallback_title=title, current_url=target_amazon_url
+                )
+            except Exception:
+                pass
 
         # Resolve geo-targeted Amazon storefront (IN, DE, UK, CA, JP, FR -> local tag, else US)
         m_key, amz_domain, amz_tag, display_amz = _resolve_amazon_storefront(country, explicit_merchant)
@@ -418,13 +421,13 @@ def redirect_link(code):
         else:
             logger.debug(f"[Tracker] Filtered bot/crawler redirect for '{code}' (UA: {user_agent[:60]})")
 
-        if request.args.get("oos") == "1" or is_fallback_code:
+        if not is_bot and not is_flood and (request.args.get("oos") == "1" or is_fallback_code):
             try:
                 from database import record_site_event
                 record_site_event("oos_report", path=f"/r/{code}", code=code, country=country)
             except Exception:
                 pass
-        if request.args.get("ping") == "1":
+        if is_ping:
             return "", 204
 
         if merchant == "displate":
@@ -2450,7 +2453,7 @@ def api_public_gallery():
         ("imgbb_posts",     "High-Res Mirror", "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imgbb_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
         ("freeimage_posts", "High-Res Mirror", "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM freeimage_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
         ("wallhaven_posts", "Wallpaper",       "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM wallhaven_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
-        ("bluesky_posts",   "Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM bluesky_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("bluesky_posts",   "Original Art",    "SELECT filename, '' AS anime_name, image_url, post_uri, posted_at FROM bluesky_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
         ("mastodon_posts",  "Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM mastodon_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
         ("deviantart_posts","Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM deviantart_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
         ("pixelfed_posts",  "Original Art",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM pixelfed_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
@@ -2470,10 +2473,22 @@ def api_public_gallery():
                 except Exception:
                     continue
                 for r in rows:
-                    title = _clean_gallery_title(str(r[0] or ""))
+                    raw_title_or_file = str(r[0] or "")
+                    if tbl == "bluesky_posts":
+                        import os as _os_bs
+                        import re as _re_bs
+                        _stem = _os_bs.path.splitext(_os_bs.path.basename(raw_title_or_file))[0]
+                        _stem = _re_bs.sub(r"[_-]+", " ", _stem).strip()
+                        title = _clean_gallery_title(_stem)
+                    else:
+                        title = _clean_gallery_title(raw_title_or_file)
                     anime = _norm_series(str(r[1] or "Anime"))
                     img_url = str(r[2] or "").strip()
                     src_raw = str(r[3] or "").strip()
+                    if tbl == "bluesky_posts":
+                        import re as _re_bs_url
+                        _m_at = _re_bs_url.match(r"^at://([^/]+)/app\.bsky\.feed\.post/([^/]+)$", src_raw)
+                        src_raw = f"https://bsky.app/profile/{_m_at.group(1)}/post/{_m_at.group(2)}" if _m_at else ""
                     posted_at = str(r[4] or "").strip()
 
                     if tbl == "tracked_links" and (
@@ -2595,7 +2610,9 @@ def api_tracked_links():
                     "COALESCE(tl.price_currency, 'USD'), "
                     "COALESCE(tl.drop_pct, 0), "
                     "COALESCE(tl.is_lowest_30d, 0), "
-                    "tl.prev_price "
+                    "tl.prev_price, "
+                    "tl.rating, "
+                    "tl.rating_count "
                     "FROM tracked_links tl "
                     "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
                     "ON tl.code = lc.code "
@@ -2611,7 +2628,9 @@ def api_tracked_links():
                         "tl.last_price, COALESCE(tl.is_price_drop, 0), "
                         "COALESCE(lc.cnt, 0) AS click_count, "
                         "COALESCE(tl.price_currency, 'USD'), "
-                        "COALESCE(tl.drop_pct, 0), 0, tl.prev_price "
+                        "COALESCE(tl.drop_pct, 0), "
+                        "COALESCE(tl.is_lowest_30d, 0), "
+                        "tl.prev_price, NULL, NULL "
                         "FROM tracked_links tl "
                         "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
                         "ON tl.code = lc.code "
@@ -2621,13 +2640,29 @@ def api_tracked_links():
                         (limit, offset),
                     ).fetchall()
                 except Exception:
-                    rows = conn.execute(
-                        "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0, 'USD', 0, 0, NULL "
-                        "FROM tracked_links "
-                        "WHERE target_url IS NOT NULL AND target_url != '' "
-                        "ORDER BY id DESC LIMIT ? OFFSET ?",
-                        (limit, offset),
-                    ).fetchall()
+                    try:
+                        rows = conn.execute(
+                            "SELECT tl.code, tl.anime_name, tl.title, tl.target_url, tl.image_url, "
+                            "tl.last_price, COALESCE(tl.is_price_drop, 0), "
+                            "COALESCE(lc.cnt, 0) AS click_count, "
+                            "COALESCE(tl.price_currency, 'USD'), "
+                            "COALESCE(tl.drop_pct, 0), 0, tl.prev_price, NULL, NULL "
+                            "FROM tracked_links tl "
+                            "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
+                            "ON tl.code = lc.code "
+                            "WHERE tl.target_url IS NOT NULL AND tl.target_url != '' "
+                            "ORDER BY click_count DESC, COALESCE(tl.last_checked_at, '1970-01-01') ASC, tl.id DESC "
+                            "LIMIT ? OFFSET ?",
+                            (limit, offset),
+                        ).fetchall()
+                    except Exception:
+                        rows = conn.execute(
+                            "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0, 'USD', 0, 0, NULL, NULL, NULL "
+                            "FROM tracked_links "
+                            "WHERE target_url IS NOT NULL AND target_url != '' "
+                            "ORDER BY id DESC LIMIT ? OFFSET ?",
+                            (limit, offset),
+                        ).fetchall()
         links = []
         for r in rows:
             target = str(r[3] or "").strip()
@@ -2666,6 +2701,8 @@ def api_tracked_links():
                 "price_currency": str(r[8] or "USD").strip().upper() or "USD",
                 "drop_pct": float(r[9] or 0.0),
                 "is_lowest_30d": bool(r[10]),
+                "rating": float(r[12]) if (len(r) > 12 and r[12] is not None) else None,
+                "rating_count": int(r[13]) if (len(r) > 13 and r[13] is not None) else None,
                 "earnkaro_url": _ek_cat_url,
             })
         next_offset = (offset + limit) if (offset + limit) < total else 0
@@ -2901,6 +2938,7 @@ def api_sync_deals():
             "skipped": skipped,
             "price_drops": len(price_drops),
             "dead_images_cleared": dead_images_cleared,
+            "trending_saved": trending_saved,
             "warnings": len(warnings),
             "region_summary": region_summary,
         }), 200
@@ -3059,8 +3097,9 @@ def api_restore_backup():
                     cur = conn.execute(
                         "INSERT OR IGNORE INTO tracked_links "
                         "(code, target_url, anime_name, title, image_url, last_price, prev_price, "
-                        "is_price_drop, drop_pct, price_currency) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "is_price_drop, drop_pct, is_lowest_30d, is_healed, heal_count, "
+                        "last_checked_at, price_updated_at, price_currency) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             code,
                             target,
@@ -3071,21 +3110,46 @@ def api_restore_backup():
                             item.get("prev_price"),
                             int(bool(item.get("is_price_drop"))),
                             float(item.get("drop_pct") or 0),
+                            int(bool(item.get("is_lowest_30d"))),
+                            int(bool(item.get("is_healed"))),
+                            int(item.get("heal_count") or 0),
+                            item.get("last_checked_at"),
+                            item.get("price_updated_at"),
                             str(item.get("price_currency") or "").strip().upper()[:8],
                         ),
                     )
                 except Exception:
-                    cur = conn.execute(
-                        "INSERT OR IGNORE INTO tracked_links (code, target_url, anime_name, title, image_url) "
-                        "VALUES (?, ?, ?, ?, ?)",
-                        (
-                            code,
-                            target,
-                            str(item.get("anime_name") or "Anime").strip()[:80],
-                            str(item.get("title") or "Anime Merch").strip()[:160],
-                            str(item.get("image_url") or "").strip(),
-                        ),
-                    )
+                    try:
+                        cur = conn.execute(
+                            "INSERT OR IGNORE INTO tracked_links "
+                            "(code, target_url, anime_name, title, image_url, last_price, prev_price, "
+                            "is_price_drop, drop_pct, price_currency) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (
+                                code,
+                                target,
+                                str(item.get("anime_name") or "Anime").strip()[:80],
+                                str(item.get("title") or "Anime Merch").strip()[:160],
+                                str(item.get("image_url") or "").strip(),
+                                item.get("last_price"),
+                                item.get("prev_price"),
+                                int(bool(item.get("is_price_drop"))),
+                                float(item.get("drop_pct") or 0),
+                                str(item.get("price_currency") or "").strip().upper()[:8],
+                            ),
+                        )
+                    except Exception:
+                        cur = conn.execute(
+                            "INSERT OR IGNORE INTO tracked_links (code, target_url, anime_name, title, image_url) "
+                            "VALUES (?, ?, ?, ?, ?)",
+                            (
+                                code,
+                                target,
+                                str(item.get("anime_name") or "Anime").strip()[:80],
+                                str(item.get("title") or "Anime Merch").strip()[:160],
+                                str(item.get("image_url") or "").strip(),
+                            ),
+                        )
                 if cur.rowcount and cur.rowcount > 0:
                     restored_links += 1
 
@@ -3102,22 +3166,41 @@ def api_restore_backup():
                 ).fetchone()
                 if exists:
                     continue
-                conn.execute(
-                    "INSERT INTO link_clicks (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename, clicked_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        code,
-                        str(cl.get("anime_name") or ""),
-                        str(cl.get("title") or ""),
-                        str(cl.get("user_agent") or ""),
-                        str(cl.get("referrer") or ""),
-                        str(cl.get("merchant") or "amazon"),
-                        str(cl.get("country") or ""),
-                        str(cl.get("image_url") or ""),
-                        str(cl.get("image_filename") or ""),
-                        clicked_at,
-                    ),
-                )
+                try:
+                    conn.execute(
+                        "INSERT INTO link_clicks (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename, click_source, clicked_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            code,
+                            str(cl.get("anime_name") or ""),
+                            str(cl.get("title") or ""),
+                            str(cl.get("user_agent") or ""),
+                            str(cl.get("referrer") or ""),
+                            str(cl.get("merchant") or "amazon"),
+                            str(cl.get("country") or ""),
+                            str(cl.get("image_url") or ""),
+                            str(cl.get("image_filename") or ""),
+                            str(cl.get("click_source") or ""),
+                            clicked_at,
+                        ),
+                    )
+                except Exception:
+                    conn.execute(
+                        "INSERT INTO link_clicks (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename, clicked_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            code,
+                            str(cl.get("anime_name") or ""),
+                            str(cl.get("title") or ""),
+                            str(cl.get("user_agent") or ""),
+                            str(cl.get("referrer") or ""),
+                            str(cl.get("merchant") or "amazon"),
+                            str(cl.get("country") or ""),
+                            str(cl.get("image_url") or ""),
+                            str(cl.get("image_filename") or ""),
+                            clicked_at,
+                        ),
+                    )
                 restored_clicks += 1
 
             for m in meta[:200]:

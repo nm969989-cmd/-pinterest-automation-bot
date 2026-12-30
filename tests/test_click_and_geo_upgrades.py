@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import config
 import database
 import keep_alive
+import routes_hub
 import telegram_bot
 
 
@@ -165,7 +166,7 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             "image_url": "https://m.media-amazon.com/images/I/612roRv4a1L.jpg",
         }
         mock_conn = MagicMock()
-        mock_conn.__enter__.return_value.execute.return_value.fetchone.return_value = (14.99, "USD")
+        mock_conn.__enter__.return_value.execute.return_value.fetchone.return_value = (14.99, None, 0.0, "USD")
         with patch("database.get_tracked_link_data", return_value=us_item), \
              patch("database._get_conn", return_value=mock_conn), \
              patch("link_healer.resolve_or_heal_link", return_value=us_item["target_url"]), \
@@ -197,6 +198,9 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
                 "USD",
                 22.5,
                 1,
+                50.95,
+                4.5,
+                42,
             )
         ]
         with patch("database._get_conn", return_value=mock_conn), \
@@ -209,6 +213,9 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             self.assertEqual(item["price_currency"], "USD")
             self.assertEqual(item["drop_pct"], 22.5)
             self.assertTrue(item["is_lowest_30d"])
+            self.assertEqual(item["prev_price"], 50.95)
+            self.assertEqual(item["rating"], 4.5)
+            self.assertEqual(item["rating_count"], 42)
 
     def test_api_public_gallery_filters_telegram_dedupes_and_sets_headers(self):
         def _fake_exec(sql):
@@ -244,7 +251,7 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             self.assertEqual(item["anime_name"], "Jujutsu Kaisen")
             self.assertIn("/r/dp_GOJO123456", item["merch_url"])
             labels = {s["label"] for s in item["sources"]}
-            self.assertEqual(labels, {"ImageKit CDN", "ImgBB CDN", "Product Page"})
+            self.assertEqual(labels, {"Wallpaper", "High-Res Mirror", "Product Page"})
             self.assertNotIn("api.telegram.org", str(data))
 
     def test_r_ping_returns_204(self):
@@ -297,7 +304,7 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             "image_url": "https://m.media-amazon.com/images/I/41c0tJyHX3L._SY445_SX342_QL70_ML2_.jpg",
         }
         mock_conn = MagicMock()
-        mock_conn.__enter__.return_value.execute.return_value.fetchone.return_value = (1381.0, "INR")
+        mock_conn.__enter__.return_value.execute.return_value.fetchone.return_value = (1250.0, 2499.0, 50.0, "INR")
         with patch("database.get_tracked_link_data", return_value=in_item), \
              patch("database._get_conn", return_value=mock_conn), \
              patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
@@ -327,17 +334,31 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             self.assertEqual(resp.get_data(), b"")
 
     def test_api_platform_status_returns_200_without_secrets(self):
+        def _fake_exec(sql):
+            res = MagicMock()
+            if "FROM tracked_links" in sql:
+                res.fetchall.return_value = [("dp_B0G3PDDZ7P",), ("dp_B0C3H8LDQR",)]
+            elif "FROM deal_candidates" in sql:
+                res.fetchone.return_value = (3,)
+            elif "FROM link_clicks" in sql:
+                res.fetchone.return_value = ("2026-12-30 12:00:00",)
+            else:
+                res.fetchone.return_value = (0,)
+                res.fetchall.return_value = []
+            return res
+
         mock_conn = MagicMock()
-        cur = mock_conn.__enter__.return_value
-        cur.execute.return_value.fetchone.return_value = (15,)
+        mock_conn.__enter__.return_value.execute.side_effect = _fake_exec
         with patch("database._get_conn", return_value=mock_conn), \
-             patch("database.get_clicks_24h_by_source", return_value={"cf": 4, "pin": 2, "tg": 1, "web": 0}):
+             patch("database.get_clicks_24h_by_source", return_value={"cf": 4, "pin": 2, "tg": 1, "web": 0}), \
+             patch("database.get_site_monitoring_stats", return_value={}):
             resp = self.client.get("/api/platform_status")
             self.assertEqual(resp.status_code, 200)
             data = resp.get_json()
             self.assertTrue(data["ok"])
-            self.assertIn("deals_total", data)
-            self.assertIn("pending_candidates", data)
+            self.assertEqual(data["deals_total"], 2)
+            self.assertEqual(data["deal_codes"], ["dp_B0G3PDDZ7P", "dp_B0C3H8LDQR"])
+            self.assertEqual(data["pending_candidates"], 3)
             self.assertIn("clicks_24h_by_source", data)
             raw = str(data).lower()
             self.assertNotIn("token", raw)
@@ -345,7 +366,7 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             self.assertNotIn("api_key", raw)
 
     def test_api_candidates_rejects_over_budget_and_excluded_codes(self):
-        with patch.object(keep_alive, "_check_sync_auth", return_value=(True, None)), \
+        with patch.object(routes_hub.hub_bp, "_check_sync_auth", return_value=(True, None)), \
              patch("database.get_tracked_link_data", return_value=None):
             r_over = self.client.post(
                 "/api/candidates",
@@ -370,6 +391,134 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
                 },
             )
             self.assertEqual(r_excl.status_code, 400)
+
+
+class TestPass22HardeningFixes(unittest.TestCase):
+    def setUp(self):
+        self.client = keep_alive.app.test_client()
+        routes_hub._SITE_EVENT_RATE.clear()
+        self.addCleanup(routes_hub._SITE_EVENT_RATE.clear)
+
+    def test_r_ping_short_circuits_before_resolve_or_heal(self):
+        in_item = {
+            "target_url": "https://www.amazon.in/dp/B09TEST123?tag=animeasthet06-21",
+            "anime_name": "Naruto",
+            "title": "Naruto Action Figure",
+            "image_url": "",
+        }
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("database.record_link_click"), \
+             patch("database.count_clicks_today", return_value=1), \
+             patch("link_healer.resolve_or_heal_link") as mock_heal, \
+             patch.object(config, "BRIDGE_MODE_ENABLED", True), \
+             patch.object(config, "CLICK_NOTIFICATION", False):
+            resp = self.client.get(
+                "/r/dp_B09TEST123?m=amazon_in&ping=1&src=cf",
+                headers={"CF-IPCountry": "IN"},
+            )
+            self.assertEqual(resp.status_code, 204)
+            self.assertEqual(resp.get_data(), b"")
+            mock_heal.assert_not_called()
+
+    def test_api_site_event_rate_limits_blank_visitor_key(self):
+        with patch("database.record_site_event") as mock_rec:
+            for _ in range(65):
+                resp = self.client.post(
+                    "/api/site_event",
+                    json={"event_type": "pageview", "path": "/", "visitor_key": "   "},
+                )
+                self.assertEqual(resp.status_code, 204)
+            self.assertIn("anon", routes_hub._SITE_EVENT_RATE)
+            self.assertEqual(mock_rec.call_count, 60)
+
+    def test_oos_report_skipped_when_bot_or_flood(self):
+        in_item = {
+            "target_url": "https://www.amazon.in/dp/B09TEST123?tag=animeasthet06-21",
+            "anime_name": "Naruto",
+            "title": "Naruto Action Figure",
+            "image_url": "",
+        }
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
+             patch("database.record_link_click"), \
+             patch("database.count_clicks_today", return_value=1), \
+             patch("database.record_site_event") as mock_ev, \
+             patch("pinterest_analytics.is_bot_user_agent", return_value=True), \
+             patch.object(keep_alive, "_is_ip_rate_limited", return_value=False), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", False), \
+             patch.object(config, "CLICK_NOTIFICATION", False):
+            resp = self.client.get("/r/dp_B09TEST123?oos=1", headers={"CF-IPCountry": "IN"})
+            self.assertEqual(resp.status_code, 302)
+            mock_ev.assert_not_called()
+
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
+             patch("database.record_link_click"), \
+             patch("database.count_clicks_today", return_value=1), \
+             patch("database.record_site_event") as mock_ev, \
+             patch("pinterest_analytics.is_bot_user_agent", return_value=False), \
+             patch.object(keep_alive, "_is_ip_rate_limited", return_value=True), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", False), \
+             patch.object(config, "CLICK_NOTIFICATION", False):
+            resp = self.client.get("/r/dp_B09TEST123?oos=1", headers={"CF-IPCountry": "IN"})
+            self.assertEqual(resp.status_code, 302)
+            mock_ev.assert_not_called()
+
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
+             patch("database.record_link_click"), \
+             patch("database.count_clicks_today", return_value=1), \
+             patch("database.record_site_event") as mock_ev, \
+             patch("pinterest_analytics.is_bot_user_agent", return_value=False), \
+             patch.object(keep_alive, "_is_ip_rate_limited", return_value=False), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", False), \
+             patch.object(config, "CLICK_NOTIFICATION", False):
+            resp = self.client.get("/r/dp_B09TEST123?oos=1", headers={"CF-IPCountry": "IN"})
+            self.assertEqual(resp.status_code, 302)
+            mock_ev.assert_called_once()
+
+    def test_api_public_gallery_bluesky_posts_queries_valid_columns(self):
+        executed_sql = []
+
+        def _fake_exec(sql):
+            executed_sql.append(sql)
+            res = MagicMock()
+            if "FROM bluesky_posts" in sql:
+                res.fetchall.return_value = [
+                    (
+                        "gojo_4k_wallpaper.png",
+                        "",
+                        "https://cdn.bsky.app/img/feed_fullsize/gojo.jpg",
+                        "at://did:plc:abc123/app.bsky.feed.post/xyz789",
+                        "2026-12-30T10:00:00Z",
+                    ),
+                ]
+            else:
+                res.fetchall.return_value = []
+            return res
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__.return_value.execute.side_effect = _fake_exec
+        with patch("database._get_conn", return_value=mock_conn):
+            resp = self.client.get("/api/public_gallery?limit=10&offset=0")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertTrue(data["ok"])
+
+        bsky_sqls = [s for s in executed_sql if "FROM bluesky_posts" in s]
+        self.assertEqual(len(bsky_sqls), 1)
+        bsky_sql = bsky_sqls[0]
+        for col in ("filename", "image_url", "post_uri", "posted_at"):
+            self.assertIn(col, bsky_sql)
+        self.assertNotIn("SELECT title,", bsky_sql)
+        self.assertNotIn("post_url", bsky_sql)
+        self.assertEqual(data["total"], 1)
+        bsky_item = data["items"][0]
+        self.assertEqual(bsky_item["title"], "gojo 4k wallpaper")
+        self.assertEqual(
+            bsky_item["sources"],
+            [{"label": "Original Art", "url": "https://bsky.app/profile/did:plc:abc123/post/xyz789"}],
+        )
 
 
 if __name__ == "__main__":

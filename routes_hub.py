@@ -62,14 +62,17 @@ def api_candidates():
         return jsonify({"ok": False, "error": "target_url must be a direct amazon.in/dp/ or amazon.com/dp/ URL"}), 400
 
     price_cur = str(payload.get("price_currency") or "INR").strip().upper()
-    rates_inr = {"INR": 1.0, "USD": 93.70, "EUR": 99.45, "GBP": 118.50, "CAD": 68.50, "JPY": 0.62}
+    try:
+        from lowprice_catalog import FX_RATES_INR as rates_inr
+    except Exception:
+        rates_inr = {"INR": 1.0, "USD": 93.70, "EUR": 99.45, "GBP": 118.50, "CAD": 68.50, "JPY": 0.62}
     raw_price = payload.get("last_price")
     if raw_price not in (None, ""):
         try:
             p_num = float(raw_price)
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "invalid last_price"}), 400
-        est_inr = p_num * rates_inr.get(price_cur, 93.70)
+        est_inr = p_num * rates_inr.get(price_cur, rates_inr.get("USD", 93.70))
         if est_inr > 2500.0:
             return jsonify({"ok": False, "error": f"over budget ({est_inr:.0f} INR > 2500 INR)"}), 400
 
@@ -102,25 +105,34 @@ def api_site_event():
     """
     Privacy-friendly anonymous website event intake (called by Cloudflare Pages /api/event).
     Stores pageview, search, zero_search, buy_click, or oos_report with zero raw IP/PII.
-    Applies an in-memory per-visitor_key cap (30 events / 60s).
+    Applies payload size cap (<= 4096 bytes) and an in-memory rate limit:
+    30 events / 60s per visitor_key, or 60 events / 60s for the shared 'anon' bucket.
     """
+    if (request.content_length or 0) > 4096:
+        return "", 413
+    raw_body = request.get_data(cache=True, as_text=False) or b""
+    if len(raw_body) > 4096:
+        return "", 413
     payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return "", 204
     ev = str(payload.get("event_type") or "").strip().lower()
     if ev not in ("pageview", "search", "zero_search", "buy_click", "oos_report"):
         return "", 204
     vkey = str(payload.get("visitor_key") or "").strip()[:16]
-    if vkey:
-        now_t = time.monotonic()
-        with _SITE_EVENT_RATE_LOCK:
-            bucket = [t for t in _SITE_EVENT_RATE.get(vkey, []) if now_t - t < 60.0]
-            if len(bucket) >= 30:
-                return "", 204
-            bucket.append(now_t)
-            _SITE_EVENT_RATE[vkey] = bucket
-            if len(_SITE_EVENT_RATE) > 2000:
-                stale = [k for k, v in _SITE_EVENT_RATE.items() if not v or now_t - v[-1] >= 60.0]
-                for k in stale[:1000]:
-                    _SITE_EVENT_RATE.pop(k, None)
+    rate_key = vkey or "anon"
+    rate_cap = 30 if vkey else 60
+    now_t = time.monotonic()
+    with _SITE_EVENT_RATE_LOCK:
+        bucket = [t for t in _SITE_EVENT_RATE.get(rate_key, []) if now_t - t < 60.0]
+        if len(bucket) >= rate_cap:
+            return "", 204
+        bucket.append(now_t)
+        _SITE_EVENT_RATE[rate_key] = bucket
+        if len(_SITE_EVENT_RATE) > 2000:
+            stale = [k for k, v in _SITE_EVENT_RATE.items() if not v or now_t - v[-1] >= 60.0]
+            for k in stale[:1000]:
+                _SITE_EVENT_RATE.pop(k, None)
     try:
         from database import record_site_event
         record_site_event(

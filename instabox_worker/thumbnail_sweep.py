@@ -101,7 +101,13 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
         code = str(row.get("code") or "").strip()
         url = str(row.get("target_url") or "").strip()
         if code and ("amazon.in/dp/" in url.lower() or "amazon.com/dp/" in url.lower()):
-            targets.append((code, url))
+            targets.append({
+                "code": code,
+                "url": url,
+                "anime_name": str(row.get("anime") or row.get("anime_name") or "").strip(),
+                "title": str(row.get("title") or "").strip(),
+                "category": str(row.get("category") or "").strip(),
+            })
             if len(targets) >= limit:
                 break
 
@@ -123,7 +129,9 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
             "**/*",
             lambda rt: rt.abort() if rt.request.resource_type in ("image", "media", "font") else rt.continue_(),
         )
-        for code, url in targets:
+        for tgt in targets:
+            code = tgt["code"]
+            url = tgt["url"]
             try:
                 resp = page.goto(url, wait_until="domcontentloaded", timeout=15000)
                 status = resp.status if resp else 0
@@ -134,10 +142,24 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
                     print(f"[WARN] CAPTCHA encountered on {code} — stopping ASIN 404/OOS check early.")
                     break
                 if status == 404 or any(m in combined for m in DEAD_ASIN_MARKERS):
-                    dead_asins.append({"code": code, "url": url, "reason": "404"})
+                    dead_asins.append({
+                        "code": code,
+                        "url": url,
+                        "anime_name": tgt["anime_name"],
+                        "title": tgt["title"],
+                        "category": tgt["category"],
+                        "reason": "404",
+                    })
                     print(f"[DEAD_ASIN] {code} 404")
                 elif any(m in combined for m in OOS_ASIN_MARKERS):
-                    oos_asins.append({"code": code, "url": url, "reason": "oos"})
+                    oos_asins.append({
+                        "code": code,
+                        "url": url,
+                        "anime_name": tgt["anime_name"],
+                        "title": tgt["title"],
+                        "category": tgt["category"],
+                        "reason": "oos",
+                    })
                     print(f"[OOS_ASIN] {code} currently_unavailable")
             except Exception as exc:
                 print(f"[WARN] ASIN check failed for {code}: {exc}")
@@ -162,7 +184,7 @@ def find_replacement_candidates(
     if not dead_or_oos_items or not base_url or not sync_token:
         return 0
     staged = 0
-    tag_in = (os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
+    tag_in = (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
     ctx = browser.new_context(
         viewport={"width": 1280, "height": 800},
         user_agent="Mozilla/5.0 (X11; Linux x86_64) InstaBox-ReplaceFinder/1.0",
@@ -173,7 +195,17 @@ def find_replacement_candidates(
             old_code = str(item.get("code") or "").strip()
             if not old_code:
                 continue
-            q = f"{item.get('anime_name') or 'anime'} {item.get('title') or 'merch'}".strip()[:60]
+            item_anime = str(item.get("anime_name") or "").strip()
+            item_title = str(item.get("title") or "").strip()
+            item_cat = str(item.get("category") or "").replace("-", " ").strip()
+            q_parts = []
+            if item_anime and item_anime.lower() not in ("anime", "general", "unknown"):
+                q_parts.append(item_anime)
+            if item_title and item_title.lower() not in ("anime merch", "anime merchandise", "anime product"):
+                q_parts.append(item_title)
+            elif item_cat:
+                q_parts.append(item_cat)
+            q = " ".join(q_parts).strip()[:60] or "anime merch"
             s_url = f"https://www.amazon.in/s?k={urllib.parse.quote_plus(q)}"
             try:
                 page.goto(s_url, wait_until="domcontentloaded", timeout=15000)
@@ -190,15 +222,18 @@ def find_replacement_candidates(
                             const img = c.querySelector('img.s-image');
                             const titleEl = c.querySelector('h2 span');
                             const priceEl = c.querySelector('.a-price .a-offscreen');
+                            const mrpEl = c.querySelector('.a-price.a-text-price .a-offscreen');
                             if (!img || !titleEl || !priceEl) continue;
                             const priceTxt = (priceEl.textContent || '').replace(/[^0-9.]/g, '');
                             const p = parseFloat(priceTxt);
                             if (!p || p < 89 || p > 2500) continue;
+                            const mrp = mrpEl ? parseFloat((mrpEl.textContent || '').replace(/[^0-9.]/g, '')) : null;
                             return {
                                 asin,
                                 title: (titleEl.textContent || '').trim().slice(0, 120),
                                 img: img.getAttribute('src') || '',
                                 price: p,
+                                mrp: (mrp && mrp > p) ? mrp : null,
                             };
                         }
                         return null;
@@ -214,11 +249,12 @@ def find_replacement_candidates(
                     "code": new_code,
                     "replaces_code": old_code,
                     "target_url": f"https://www.amazon.in/dp/{new_asin}?tag={tag_in}&linkCode=ogi&th=1&psc=1",
-                    "anime_name": str(item.get("anime_name") or "Anime"),
-                    "title": str(found.get("title") or "Anime Merch"),
+                    "anime_name": item_anime or "Anime",
+                    "title": str(found.get("title") or item_title or "Anime Merch"),
                     "category": str(item.get("category") or ""),
                     "image_url": str(found["img"]),
                     "last_price": float(found["price"]),
+                    "prev_price": float(found["mrp"]) if found.get("mrp") else None,
                     "price_currency": "INR",
                     "source": "instabox_replace",
                 }
@@ -356,7 +392,7 @@ def find_demand_candidates(
     except ImportError as e:
         return {"ok": False, "query": clean_q, "staged": 0, "error": f"playwright unavailable: {e}"}
 
-    tag_in = (os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
+    tag_in = (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
     staged = 0
     seen: set[str] = set()
     with sync_playwright() as p:

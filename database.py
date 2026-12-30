@@ -33,7 +33,7 @@ def _get_conn(timeout: float = 60.0):
                 conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
                 conn.execute("PRAGMA synchronous = NORMAL")
                 conn.execute("PRAGMA temp_store = MEMORY")
-                conn.execute("PRAGMA cache_size = -64000")
+                conn.execute("PRAGMA cache_size = -8000")
                 break
             except sqlite3.OperationalError as e:
                 if attempt < 4 and ("locked" in str(e).lower() or "busy" in str(e).lower()):
@@ -185,6 +185,8 @@ def init_db():
             "is_lowest_30d INTEGER DEFAULT 0",
             "price_currency TEXT DEFAULT ''",
             "price_updated_at TIMESTAMP",
+            "rating REAL",
+            "rating_count INTEGER",
         ]:
             try:
                 conn.execute(f"ALTER TABLE tracked_links ADD COLUMN {col}")
@@ -227,6 +229,11 @@ def init_db():
             conn.execute("ALTER TABLE deal_candidates ADD COLUMN replaces_code TEXT DEFAULT ''")
         except Exception:
             pass
+        for _dc_col in ("rating REAL", "rating_count INTEGER"):
+            try:
+                conn.execute(f"ALTER TABLE deal_candidates ADD COLUMN {_dc_col}")
+            except Exception:
+                pass
 
         # ── Anonymous Website Monitoring Events (Zero Cookies / Zero PII) ────
         conn.execute("""
@@ -740,7 +747,7 @@ def get_arena_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Are.na posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM arena_posts
@@ -767,7 +774,7 @@ def get_bluesky_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Bluesky posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM bluesky_posts
@@ -841,7 +848,7 @@ def get_raindrop_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Raindrop.io posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM raindrop_posts
@@ -892,7 +899,7 @@ def get_mastodon_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Mastodon posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM mastodon_posts
@@ -945,7 +952,7 @@ def get_pixelfed_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Pixelfed posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM pixelfed_posts
@@ -994,7 +1001,7 @@ def get_deviantart_stats(today_str: str = None) -> dict:
     """Returns today's and all-time DeviantArt posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM deviantart_posts
@@ -1042,7 +1049,7 @@ def get_nostr_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Nostr posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM nostr_posts
@@ -1112,7 +1119,7 @@ def get_tumblr_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Tumblr cross-posting statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM tumblr_posts
@@ -1138,7 +1145,7 @@ def get_diigo_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Diigo bookmarking statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM diigo_posts
@@ -1191,7 +1198,7 @@ def get_imgbb_stats(today_str: str = None) -> dict:
     """Returns today's and all-time ImgBB upload statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM imgbb_posts
@@ -1242,7 +1249,7 @@ def get_imagekit_stats(today_str: str = None) -> dict:
     """Returns today's and all-time ImageKit upload statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM imagekit_posts
@@ -1293,7 +1300,7 @@ def get_imgpile_stats(today_str: str = None) -> dict:
     """Returns today's and all-time ImgPile upload statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM imgpile_posts
@@ -1320,7 +1327,7 @@ def get_multi_platform_stats(today_str: str = None) -> dict:
     """Returns an aggregated snapshot of all platforms (Pinterest, Are.na, Bluesky, Raindrop, Mastodon, Pixelfed, Freeimage, Imghippo, Wallhaven, DeviantArt, ImgBB, ImageKit)."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     
     pins_today = get_today_uploads(today_str)
     all_time_pins = get_all_time_stats()
@@ -1389,7 +1396,7 @@ def get_freeimage_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Freeimage.host upload statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM freeimage_posts
@@ -1442,7 +1449,7 @@ def get_imghippo_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Imghippo upload statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM imghippo_posts
@@ -1493,7 +1500,7 @@ def get_wallhaven_stats(today_str: str = None) -> dict:
     """Returns today's and all-time Wallhaven upload statistics."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         today_count = conn.execute("""
             SELECT COUNT(*) FROM wallhaven_posts
@@ -2069,7 +2076,7 @@ def get_today_uploads(today_str: str = None) -> list:
     if not today_str:
         # Compute IST date inline to avoid circular imports
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         rows = conn.execute("""
             SELECT title, anime_name, image_url, uploaded_at
@@ -3083,6 +3090,8 @@ def upsert_deal_candidate(data: dict) -> bool:
         drop_pct = round(((prev_price - last_price) / prev_price) * 100.0, 1)
     price_currency = str(data.get("price_currency") or "INR").strip().upper()[:8]
     source = str(data.get("source") or "instabox").strip()[:40]
+    rating = float(data["rating"]) if data.get("rating") not in (None, "") else None
+    rating_count = int(data["rating_count"]) if data.get("rating_count") not in (None, "") else None
     replaces_code = str(data.get("replaces_code") or "").strip()[:64]
     with _get_conn() as conn:
         try:
@@ -3090,8 +3099,9 @@ def upsert_deal_candidate(data: dict) -> bool:
                 """
                 INSERT INTO deal_candidates
                   (code, target_url, anime_name, title, category, image_url,
-                   last_price, prev_price, drop_pct, price_currency, source, replaces_code, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                   last_price, prev_price, drop_pct, price_currency, source, replaces_code,
+                   rating, rating_count, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
                 ON CONFLICT(code) DO UPDATE SET
                   target_url = excluded.target_url,
                   anime_name = excluded.anime_name,
@@ -3103,27 +3113,57 @@ def upsert_deal_candidate(data: dict) -> bool:
                   drop_pct = excluded.drop_pct,
                   price_currency = excluded.price_currency,
                   source = excluded.source,
-                  replaces_code = excluded.replaces_code
+                  replaces_code = excluded.replaces_code,
+                  rating = excluded.rating,
+                  rating_count = excluded.rating_count
                 WHERE deal_candidates.status = 'pending'
                 """,
                 (
                     code, target_url, anime_name, title, category, image_url,
                     last_price, prev_price, drop_pct, price_currency, source, replaces_code,
+                    rating, rating_count,
                 ),
             )
         except Exception:
-            conn.execute(
-                """
-                INSERT INTO deal_candidates
-                  (code, target_url, anime_name, title, category, image_url,
-                   last_price, prev_price, drop_pct, price_currency, source, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-                """,
-                (
-                    code, target_url, anime_name, title, category, image_url,
-                    last_price, prev_price, drop_pct, price_currency, source,
-                ),
-            )
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO deal_candidates
+                      (code, target_url, anime_name, title, category, image_url,
+                       last_price, prev_price, drop_pct, price_currency, source, replaces_code, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                    ON CONFLICT(code) DO UPDATE SET
+                      target_url = excluded.target_url,
+                      anime_name = excluded.anime_name,
+                      title = excluded.title,
+                      category = excluded.category,
+                      image_url = excluded.image_url,
+                      last_price = excluded.last_price,
+                      prev_price = excluded.prev_price,
+                      drop_pct = excluded.drop_pct,
+                      price_currency = excluded.price_currency,
+                      source = excluded.source,
+                      replaces_code = excluded.replaces_code
+                    WHERE deal_candidates.status = 'pending'
+                    """,
+                    (
+                        code, target_url, anime_name, title, category, image_url,
+                        last_price, prev_price, drop_pct, price_currency, source, replaces_code,
+                    ),
+                )
+            except Exception:
+                conn.execute(
+                    """
+                    INSERT INTO deal_candidates
+                      (code, target_url, anime_name, title, category, image_url,
+                       last_price, prev_price, drop_pct, price_currency, source, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                    """,
+                    (
+                        code, target_url, anime_name, title, category, image_url,
+                        last_price, prev_price, drop_pct, price_currency, source,
+                    ),
+                )
         conn.commit()
     return True
 
@@ -3138,18 +3178,27 @@ def get_deal_candidate(code: str) -> dict | None:
             r = conn.execute(
                 "SELECT code, target_url, anime_name, title, category, image_url, "
                 "last_price, prev_price, drop_pct, price_currency, source, status, "
-                "created_at, decided_at, COALESCE(replaces_code, '') "
+                "created_at, decided_at, COALESCE(replaces_code, ''), rating, rating_count "
                 "FROM deal_candidates WHERE code = ?",
                 (c,),
             ).fetchone()
         except Exception:
-            r = conn.execute(
-                "SELECT code, target_url, anime_name, title, category, image_url, "
-                "last_price, prev_price, drop_pct, price_currency, source, status, "
-                "created_at, decided_at, '' "
-                "FROM deal_candidates WHERE code = ?",
-                (c,),
-            ).fetchone()
+            try:
+                r = conn.execute(
+                    "SELECT code, target_url, anime_name, title, category, image_url, "
+                    "last_price, prev_price, drop_pct, price_currency, source, status, "
+                    "created_at, decided_at, COALESCE(replaces_code, ''), NULL, NULL "
+                    "FROM deal_candidates WHERE code = ?",
+                    (c,),
+                ).fetchone()
+            except Exception:
+                r = conn.execute(
+                    "SELECT code, target_url, anime_name, title, category, image_url, "
+                    "last_price, prev_price, drop_pct, price_currency, source, status, "
+                    "created_at, decided_at, '', NULL, NULL "
+                    "FROM deal_candidates WHERE code = ?",
+                    (c,),
+                ).fetchone()
     if not r:
         return None
     return {
@@ -3159,6 +3208,8 @@ def get_deal_candidate(code: str) -> dict | None:
         "source": r[10] or "instabox", "status": r[11] or "pending",
         "created_at": str(r[12] or ""), "decided_at": str(r[13] or ""),
         "replaces_code": str(r[14] or ""),
+        "rating": float(r[15]) if (len(r) > 15 and r[15] is not None) else None,
+        "rating_count": int(r[16]) if (len(r) > 16 and r[16] is not None) else None,
     }
 
 
@@ -3208,8 +3259,9 @@ def decide_deal_candidate(code: str, status: str) -> dict:
                     """
                     INSERT INTO tracked_links
                       (code, target_url, anime_name, title, image_url,
-                       last_price, prev_price, drop_pct, is_price_drop, price_currency)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       last_price, prev_price, drop_pct, is_price_drop, price_currency,
+                       rating, rating_count)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(code) DO UPDATE SET
                       target_url = excluded.target_url,
                       anime_name = excluded.anime_name,
@@ -3219,23 +3271,51 @@ def decide_deal_candidate(code: str, status: str) -> dict:
                       prev_price = excluded.prev_price,
                       drop_pct = excluded.drop_pct,
                       is_price_drop = excluded.is_price_drop,
-                      price_currency = excluded.price_currency
+                      price_currency = excluded.price_currency,
+                      rating = COALESCE(excluded.rating, tracked_links.rating),
+                      rating_count = COALESCE(excluded.rating_count, tracked_links.rating_count)
                     """,
                     (
                         target_code, cand["target_url"], cand["anime_name"], cand["title"],
                         cand["image_url"], cand["last_price"], cand["prev_price"],
                         cand["drop_pct"], is_drop, cand["price_currency"],
+                        cand.get("rating"), cand.get("rating_count"),
                     ),
                 )
             except Exception:
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO tracked_links
-                      (code, target_url, anime_name, title, image_url)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (target_code, cand["target_url"], cand["anime_name"], cand["title"], cand["image_url"]),
-                )
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO tracked_links
+                          (code, target_url, anime_name, title, image_url,
+                           last_price, prev_price, drop_pct, is_price_drop, price_currency)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(code) DO UPDATE SET
+                          target_url = excluded.target_url,
+                          anime_name = excluded.anime_name,
+                          title = excluded.title,
+                          image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE tracked_links.image_url END,
+                          last_price = excluded.last_price,
+                          prev_price = excluded.prev_price,
+                          drop_pct = excluded.drop_pct,
+                          is_price_drop = excluded.is_price_drop,
+                          price_currency = excluded.price_currency
+                        """,
+                        (
+                            target_code, cand["target_url"], cand["anime_name"], cand["title"],
+                            cand["image_url"], cand["last_price"], cand["prev_price"],
+                            cand["drop_pct"], is_drop, cand["price_currency"],
+                        ),
+                    )
+                except Exception:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO tracked_links
+                          (code, target_url, anime_name, title, image_url)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (target_code, cand["target_url"], cand["anime_name"], cand["title"], cand["image_url"]),
+                    )
         conn.execute(
             "UPDATE deal_candidates SET status = ?, decided_at = CURRENT_TIMESTAMP WHERE code = ?",
             (st, c),
@@ -3270,7 +3350,7 @@ def get_click_stats() -> dict:
 
         week_clicks = conn.execute("""
             SELECT COUNT(*) FROM link_clicks
-            WHERE clicked_at >= date('now', '-6 days')
+            WHERE date(clicked_at, '+5 hours', '+30 minutes') >= date('now', '+5 hours', '+30 minutes', '-6 days')
         """).fetchone()[0]
 
         total_clicks = conn.execute("""
@@ -3336,9 +3416,14 @@ def get_click_stats() -> dict:
     est_orders_max = max(1 if week_clicks >= 5 else 0, int(week_clicks * 0.05))
     est_revenue_usd_min = round(est_orders_min * 1.5, 2)
     est_revenue_usd_max = round(est_orders_max * 3.5, 2)
-    # INR reference (1 USD ~ 84 INR)
-    est_revenue_min = int(est_revenue_usd_min * 84)
-    est_revenue_max = int(est_revenue_usd_max * 84)
+    # INR reference (centralized USD_TO_INR rate)
+    try:
+        from lowprice_catalog import FX_RATES_INR
+        usd_inr = float(FX_RATES_INR.get("USD", 93.70))
+    except Exception:
+        usd_inr = 93.70
+    est_revenue_min = int(est_revenue_usd_min * usd_inr)
+    est_revenue_max = int(est_revenue_usd_max * usd_inr)
 
     return {
         "today": today_clicks,
@@ -3647,7 +3732,7 @@ def count_stock_posts_today(platform: str, today_str: str = "") -> int:
     """Count how many items were uploaded to a given platform today (IST)."""
     if not today_str:
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     with _get_conn() as conn:
         row = conn.execute("""
             SELECT COUNT(*) FROM stock_uploads
@@ -3783,7 +3868,7 @@ def is_surge_alerted_recently(code: str, cooldown_hours: int = 48) -> bool:
     # 2. Check viral_surge_alerts table
     try:
         import datetime
-        cutoff = (datetime.datetime.utcnow() - datetime.timedelta(hours=cooldown_hours)).strftime("%Y-%m-%d %H:%M:%S")
+        cutoff = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(hours=cooldown_hours)).strftime("%Y-%m-%d %H:%M:%S")
         with _get_conn() as conn:
             row = conn.execute(
                 """
@@ -3808,7 +3893,7 @@ def boost_queue_priority_by_anime(anime_name: str, new_priority: int = 2, limit:
     if not anime_name:
         return 0
     clean_anime = anime_name.strip().lower()
-    today_str = (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+    today_str = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
     try:
         with _get_conn() as conn:
             # Find eligible matching pins in queue
@@ -3932,7 +4017,7 @@ def get_running_ab_tests() -> list[dict]:
 def declare_ab_winner(test_id: str, winner_variant: str):
     """Mark winner/loser for a completed A/B test pair."""
     import datetime
-    now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with _get_conn() as conn:
             conn.execute("""
@@ -4023,7 +4108,7 @@ def get_top_evolved_keywords(limit: int = 5) -> list[str]:
 def get_revenue_summary(days: int = 7) -> dict:
     """Aggregate estimated revenue for the last N days."""
     import datetime
-    cutoff = (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    cutoff = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
               - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
     try:
         with _get_conn() as conn:
@@ -4054,7 +4139,7 @@ def get_revenue_summary(days: int = 7) -> dict:
 def get_uploaded_files_with_zero_visits(days_old: int = 7, limit: int = 10) -> list[dict]:
     """Returns uploaded pins older than N days with NO bridge_visits recorded."""
     import datetime
-    cutoff = (datetime.datetime.utcnow() - datetime.timedelta(days=days_old)).strftime("%Y-%m-%d %H:%M:%S")
+    cutoff = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(days=days_old)).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with _get_conn() as conn:
             rows = conn.execute("""

@@ -552,6 +552,7 @@ class PinScheduler:
                             imgpile_ok=None, imgpile_url: str = "",
                             nostr_ok=None, nostr_url: str = "",
                             diigo_ok=None, diigo_url: str = "",
+                            tumblr_ok=None, tumblr_url: str = "",
                             pin_live: bool = True,
 
                             image_url: str = ""):
@@ -567,8 +568,9 @@ class PinScheduler:
                 fn = os.path.basename(image_path) if image_path else ""
                 if fn:
                     image_url = get_uploaded_file_image_url(fn) or image_url
+            import inspect
             from telegram_bot import notify_admin_pin_posted
-            notify_admin_pin_posted(
+            _notify_kwargs = dict(
                 title=title,
                 anime_name=anime_name,
                 link=link,
@@ -609,6 +611,12 @@ class PinScheduler:
 
                 image_url=image_url,
             )
+            _sig_params = inspect.signature(notify_admin_pin_posted).parameters
+            if "tumblr_ok" in _sig_params:
+                _notify_kwargs["tumblr_ok"] = tumblr_ok
+            if "tumblr_url" in _sig_params:
+                _notify_kwargs["tumblr_url"] = tumblr_url
+            notify_admin_pin_posted(**_notify_kwargs)
         except Exception as e:
             logger.warning(f"[Scheduler] Notification failed (non-critical): {e}")
 
@@ -1602,6 +1610,8 @@ class PinScheduler:
                                             nostr_url=cp_res.get("nostr_url", ""),
                                             diigo_ok=cp_res.get("diigo_ok"),
                                             diigo_url=cp_res.get("diigo_url", ""),
+                                            tumblr_ok=cp_res.get("tumblr_ok"),
+                                            tumblr_url=cp_res.get("tumblr_url", ""),
                                         )
 
                                     except Exception as _notify_err:

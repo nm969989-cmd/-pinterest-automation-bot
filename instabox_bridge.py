@@ -155,6 +155,7 @@ def trigger_worker_scan(timeout_sec: int = 120) -> dict:
             "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
             "AMAZON_AFFILIATE_TAG_US": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
             "AMAZON_AFFILIATE_TAG_IN": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "animeasthet06-21").strip(),
+            "AMAZON_IN_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip(),
             "AMAZON_AFFILIATE_TAG_DE": (os.environ.get("AMAZON_AFFILIATE_TAG_DE") or "").strip(),
             "PRICE_DROP_THRESHOLD": os.environ.get("PRICE_DROP_THRESHOLD", "15"),
             "MIN_PRICE_USD": os.environ.get("MIN_PRICE_USD", "35"),
@@ -291,6 +292,7 @@ def _exec_worker_script(script_name: str, extra_envs: dict | None = None, timeou
         "AMAZON_AFFILIATE_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
         "AMAZON_AFFILIATE_TAG_US": (os.environ.get("AMAZON_AFFILIATE_TAG_US") or os.environ.get("AMAZON_AFFILIATE_TAG") or "animeasthet-20").strip(),
         "AMAZON_AFFILIATE_TAG_IN": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or "animeasthet06-21").strip(),
+        "AMAZON_IN_TAG": (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip(),
         "AMAZON_AFFILIATE_TAG_DE": (os.environ.get("AMAZON_AFFILIATE_TAG_DE") or "").strip(),
     }
     if extra_envs:

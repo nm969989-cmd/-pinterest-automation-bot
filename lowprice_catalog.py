@@ -23,6 +23,17 @@ matches `animanoizing.pages.dev` inside AND outside 100%.
 TAG_IN = "animeasthet06-21"
 TAG_US = "animeasthet-20"
 
+# Shared FX rates to INR & catalog verification date stamp (source of truth)
+FX_RATES_INR = {
+    "INR": 1.0,
+    "USD": 93.70,
+    "EUR": 99.45,
+    "GBP": 118.50,
+    "CAD": 68.50,
+    "JPY": 0.62,
+}
+CATALOG_VERIFIED_DATE = "30 Dec 2026"
+
 # Dead, over-budget, or mismatched-image legacy codes excluded from catalog/gallery/deals
 EXCLUDED_LEGACY_CODES = {
     "dp_B0FPJ1YNDR",
@@ -333,7 +344,7 @@ LOW_PRICE_ITEMS = [
         "asin": "B0C86463H9",
         "target_url": f"https://www.amazon.in/dp/B0C86463H9?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
         "anime_name": "Naruto",
-        "title": "Naruto Itachi Uchiha Unisex 100% Cotton Anime Hoodie (Black)",
+        "title": "Naruto Itachi Uchiha Unisex 100% Cotton Anime Hoodie (Black Edition)",
         "category": "hoodies",
         "image_url": "https://m.media-amazon.com/images/I/41ncaYsaRaL._AC_UL640_.jpg",
         "last_price": 825.0,
@@ -365,7 +376,7 @@ LOW_PRICE_ITEMS = [
         "asin": "B0FQBH3WP1",
         "target_url": f"https://www.amazon.in/dp/B0FQBH3WP1?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
         "anime_name": "Naruto",
-        "title": "Naruto Itachi Uchiha Unisex 100% Cotton Anime Hoodie (Black)",
+        "title": "Naruto Itachi Uchiha Unisex 100% Cotton Anime Hoodie (Classic Black)",
         "category": "hoodies",
         "image_url": "https://m.media-amazon.com/images/I/41h0PuI651L._AC_UL640_.jpg",
         "last_price": 900.0,
@@ -747,22 +758,34 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
         )
         changed += cur.rowcount or 0
 
-    # 2. Seed curated low-price products (INSERT OR IGNORE; fill blank image/price if missing)
+    # 2. Seed curated low-price products (INSERT OR IGNORE; fill blank image/price/rating if missing)
     for item in LOW_PRICE_ITEMS:
         code = item["code"]
         if code in EXCLUDED_LEGACY_CODES:
             continue
-        existing = conn.execute(
-            "SELECT target_url, image_url, last_price FROM tracked_links WHERE code = ?", (code,)
-        ).fetchone()
+        item_rating = item.get("rating")
+        item_rating_count = item.get("rating_count")
+        try:
+            existing = conn.execute(
+                "SELECT target_url, image_url, last_price, rating FROM tracked_links WHERE code = ?",
+                (code,),
+            ).fetchone()
+            has_rating_col = True
+        except Exception:
+            existing = conn.execute(
+                "SELECT target_url, image_url, last_price FROM tracked_links WHERE code = ?",
+                (code,),
+            ).fetchone()
+            has_rating_col = False
         if not existing:
             try:
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO tracked_links
                       (code, target_url, anime_name, title, image_url,
-                       last_price, prev_price, drop_pct, is_price_drop, price_currency)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       last_price, prev_price, drop_pct, is_price_drop, price_currency,
+                       rating, rating_count)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         code,
@@ -775,28 +798,56 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
                         item["drop_pct"],
                         item["is_price_drop"],
                         item["price_currency"],
+                        item_rating,
+                        item_rating_count,
                     ),
                 )
                 changed += 1
             except Exception:
-                # Older schema fallback without price columns
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO tracked_links
-                      (code, target_url, anime_name, title, image_url)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (
-                        code,
-                        item["target_url"],
-                        item["anime_name"],
-                        item["title"],
-                        item["image_url"],
-                    ),
-                )
-                changed += 1
+                try:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO tracked_links
+                          (code, target_url, anime_name, title, image_url,
+                           last_price, prev_price, drop_pct, is_price_drop, price_currency)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            code,
+                            item["target_url"],
+                            item["anime_name"],
+                            item["title"],
+                            item["image_url"],
+                            item["last_price"],
+                            item["prev_price"],
+                            item["drop_pct"],
+                            item["is_price_drop"],
+                            item["price_currency"],
+                        ),
+                    )
+                    changed += 1
+                except Exception:
+                    # Older schema fallback without price columns
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO tracked_links
+                          (code, target_url, anime_name, title, image_url)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (
+                            code,
+                            item["target_url"],
+                            item["anime_name"],
+                            item["title"],
+                            item["image_url"],
+                        ),
+                    )
+                    changed += 1
         else:
-            cur_target, cur_img, cur_price = existing[0] or "", existing[1] or "", existing[2]
+            cur_target = existing[0] or ""
+            cur_img = existing[1] or ""
+            cur_price = existing[2]
+            cur_rating = existing[3] if (has_rating_col and len(existing) > 3) else None
             if not cur_img.strip():
                 conn.execute(
                     "UPDATE tracked_links SET image_url = ? WHERE code = ?",
@@ -822,6 +873,15 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
                             item["price_currency"],
                             code,
                         ),
+                    )
+                    changed += 1
+                except Exception:
+                    pass
+            if has_rating_col and cur_rating is None and item_rating is not None:
+                try:
+                    conn.execute(
+                        "UPDATE tracked_links SET rating = ?, rating_count = ? WHERE code = ?",
+                        (item_rating, item_rating_count, code),
                     )
                     changed += 1
                 except Exception:

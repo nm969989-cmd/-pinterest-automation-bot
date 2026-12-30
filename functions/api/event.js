@@ -20,11 +20,46 @@ async function makeVisitorKey(ip) {
   }
 }
 
+const MAX_PAYLOAD_BYTES = 4096;
+
+export async function onRequestOptions() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Allow": "POST, OPTIONS",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    },
+  });
+}
+
 export async function onRequestPost(context) {
-  const headers = { "Cache-Control": "no-store" };
+  const headers = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+  };
+  const clRaw = context.request.headers.get("Content-Length");
+  if (clRaw !== null) {
+    const cl = parseInt(clRaw, 10);
+    if (!Number.isFinite(cl) || cl < 0 || cl > MAX_PAYLOAD_BYTES) {
+      return new Response(null, { status: 413, headers });
+    }
+  }
+  let rawText = "";
+  try {
+    rawText = await context.request.text();
+  } catch (_) {
+    return new Response(null, { status: 204, headers });
+  }
+  if (!rawText || new TextEncoder().encode(rawText).length > MAX_PAYLOAD_BYTES) {
+    return new Response(null, { status: rawText ? 413 : 204, headers });
+  }
   let body = null;
   try {
-    body = await context.request.json();
+    body = JSON.parse(rawText);
   } catch (_) {
     return new Response(null, { status: 204, headers });
   }
@@ -63,4 +98,15 @@ export async function onRequestPost(context) {
   }
 
   return new Response(null, { status: 204, headers });
+}
+
+export async function onRequest() {
+  return new Response(null, {
+    status: 405,
+    headers: {
+      "Allow": "POST, OPTIONS",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }

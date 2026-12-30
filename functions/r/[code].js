@@ -176,21 +176,44 @@ const ROUTES = {
 };
 // ROUTES_END
 
-export async function onRequestGet(context) {
+const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|facebookexternalhit|twitterbot|whatsapp|telegrambot|uptimerobot/i;
+const ALLOWED_SRC_RE = /^[a-z]{2,8}$/;
+const VALID_DP_CODE_RE = /^dp_[A-Z0-9]{10}$/;
+
+function buildHeaders() {
+  return {
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex, nofollow",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+  };
+}
+
+function resolveSrc(reqUrl) {
+  const raw = (reqUrl.searchParams.get("src") || "").trim().toLowerCase();
+  if (raw && ALLOWED_SRC_RE.test(raw)) return raw;
+  return "cf";
+}
+
+async function handleRedirect(context, isHead) {
   const code = String((context.params && context.params.code) || "").trim();
   const reqUrl = new URL(context.request.url);
   const requestedMerchant = (reqUrl.searchParams.get("m") || "").trim().toLowerCase();
+  const src = resolveSrc(reqUrl);
+  const ua = context.request.headers.get("User-Agent") || "";
+  const isBot = BOT_UA_RE.test(ua);
   const entry = Object.prototype.hasOwnProperty.call(ROUTES, code) ? ROUTES[code] : null;
-
-  const headers = {
-    "Cache-Control": "no-store",
-    "X-Robots-Tag": "noindex, nofollow",
-  };
+  const headers = buildHeaders();
 
   // Fallback to Render for unknown codes or non-mapped merchant overrides (e.g. flipkart/grabcash/earnkaro)
   if (!entry || (requestedMerchant && requestedMerchant !== entry.m)) {
-    if (!entry && code) {
-      const oosPingUrl = RENDER_BASE + encodeURIComponent(code) + "?ping=1&src=cf&oos=1";
+    if (!isHead && !entry && VALID_DP_CODE_RE.test(code) && !isBot) {
+      const oosPingUrl =
+        RENDER_BASE +
+        encodeURIComponent(code) +
+        "?ping=1&src=" +
+        encodeURIComponent(src) +
+        "&oos=1";
       const oosTask = fetch(oosPingUrl, { method: "GET", redirect: "manual" }).catch(() => {});
       if (typeof context.waitUntil === "function") {
         context.waitUntil(oosTask);
@@ -201,18 +224,31 @@ export async function onRequestGet(context) {
     return new Response(null, { status: 302, headers });
   }
 
-  // Non-blocking analytics & Telegram click alert ping to Render
-  const pingUrl =
-    RENDER_BASE +
-    encodeURIComponent(code) +
-    "?m=" +
-    encodeURIComponent(entry.m) +
-    "&ping=1&src=cf";
-  const pingTask = fetch(pingUrl, { method: "GET", redirect: "manual" }).catch(() => {});
-  if (typeof context.waitUntil === "function") {
-    context.waitUntil(pingTask);
+  // Non-blocking analytics & Telegram click alert ping to Render (skip on HEAD to avoid duplicate counts)
+  if (!isHead) {
+    const country = String((context.request.cf && context.request.cf.country) || "").trim().slice(0, 8);
+    let pingUrl =
+      RENDER_BASE +
+      encodeURIComponent(code) +
+      "?m=" +
+      encodeURIComponent(entry.m) +
+      "&ping=1&src=" +
+      encodeURIComponent(src);
+    if (country) pingUrl += "&cc=" + encodeURIComponent(country);
+    const pingTask = fetch(pingUrl, { method: "GET", redirect: "manual" }).catch(() => {});
+    if (typeof context.waitUntil === "function") {
+      context.waitUntil(pingTask);
+    }
   }
 
   headers.Location = entry.url;
   return new Response(null, { status: 302, headers });
+}
+
+export async function onRequestGet(context) {
+  return handleRedirect(context, false);
+}
+
+export async function onRequestHead(context) {
+  return handleRedirect(context, true);
 }
