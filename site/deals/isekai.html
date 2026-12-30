@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Isekai Anime Deals | Animanoizing</title>
+  <meta name="description" content="Verified Isekai anime figures, hoodies, posters, and collectibles.">
+  <link rel="canonical" href="https://animanoizing.pages.dev/deals/isekai.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Isekai Anime Deals | Animanoizing">
+  <meta property="og:description" content="Verified Isekai anime figures, hoodies, posters, and collectibles.">
+  <meta property="og:url" content="https://animanoizing.pages.dev/deals/isekai.html">
+  <meta property="og:image" content="https://m.media-amazon.com/images/I/612roRv4a1L._AC_SY300_SX300_QL70_FMwebp_.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../index.html"><span class="brand-dot"></span>Animanoizing Deals</a>
+      <nav class="nav-links">
+        <a href="../index.html">Home</a>
+        <a href="../deals/index.html">All Deals</a>
+        <a href="../drops/index.html">Price Drops</a>
+        <a href="../deals/shonen.html">Shonen</a>
+        <a href="../deals/isekai.html" class="active">Isekai</a>
+        <a href="../deals/fantasy.html">Fantasy</a>
+        <a href="../privacy/index.html">Privacy</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    
+        <section class="hero" style="padding-bottom:10px;">
+          <h1>Isekai Anime Deals</h1>
+          <p>1 verified Isekai figures, apparel &amp; collectibles.</p>
+          <div class="toolbar"><div class="chips"><a class="chip" href="../deals/shonen.html">Shonen</a>
+<a class="chip" href="../deals/isekai.html">Isekai</a>
+<a class="chip" href="../deals/romance.html">Romance</a>
+<a class="chip" href="../deals/horror.html">Horror</a>
+<a class="chip" href="../deals/mecha.html">Mecha</a>
+<a class="chip" href="../deals/sports.html">Sports</a>
+<a class="chip" href="../deals/fantasy.html">Fantasy</a>
+<a class="chip" href="../deals/general.html">General</a></div></div>
+        </section>
+        <div class="grid"><a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B09H28X35Q" rel="sponsored noopener" target="_blank" data-search="anime kotobukiya re:zero - starting life in another world: emilia (memory&#x27;s journey) pvc statue isekai"><div class="thumb"><img src="https://m.media-amazon.com/images/I/612roRv4a1L._AC_SY300_SX300_QL70_FMwebp_.jpg" alt="Kotobukiya Re:Zero - Starting Life in Another World: Emilia (Memory&#x27;s Journey) PVC Statue" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$14.99</span></div><h3 class="card-title">Kotobukiya Re:Zero - Starting Life in Another World: Emilia (Memory&#x27;s Journey) PVC Statue</h3><span class="cta">Check Deal →</span></div></a></div>
+  </main>
+  <footer>
+    <div class="wrap">
+      <p>Verified anime figures, posters &amp; streetwear · India (Amazon IN, EarnKaro, GrabCash) &amp; Global (Amazon US, AliExpress, Displate).</p>
+      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 05:57 UTC.</p>
+      <p>
+        <a href="../index.html">Home</a>
+        <a href="../deals/index.html">All Deals</a>
+        <a href="../drops/index.html">Price Drops</a>
+        <a href="../sitemap.xml">Sitemap</a>
+        <a href="../privacy/index.html">Privacy</a>
+      </p>
+    </div>
+  </footer>
+  
+<script>
+(function(){
+  const input = document.getElementById('dealSearch');
+  const cards = Array.from(document.querySelectorAll('.card[data-search]'));
+  const chips = Array.from(document.querySelectorAll('.chip[data-q]'));
+  function apply(q) {
+    const term = (q || '').trim().toLowerCase();
+    let shown = 0;
+    cards.forEach(c => {
+      const ok = !term || (c.getAttribute('data-search') || '').includes(term);
+      c.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    const el = document.getElementById('matchCount');
+    if (el) el.textContent = shown + ' deal' + (shown === 1 ? '' : 's') + ' shown';
+  }
+  if (input) input.addEventListener('input', e => {
+    chips.forEach(ch => ch.classList.remove('active'));
+    apply(e.target.value);
+  });
+  chips.forEach(ch => ch.addEventListener('click', () => {
+    const q = ch.getAttribute('data-q') || '';
+    const was = ch.classList.contains('active');
+    chips.forEach(x => x.classList.remove('active'));
+    if (was) {
+      if (input) input.value = '';
+      apply('');
+    } else {
+      ch.classList.add('active');
+      if (input) input.value = q;
+      apply(q);
+    }
+  }));
+})();
+</script>
+
+</body>
+</html>

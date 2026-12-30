@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Romance Anime Deals | Animanoizing</title>
+  <meta name="description" content="Verified Romance anime figures, hoodies, posters, and collectibles.">
+  <link rel="canonical" href="https://animanoizing.pages.dev/deals/romance.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Romance Anime Deals | Animanoizing">
+  <meta property="og:description" content="Verified Romance anime figures, hoodies, posters, and collectibles.">
+  <meta property="og:url" content="https://animanoizing.pages.dev/deals/romance.html">
+  <meta property="og:image" content="https://m.media-amazon.com/images/I/612roRv4a1L._AC_SY300_SX300_QL70_FMwebp_.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../index.html"><span class="brand-dot"></span>Animanoizing Deals</a>
+      <nav class="nav-links">
+        <a href="../index.html">Home</a>
+        <a href="../deals/index.html">All Deals</a>
+        <a href="../drops/index.html">Price Drops</a>
+        <a href="../deals/shonen.html">Shonen</a>
+        <a href="../deals/isekai.html">Isekai</a>
+        <a href="../deals/fantasy.html">Fantasy</a>
+        <a href="../privacy/index.html">Privacy</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    
+        <section class="hero" style="padding-bottom:10px;">
+          <h1>Romance Anime Deals</h1>
+          <p>0 verified Romance figures, apparel &amp; collectibles.</p>
+          <div class="toolbar"><div class="chips"><a class="chip" href="../deals/shonen.html">Shonen</a>
+<a class="chip" href="../deals/isekai.html">Isekai</a>
+<a class="chip" href="../deals/romance.html">Romance</a>
+<a class="chip" href="../deals/horror.html">Horror</a>
+<a class="chip" href="../deals/mecha.html">Mecha</a>
+<a class="chip" href="../deals/sports.html">Sports</a>
+<a class="chip" href="../deals/fantasy.html">Fantasy</a>
+<a class="chip" href="../deals/general.html">General</a></div></div>
+        </section>
+        <div class="grid"><div class="empty">No Romance deals indexed yet — browse <a href="index.html" style="color:#a5b4fc;">all deals</a>.</div></div>
+  </main>
+  <footer>
+    <div class="wrap">
+      <p>Verified anime figures, posters &amp; streetwear · India (Amazon IN, EarnKaro, GrabCash) &amp; Global (Amazon US, AliExpress, Displate).</p>
+      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 05:57 UTC.</p>
+      <p>
+        <a href="../index.html">Home</a>
+        <a href="../deals/index.html">All Deals</a>
+        <a href="../drops/index.html">Price Drops</a>
+        <a href="../sitemap.xml">Sitemap</a>
+        <a href="../privacy/index.html">Privacy</a>
+      </p>
+    </div>
+  </footer>
+  
+<script>
+(function(){
+  const input = document.getElementById('dealSearch');
+  const cards = Array.from(document.querySelectorAll('.card[data-search]'));
+  const chips = Array.from(document.querySelectorAll('.chip[data-q]'));
+  function apply(q) {
+    const term = (q || '').trim().toLowerCase();
+    let shown = 0;
+    cards.forEach(c => {
+      const ok = !term || (c.getAttribute('data-search') || '').includes(term);
+      c.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    const el = document.getElementById('matchCount');
+    if (el) el.textContent = shown + ' deal' + (shown === 1 ? '' : 's') + ' shown';
+  }
+  if (input) input.addEventListener('input', e => {
+    chips.forEach(ch => ch.classList.remove('active'));
+    apply(e.target.value);
+  });
+  chips.forEach(ch => ch.addEventListener('click', () => {
+    const q = ch.getAttribute('data-q') || '';
+    const was = ch.classList.contains('active');
+    chips.forEach(x => x.classList.remove('active'));
+    if (was) {
+      if (input) input.value = '';
+      apply('');
+    } else {
+      ch.classList.add('active');
+      if (input) input.value = q;
+      apply(q);
+    }
+  }));
+})();
+</script>
+
+</body>
+</html>

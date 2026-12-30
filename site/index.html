@@ -1,51 +1,175 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Animanoizing — Anime Art &amp; Merch Curation</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif;
-      background: #0b0b12;
-      color: #f0f0f8;
-      margin: 0;
-      padding: 60px 20px;
-      text-align: center;
-      line-height: 1.6;
-    }
-    .card {
-      max-width: 560px;
-      margin: 0 auto;
-      background: #151522;
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 18px;
-      padding: 36px 28px;
-    }
-    h1 { margin: 0 0 10px; font-size: 2rem; color: #fff; }
-    p { color: #b8b8d0; font-size: 1rem; }
-    a {
-      display: inline-block;
-      margin: 14px 8px 0;
-      padding: 10px 18px;
-      border-radius: 10px;
-      background: #4f46e5;
-      color: #fff;
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 0.92rem;
-    }
-    a.secondary { background: rgba(255,255,255,0.08); color: #d8d8ec; }
-  </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Animanoizing — Verified Anime Deals &amp; Price Drops</title>
+  <meta name="description" content="Auto-verified anime figures, manga, hoodies, and wall art deals with India UPI/COD and global shipping.">
+  <link rel="canonical" href="https://animanoizing.pages.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Animanoizing — Verified Anime Deals &amp; Price Drops">
+  <meta property="og:description" content="Auto-verified anime figures, manga, hoodies, and wall art deals with India UPI/COD and global shipping.">
+  <meta property="og:url" content="https://animanoizing.pages.dev/">
+  <meta property="og:image" content="https://m.media-amazon.com/images/I/612roRv4a1L._AC_SY300_SX300_QL70_FMwebp_.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="card">
-    <h1>Animanoizing</h1>
-    <p>Curated anime artwork, 4K wallpapers, and merchandise discovery across social platforms.</p>
-    <a href="/deals/">Verified Deals &amp; Drops</a>
-    <a class="secondary" href="/privacy">Privacy Policy</a>
-    <a class="secondary" href="https://bsky.app/profile/muthelyrics.bsky.social">Bluesky</a>
-    <a class="secondary" href="https://wallhaven.cc/user/animizing">Wallhaven</a>
-  </div>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="index.html"><span class="brand-dot"></span>Animanoizing Deals</a>
+      <nav class="nav-links">
+        <a href="index.html" class="active">Home</a>
+        <a href="deals/index.html">All Deals</a>
+        <a href="drops/index.html">Price Drops</a>
+        <a href="deals/shonen.html">Shonen</a>
+        <a href="deals/isekai.html">Isekai</a>
+        <a href="deals/fantasy.html">Fantasy</a>
+        <a href="privacy/index.html">Privacy</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    
+    <section class="hero">
+      <span class="hero-badge">⚡ Auto-Verified Stock &amp; Price Drops</span>
+      <h1>Curated Anime Figures, Hoodies &amp; Wall Art Deals</h1>
+      <p>Fast, ad-free anime deals hub — automatically geo-routed for India (UPI/COD) &amp; Worldwide shoppers.</p>
+      <div class="stats-row">
+        <span class="stat-pill">📦 <strong>45</strong> Verified Links</span>
+        <span class="stat-pill">🔥 <strong>0</strong> Price Drops (≥15%)</span>
+        <span class="stat-pill">🕒 Updated 2026-12-30 05:57 UTC</span>
+      </div>
+      <div class="toolbar">
+        <div class="search-box">
+          <input id="dealSearch" type="search" placeholder="Search anime, figures, hoodies, posters..." aria-label="Search anime deals">
+        </div>
+        <div class="chips"><button type="button" class="chip" data-q="one piece">ONE PIECE</button>
+<button type="button" class="chip" data-q="black clover season 2">Black Clover Season 2</button>
+<button type="button" class="chip" data-q="even the student council has its holes!">Even the Student Council Has Its Holes!</button>
+<button type="button" class="chip" data-q="reborn as a space mercenary: i woke up piloting the strongest starship!">Reborn as a Space Mercenary: I Woke Up Piloting the Strongest Starship!</button>
+<button type="button" class="chip" data-q="the apothecary diaries season 3">The Apothecary Diaries Season 3</button>
+<button type="button" class="chip" data-q="black clover">Black Clover</button>
+<button type="button" class="chip" data-q="full clearing another world under a goddess with zero believers">Full Clearing Another World under a Goddess with Zero Believers</button>
+<button type="button" class="chip" data-q="overgeared">Overgeared</button></div>
+        <div class="stats-row" style="margin-top:0;"><span id="matchCount" class="stat-pill">45 deals shown</span></div>
+      </div>
+    </section>
+    
+    <section>
+      <div class="section-head">
+        <h2>Browse by Genre</h2>
+      </div>
+      <div class="chips" style="justify-content:flex-start;"><a class="chip" href="deals/shonen.html">Shonen</a>
+<a class="chip" href="deals/isekai.html">Isekai</a>
+<a class="chip" href="deals/romance.html">Romance</a>
+<a class="chip" href="deals/horror.html">Horror</a>
+<a class="chip" href="deals/mecha.html">Mecha</a>
+<a class="chip" href="deals/sports.html">Sports</a>
+<a class="chip" href="deals/fantasy.html">Fantasy</a>
+<a class="chip" href="deals/general.html">General</a></div>
+    </section>
+    <section>
+      <div class="section-head">
+        <h2>✨ Latest Verified Anime Deals</h2>
+        <a href="deals/index.html">Full catalog →</a>
+      </div>
+      <div class="grid"><a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B09H28X35Q" rel="sponsored noopener" target="_blank" data-search="anime kotobukiya re:zero - starting life in another world: emilia (memory&#x27;s journey) pvc statue isekai"><div class="thumb"><img src="https://m.media-amazon.com/images/I/612roRv4a1L._AC_SY300_SX300_QL70_FMwebp_.jpg" alt="Kotobukiya Re:Zero - Starting Life in Another World: Emilia (Memory&#x27;s Journey) PVC Statue" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$14.99</span></div><h3 class="card-title">Kotobukiya Re:Zero - Starting Life in Another World: Emilia (Memory&#x27;s Journey) PVC Statue</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0FKGQ5842" rel="sponsored noopener" target="_blank" data-search="attack on titan attack on titan levi hd wallpaper &amp; figure art | ackerman - cleanest blade in the corps 🔥 anime art shonen"><div class="thumb"><img src="https://res.cloudinary.com/hwu5chb9/image/upload/v1798510616/pinterest-bot/amijuj0jwdxspntiyvbj.jpg" alt="Attack On Titan Levi HD Wallpaper &amp; Figure Art | Ackerman - Cleanest Blade in the Corps 🔥 Anime Art" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Attack On Titan</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Attack On Titan</span></div><h3 class="card-title">Attack On Titan Levi HD Wallpaper &amp; Figure Art | Ackerman - Cleanest Blade in the Corps 🔥 Anime Art</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0HKVJB6M1" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/61IeeyjJMIL._AC_SY300_SX300_QL70_ML2_.jpg" alt="Anime Product" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$46.78</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0C6YSXH4V" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/617h7OPk45L._AC_SY300_SX300_QL70_ML2_.jpg" alt="Anime Product" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$39.90</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B09MQDMW1D" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/610b6uFa8NL._AC_SY300_SX300_QL70_ML2_.jpg" alt="Anime Product" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$108.19</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GXCDPHHT" rel="sponsored noopener" target="_blank" data-search="my hero academia izuku midoriya - green lightning hero deku ⚡ anime wall art shonen"><div class="thumb"><img src="https://m.media-amazon.com/images/I/51QT2A5m5oL._AC_SY300_SX300_QL70_ML2_.jpg" alt="Izuku Midoriya - Green Lightning Hero Deku ⚡ Anime Wall Art" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">My Hero Academia</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">My Hero Academia</span><span class="price">$214.93</span></div><h3 class="card-title">Izuku Midoriya - Green Lightning Hero Deku ⚡ Anime Wall Art</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0DJX6G5P3" rel="sponsored noopener" target="_blank" data-search="naruto do you enjoy reading this channel - epic anime poster shonen"><div class="thumb"><img src="https://m.media-amazon.com/images/I/71CDvk6KY8L._AC_SY300_SX300_QL70_ML2_.jpg" alt="Do you enjoy reading this channel - Epic Anime Poster" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Naruto</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Naruto</span><span class="price">$63.80</span></div><h3 class="card-title">Do you enjoy reading this channel - Epic Anime Poster</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GNJRFDV2" rel="sponsored noopener" target="_blank" data-search="free free aesthetic art - epic anime poster general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/61pcy8ANiPL._AC_SY300_SX300_QL70_ML2_.jpg" alt="Free Aesthetic Art - Epic Anime Poster" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Free</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Free</span><span class="price">$23.49</span></div><h3 class="card-title">Free Aesthetic Art - Epic Anime Poster</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B09QC4JL65" rel="sponsored noopener" target="_blank" data-search="attack on titan levi ackerman - cleanest blade in the corps 🔥 anime art shonen"><div class="thumb"><img src="https://m.media-amazon.com/images/I/61Us3bvNOML._AC_SY300_SX300_QL70_ML2_.jpg" alt="Levi Ackerman - Cleanest Blade in the Corps 🔥 Anime Art" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Attack On Titan</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Attack On Titan</span><span class="price">$259.71</span></div><h3 class="card-title">Levi Ackerman - Cleanest Blade in the Corps 🔥 Anime Art</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B000SN7LME" rel="sponsored noopener" target="_blank" data-search="anime anime hd wallpaper &amp; figure art | aesthetic art - epic anime poster general"><div class="thumb"><img src="https://res.cloudinary.com/hwu5chb9/image/upload/v1798198744/pinterest-bot/nhzjux7ev2ynbgkd1xsq.jpg" alt="Anime HD Wallpaper &amp; Figure Art | Aesthetic Art - Epic Anime Poster" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$14.99</span></div><h3 class="card-title">Anime HD Wallpaper &amp; Figure Art | Aesthetic Art - Epic Anime Poster</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GDMDPH9K" rel="sponsored noopener" target="_blank" data-search="anime yume official jujutsu kaisen blind box (1 pack) - collectible figures mystery blind box shonen"><div class="thumb"><img src="https://m.media-amazon.com/images/I/81LZXtCXmrL._AC_SY300_SX300_QL70_ML2_.jpg" alt="Yume Official Jujutsu Kaisen Blind Box (1 Pack) - Collectible Figures Mystery Blind Box" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$39.49</span></div><h3 class="card-title">Yume Official Jujutsu Kaisen Blind Box (1 Pack) - Collectible Figures Mystery Blind Box</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0F9VH1YSQ" rel="sponsored noopener" target="_blank" data-search="anime anime minimalist oled lockscreen | aesthetic art - epic anime poster general"><div class="thumb"><img src="https://res.cloudinary.com/hwu5chb9/image/upload/v1798274682/pinterest-bot/yg3eibminccaesaksqap.jpg" alt="Anime Minimalist OLED Lockscreen | Aesthetic Art - Epic Anime Poster" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$228.72</span></div><h3 class="card-title">Anime Minimalist OLED Lockscreen | Aesthetic Art - Epic Anime Poster</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GD7G9LJ1" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/71snVXLc1ML._AC_SY300_SX300_QL70_ML2_.jpg" alt="Anime Product" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$103.83</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0HDCRS94T" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/61IeeyjJMIL._AC_SY300_SX300_QL70_ML2_.jpg" alt="Anime Product" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$39.90</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0FKGS7FWP" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/71QGaUqqG6L._AC_SY300_SX300_QL70_ML2_.jpg" alt="Anime Product" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$124.99</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/rv_ce8427" rel="sponsored noopener" target="_blank" data-search="anime anime fan art &amp; poster | dark aesthetic wallpaper hd general"><div class="thumb"><img src="https://res.cloudinary.com/hwu5chb9/image/upload/v1797588442/pinterest-bot/rddrjjboipqybqf0agxn.jpg" alt="Anime Fan Art &amp; Poster | Dark Aesthetic Wallpaper HD" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Fan Art &amp; Poster | Dark Aesthetic Wallpaper HD</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B002G5AS5E" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><img src="https://m.media-amazon.com/images/I/61uNGA5VY7L._AC_SY300_SX300_QL70_ML2_.jpg" alt="Anime Product" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><span class="thumb-fallback" style="display:none;">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$39.90</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0C3G7YY13" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0FNWSPLYM" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0DYK4HCNS" rel="sponsored noopener" target="_blank" data-search="anime belugadesign dreamy bubble desk mat | large pastel rainbow anime star blue pink purple general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">BelugaDesign Dreamy Bubble Desk Mat | Large Pastel Rainbow Anime Star Blue Pink Purple</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0FGCMF13N" rel="sponsored noopener" target="_blank" data-search="anime good smile company figma funeral freeren freeren scale free plastic prepainted action figure shonen"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Good Smile Company Figma Funeral Freeren Freeren Scale Free Plastic Prepainted Action Figure</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GQ3QPVQD" rel="sponsored noopener" target="_blank" data-search="anime freezing anime stickers, freezing stickers for suitcases, pack of 50 general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Freezing anime stickers, freezing stickers for suitcases, pack of 50</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GGY44NDV" rel="sponsored noopener" target="_blank" data-search="anime gachiakuta dumpster season 1 manga box set (gachiakuta manga box, band 1) general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Gachiakuta Dumpster Season 1 Manga Box Set (Gachiakuta Manga Box, Band 1)</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0HFLJFMZX" rel="sponsored noopener" target="_blank" data-search="anime attack on titan pixelbyte controller blind box - single box shonen"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Attack on Titan PixelByte Controller Blind Box - Single Box</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0FMY7RP41" rel="sponsored noopener" target="_blank" data-search="anime awesome anime art - epic anime poster general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Awesome Anime Art - Epic Anime Poster</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0G1ZFD5CV" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0CNKS33ZW" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B08RMSJPYW" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$32.46</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B008C5YA9C" rel="sponsored noopener" target="_blank" data-search="anime straw hat luffy - epic anime poster shonen"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Straw Hat Luffy - Epic Anime Poster</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0B35KLFWG" rel="sponsored noopener" target="_blank" data-search="anime nijisanji: kuzuha pvc statue general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$238.69</span></div><h3 class="card-title">NIJISANJI: Kuzuha PVC Statue</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0198KU5KM" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$46.78</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B09X592PR7" rel="sponsored noopener" target="_blank" data-search="anime kotobukiya demon slayer kimetsu no yaiba: tengen uzui artfx j statue shonen"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$38.00</span></div><h3 class="card-title">Kotobukiya Demon Slayer Kimetsu no Yaiba: Tengen Uzui ARTFX J Statue</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0D5PTQX28" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$25.90</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0H8YYRK7Q" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$23.49</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B09YXL6LPX" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$39.90</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B073SK7DSG" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$119.52</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B00G21S5SK" rel="sponsored noopener" target="_blank" data-search="anime good smile attack on titan: eren yeager nendoroid action figure shonen"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span><span class="price">$118.85</span></div><h3 class="card-title">Good Smile Attack on Titan: Eren Yeager Nendoroid Action Figure</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GVRWSDG2" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0D89QV16W" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0CLV5MWY8" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GMP19QLK" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0FL7PTB68" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0FHBM3867" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B0GQZH3SP8" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a>
+<a class="card" href="https://pinterest-automation-bot.onrender.com/r/dp_B01M8NBEE6" rel="sponsored noopener" target="_blank" data-search="anime anime product general"><div class="thumb"><span class="thumb-fallback">Anime</span><span class="badge badge-ok">Verified</span></div><div class="card-body"><div class="card-meta"><span class="anime-tag">Anime</span></div><h3 class="card-title">Anime Product</h3><span class="cta">Check Deal →</span></div></a></div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <p>Verified anime figures, posters &amp; streetwear · India (Amazon IN, EarnKaro, GrabCash) &amp; Global (Amazon US, AliExpress, Displate).</p>
+      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 05:57 UTC.</p>
+      <p>
+        <a href="index.html">Home</a>
+        <a href="deals/index.html">All Deals</a>
+        <a href="drops/index.html">Price Drops</a>
+        <a href="sitemap.xml">Sitemap</a>
+        <a href="privacy/index.html">Privacy</a>
+      </p>
+    </div>
+  </footer>
+  
+<script>
+(function(){
+  const input = document.getElementById('dealSearch');
+  const cards = Array.from(document.querySelectorAll('.card[data-search]'));
+  const chips = Array.from(document.querySelectorAll('.chip[data-q]'));
+  function apply(q) {
+    const term = (q || '').trim().toLowerCase();
+    let shown = 0;
+    cards.forEach(c => {
+      const ok = !term || (c.getAttribute('data-search') || '').includes(term);
+      c.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    const el = document.getElementById('matchCount');
+    if (el) el.textContent = shown + ' deal' + (shown === 1 ? '' : 's') + ' shown';
+  }
+  if (input) input.addEventListener('input', e => {
+    chips.forEach(ch => ch.classList.remove('active'));
+    apply(e.target.value);
+  });
+  chips.forEach(ch => ch.addEventListener('click', () => {
+    const q = ch.getAttribute('data-q') || '';
+    const was = ch.classList.contains('active');
+    chips.forEach(x => x.classList.remove('active'));
+    if (was) {
+      if (input) input.value = '';
+      apply('');
+    } else {
+      ch.classList.add('active');
+      if (input) input.value = q;
+      apply(q);
+    }
+  }));
+})();
+</script>
+
 </body>
 </html>
