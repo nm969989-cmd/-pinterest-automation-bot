@@ -74,7 +74,7 @@ def home():
             f"{p_meta}"
             "<title>Animanoizing</title></head>"
             f"<body><h1>Animanoizing</h1><p>Status: OK · Uptime: {h}h {m}m</p>"
-            "<p><a href='/feed.xml'>RSS Feed</a> · <a href='/deals'>Deals</a> · <a href='/privacy'>Privacy Policy</a></p>"
+            "<p><a href='/feed.xml'>RSS Feed</a> · <a href='/deals'>Deals</a> · <a href='https://animanoizing.pages.dev/'>Static Deals Hub</a> · <a href='/privacy'>Privacy Policy</a></p>"
             "</body></html>"
         )
         return html_home, 200, {"Content-Type": "text/html; charset=utf-8"}

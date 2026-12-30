@@ -30,6 +30,10 @@ def _build_hub_keyboard():
             InlineKeyboardButton("📝 Tumblr Status", callback_data="hub:tumblr"),
         ],
         [
+            InlineKeyboardButton("🖼️ Thumb Sweep", callback_data="hub:thumb_sweep"),
+            InlineKeyboardButton("🌐 Build Pages Hub", callback_data="hub:build_hub"),
+        ],
+        [
             InlineKeyboardButton("📊 Revenue", callback_data="hub:revenue"),
             InlineKeyboardButton("📈 Digest", callback_data="hub:digest"),
         ],
@@ -187,6 +191,18 @@ def make_hub_callback_handler(is_admin_fn):
             res = await asyncio.to_thread(run_funnel_smoke, 60)
             out = (res.get("stdout") or res.get("error") or "(done)")[:1500]
             await query.message.reply_text(f"🧪 Smoke Test:\n{out}")
+        elif action == "thumb_sweep":
+            from instabox_bridge import run_thumbnail_sweep
+            await query.message.reply_text("🖼️ Running broken-thumbnail sweep...")
+            res = await asyncio.to_thread(run_thumbnail_sweep, 90)
+            out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
+            await query.message.reply_text(f"🖼️ Thumbnail Sweep:\n{out}")
+        elif action == "build_hub":
+            from instabox_bridge import run_build_static_hub
+            await query.message.reply_text("🌐 Rebuilding Cloudflare Pages static hub...")
+            res = await asyncio.to_thread(run_build_static_hub, 60)
+            out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
+            await query.message.reply_text(f"🌐 Static Hub Build:\n{out}")
         elif action == "in_deals":
             from instabox_bridge import run_in_fashion_finder
             res = await asyncio.to_thread(run_in_fashion_finder, 45)
