@@ -147,22 +147,114 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
     return dead_asins, oos_asins
 
 
+def find_replacement_candidates(
+    browser,
+    dead_or_oos_items: list[dict],
+    base_url: str,
+    sync_token: str,
+    max_items: int = 3,
+) -> int:
+    """
+    Search Amazon.in politely for verified in-stock <=2500 INR replacements
+    for dead/OOS ASINs and stage them via POST /api/candidates (with replaces_code).
+    Stops immediately on any CAPTCHA. Never mutates live tracked_links directly.
+    """
+    if not dead_or_oos_items or not base_url or not sync_token:
+        return 0
+    staged = 0
+    tag_in = (os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
+    ctx = browser.new_context(
+        viewport={"width": 1280, "height": 800},
+        user_agent="Mozilla/5.0 (X11; Linux x86_64) InstaBox-ReplaceFinder/1.0",
+    )
+    page = ctx.new_page()
+    try:
+        for item in dead_or_oos_items[:max_items]:
+            old_code = str(item.get("code") or "").strip()
+            if not old_code:
+                continue
+            q = f"{item.get('anime_name') or 'anime'} {item.get('title') or 'merch'}".strip()[:60]
+            s_url = f"https://www.amazon.in/s?k={urllib.parse.quote_plus(q)}"
+            try:
+                page.goto(s_url, wait_until="domcontentloaded", timeout=15000)
+                body = (page.content() or "").lower()
+                if any(m in body for m in CAPTCHA_MARKERS):
+                    print("[WARN] CAPTCHA detected during replacement search — stopping cleanly")
+                    break
+                found = page.evaluate(
+                    """() => {
+                        const cards = Array.from(document.querySelectorAll('[data-asin]'));
+                        for (const c of cards) {
+                            const asin = (c.getAttribute('data-asin') || '').trim();
+                            if (!asin || asin.length !== 10) continue;
+                            const img = c.querySelector('img.s-image');
+                            const titleEl = c.querySelector('h2 span');
+                            const priceEl = c.querySelector('.a-price .a-offscreen');
+                            if (!img || !titleEl || !priceEl) continue;
+                            const priceTxt = (priceEl.textContent || '').replace(/[^0-9.]/g, '');
+                            const p = parseFloat(priceTxt);
+                            if (!p || p < 89 || p > 2500) continue;
+                            return {
+                                asin,
+                                title: (titleEl.textContent || '').trim().slice(0, 120),
+                                img: img.getAttribute('src') || '',
+                                price: p,
+                            };
+                        }
+                        return null;
+                    }"""
+                )
+                if not found or not found.get("asin") or not str(found.get("img") or "").startswith("https://m.media-amazon.com/"):
+                    continue
+                new_asin = str(found["asin"]).strip()
+                new_code = f"dp_{new_asin}"
+                if new_code == old_code:
+                    continue
+                payload = {
+                    "code": new_code,
+                    "replaces_code": old_code,
+                    "target_url": f"https://www.amazon.in/dp/{new_asin}?tag={tag_in}&linkCode=ogi&th=1&psc=1",
+                    "anime_name": str(item.get("anime_name") or "Anime"),
+                    "title": str(found.get("title") or "Anime Merch"),
+                    "category": str(item.get("category") or ""),
+                    "image_url": str(found["img"]),
+                    "last_price": float(found["price"]),
+                    "price_currency": "INR",
+                    "source": "instabox_replace",
+                }
+                pr = requests.post(
+                    f"{base_url.rstrip('/')}/api/candidates",
+                    headers={"X-Sync-Token": sync_token, "Content-Type": "application/json"},
+                    json=payload,
+                    timeout=12,
+                )
+                if pr.status_code in (200, 201):
+                    staged += 1
+                    print(f"[REPLACE_STAGED] {old_code} -> {new_code} (INR {found['price']:.0f})")
+            except Exception as exc:
+                print(f"[WARN] replacement search failed for {old_code}: {exc}")
+    finally:
+        ctx.close()
+    return staged
+
+
 def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
     base = (base_url or _get_base_url()).rstrip("/")
     codes = _collect_codes(base, limit)
     if not codes:
         print("[WARN] No live /p/<code> links found in /feed.xml or /deals")
-        return {"ok": True, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "queued": 0}
+        return {"ok": True, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "replacements_staged": 0, "queued": 0}
 
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as e:
         print(f"[FAIL] Playwright unavailable: {e}")
-        return {"ok": False, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "queued": 0}
+        return {"ok": False, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "replacements_staged": 0, "queued": 0}
 
     broken: list[str] = []
     dead_asins: list[dict] = []
     oos_asins: list[dict] = []
+    replacements_staged = 0
     checked = 0
     with sync_playwright() as p:
         exec_path = os.environ.get("CHROMIUM_EXECUTABLE_PATH", "").strip()
@@ -200,6 +292,11 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
                 except Exception as exc:
                     print(f"[WARN] {code} check failed: {exc}")
             dead_asins, oos_asins = _check_amazon_404_asins(browser, base, limit=12)
+            _tok = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+            if (dead_asins or oos_asins) and _tok:
+                replacements_staged = find_replacement_candidates(
+                    browser, dead_asins + oos_asins, base, _tok, max_items=3
+                )
         finally:
             browser.close()
 
@@ -226,7 +323,8 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
 
     print(
         f"[SUMMARY] ok=True checked={checked} broken={len(broken)} "
-        f"dead_asins={len(dead_asins)} oos_asins={len(oos_asins)} queued={queued}"
+        f"dead_asins={len(dead_asins)} oos_asins={len(oos_asins)} "
+        f"replacements_staged={replacements_staged} queued={queued}"
     )
     return {
         "ok": True,
@@ -234,6 +332,7 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
         "broken": broken,
         "dead_asins": dead_asins,
         "oos_asins": oos_asins,
+        "replacements_staged": replacements_staged,
         "queued": queued,
     }
 

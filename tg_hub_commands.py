@@ -39,6 +39,7 @@ def _build_hub_keyboard():
         ],
         [
             InlineKeyboardButton("✅ Review Deals", callback_data="hub:review_deals"),
+            InlineKeyboardButton("👀 Traffic", callback_data="hub:traffic"),
         ],
         [
             InlineKeyboardButton("📊 Revenue", callback_data="hub:revenue"),
@@ -225,6 +226,9 @@ def make_hub_callback_handler(is_admin_fn):
             await query.message.reply_text("🔗 Checking Render, InstaBox, and Cloudflare Pages...")
             txt = await asyncio.to_thread(_run_sync_check)
             await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
+        elif action == "traffic":
+            txt = await asyncio.to_thread(_format_traffic_summary)
+            await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
         elif action == "review_deals":
             await _send_next_candidate_card(query.message)
         elif action.startswith("cand_ok:"):
@@ -306,6 +310,29 @@ def make_hub_callback_handler(is_admin_fn):
                 await query.message.reply_text(txt, disable_web_page_preview=True)
 
     return handle_hub_callback
+
+
+def _format_traffic_summary() -> str:
+    """Format anonymous 24h website visitor & search monitoring stats for Telegram /hub."""
+    from database import get_site_monitoring_stats
+    st = get_site_monitoring_stats(24)
+    lines = [
+        "👀 <b>Website Monitoring (Last 24h)</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"• Page Views: <b>{st.get('pageviews', 0)}</b>",
+        f"• Unique Visitors: <b>{st.get('unique_visitors', 0)}</b> <i>(zero cookies/PII)</i>",
+        f"• Buying Searches: <b>{st.get('searches', 0)}</b> (<b>{st.get('zero_searches', 0)}</b> with 0 results)",
+        f"• Buy Button Clicks: <b>{st.get('buy_clicks', 0)}</b>",
+    ]
+    if st.get("oos_reports", 0) > 0:
+        lines.append(f"• ⚠️ Edge OOS/Missing Code Pings: <b>{st['oos_reports']}</b>")
+    tq = st.get("top_queries") or []
+    if tq:
+        lines.append("\n<b>Top Searches:</b> " + ", ".join(f"<code>{_html.escape(q)}</code> ({c})" for q, c in tq))
+    zq = st.get("zero_result_queries") or []
+    if zq:
+        lines.append("<b>0-Result Searches (Add next!):</b> " + ", ".join(f"<code>{_html.escape(q)}</code> ({c})" for q, c in zq))
+    return "\n".join(lines)
 
 
 def _run_sync_check() -> str:
@@ -425,8 +452,14 @@ async def _send_next_candidate_card(message):
         if c.get("prev_price") and c.get("last_price") and float(c["prev_price"]) > float(c["last_price"])
         else ""
     )
+    replaces_line = (
+        f"• Replaces OOS/Dead: <code>{_html.escape(str(c['replaces_code']))}</code>\n"
+        if c.get("replaces_code")
+        else ""
+    )
     text = (
         f"🆕 <b>Pending Deal Candidate</b>\n"
+        f"{replaces_line}"
         f"• <b>{_html.escape(str(c.get('anime_name') or 'Anime'))}</b> — {_html.escape(str(c.get('title') or '')[:120])}\n"
         f"• Category: <code>{_html.escape(str(c.get('category') or 'general'))}</code>\n"
         f"• Price: <b>{_html.escape(price_str + mrp_str)}</b>\n"

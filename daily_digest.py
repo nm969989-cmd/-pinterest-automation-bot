@@ -316,6 +316,21 @@ def build_daily_digest_message(date_str: str = None) -> str:
         )
     except Exception:
         pass
+    try:
+        from database import get_site_monitoring_stats
+        mon = get_site_monitoring_stats(24)
+        if mon.get("pageviews", 0) > 0 or mon.get("searches", 0) > 0 or mon.get("buy_clicks", 0) > 0:
+            funnel_lines.append(
+                f"  • 🌐 Website (24h): <b>{mon.get('pageviews', 0)}</b> views · "
+                f"<b>{mon.get('unique_visitors', 0)}</b> visitors · "
+                f"<b>{mon.get('searches', 0)}</b> searches · "
+                f"<b>{mon.get('buy_clicks', 0)}</b> buy clicks"
+            )
+            if mon.get("zero_result_queries"):
+                ztxt = ", ".join(f"{_html.escape(q)} ({c})" for q, c in mon["zero_result_queries"][:3])
+                funnel_lines.append(f"  • 🔍 0-Result Searches: <i>{ztxt}</i>")
+    except Exception:
+        pass
     if today_countries_str:
         funnel_lines.append(f"  • Top Visitor Countries: <b>{today_countries_str}</b> 🌍")
     lines.extend(funnel_lines)

@@ -189,6 +189,13 @@ export async function onRequestGet(context) {
 
   // Fallback to Render for unknown codes or non-mapped merchant overrides (e.g. flipkart/grabcash/earnkaro)
   if (!entry || (requestedMerchant && requestedMerchant !== entry.m)) {
+    if (!entry && code) {
+      const oosPingUrl = RENDER_BASE + encodeURIComponent(code) + "?ping=1&src=cf&oos=1";
+      const oosTask = fetch(oosPingUrl, { method: "GET", redirect: "manual" }).catch(() => {});
+      if (typeof context.waitUntil === "function") {
+        context.waitUntil(oosTask);
+      }
+    }
     const fallbackUrl = RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || "");
     headers.Location = fallbackUrl;
     return new Response(null, { status: 302, headers });

@@ -35,6 +35,34 @@ logger = get_logger(__name__)
 # Fallback profile URL if direct pin URL is still processing
 _DEFAULT_PINTEREST_PROFILE = "https://in.pinterest.com/muthelyrics/"
 
+_FANDOM_HUB_PATHS = (
+    ("one piece", "/deals/one-piece"),
+    ("luffy", "/deals/one-piece"),
+    ("zoro", "/deals/one-piece"),
+    ("naruto", "/deals/naruto"),
+    ("itachi", "/deals/naruto"),
+    ("jujutsu", "/deals/jujutsu-kaisen"),
+    ("gojo", "/deals/jujutsu-kaisen"),
+    ("demon slayer", "/deals/demon-slayer"),
+    ("tanjiro", "/deals/demon-slayer"),
+    ("attack on titan", "/deals/attack-on-titan"),
+    ("levi", "/deals/attack-on-titan"),
+)
+
+
+def resolve_website_hub_url(anime_name: str = "") -> str:
+    """Return canonical website hub URL (matching fandom landing page when available)."""
+    base = (
+        os.environ.get("PUBLIC_SITE_URL")
+        or os.environ.get("SITE_BASE_URL")
+        or "https://animanoizing.pages.dev"
+    ).strip().rstrip("/")
+    low = (anime_name or "").lower()
+    for kw, path in _FANDOM_HUB_PATHS:
+        if kw in low:
+            return f"{base}{path}"
+    return f"{base}/"
+
 
 def resolve_pinterest_url(pin_url: str = "") -> str:
     """
@@ -69,6 +97,7 @@ def format_waterfall_caption(
     plat = platform.lower().strip()
     resolved_pin_url = resolve_pinterest_url(pin_url)
     resolved_bridge = bridge_url.strip() if bridge_url else ""
+    resolved_hub = resolve_website_hub_url(anime_name)
 
     # Fetch platform-specific tags
     try:
@@ -93,12 +122,14 @@ def format_waterfall_caption(
     if plat in ("bluesky", "bsky"):
         clean_title = title.split(" - ")[0].split(" | ")[0].strip()[:70]
         
-        # Build Dual-Anchor block
+        # Build Dual-Anchor + Website Hub block
         link_lines = []
         if resolved_pin_url:
             link_lines.append(f"📌 Pin: {resolved_pin_url}")
+        if resolved_hub and not is_stealth:
+            link_lines.append(f"🛒 Deals: {resolved_hub}")
         if resolved_bridge and not is_stealth:
-            link_lines.append(f"🖼️ 4K Wall: {resolved_bridge}")
+            link_lines.append(f"🖼️ 4K: {resolved_bridge}")
         links_block = "\n".join(link_lines)
 
         caption = f"{clean_title}\n\n{links_block}\n\n{tags_str}".strip()
@@ -123,6 +154,8 @@ def format_waterfall_caption(
         link_block = []
         if resolved_pin_url:
             link_block.append(f"📌 Save on Pinterest: {resolved_pin_url}")
+        if resolved_hub and not is_stealth:
+            link_block.append(f"🛒 Deals: {resolved_hub}")
         if resolved_bridge and not is_stealth:
             link_block.append(f"🖼️ Free 4K Wallpaper & Merch: {resolved_bridge}")
         if link_block:
@@ -142,6 +175,8 @@ def format_waterfall_caption(
         link_block = []
         if resolved_pin_url:
             link_block.append(f"📌 Pinterest Board: {resolved_pin_url}")
+        if resolved_hub and not is_stealth:
+            link_block.append(f"🛒 Anime Deals: {resolved_hub}")
         if resolved_bridge and not is_stealth:
             link_block.append(f"🖼️ HD Downloads & Art Prints: {resolved_bridge}")
         if link_block:
@@ -159,6 +194,8 @@ def format_waterfall_caption(
             arena_parts.append(clean_body[:200].strip())
         if resolved_pin_url:
             arena_parts.append(f"Source Pin: {resolved_pin_url}")
+        if resolved_hub and not is_stealth:
+            arena_parts.append(f"Anime Deals Hub: {resolved_hub}")
         if resolved_bridge and not is_stealth:
             arena_parts.append(f"Showcase & Prints: {resolved_bridge}")
         return "\n\n".join(arena_parts)
@@ -169,13 +206,31 @@ def format_waterfall_caption(
             da_parts.append(clean_body)
         if resolved_pin_url:
             da_parts.append(f"📌 View on Pinterest: {resolved_pin_url}")
+        if resolved_hub and not is_stealth:
+            da_parts.append(f"🛒 Affordable Anime Deals: {resolved_hub}")
         if resolved_bridge and not is_stealth:
             da_parts.append(f"🖼️ Download 4K HD Wallpaper & Merch: {resolved_bridge}")
         if tags_str:
             da_parts.append(tags_str)
         return "\n\n".join(da_parts)
 
+    elif plat in ("tumblr", "nostr", "raindrop", "diigo"):
+        soc_parts = [title.strip()]
+        if clean_body and clean_body != title.strip():
+            soc_parts.append(clean_body[:240].strip())
+        if resolved_pin_url:
+            soc_parts.append(f"📌 Pin: {resolved_pin_url}")
+        if resolved_hub and not is_stealth:
+            soc_parts.append(f"🛒 Deals: {resolved_hub}")
+        if resolved_bridge and not is_stealth:
+            soc_parts.append(f"🖼️ 4K Wallpaper: {resolved_bridge}")
+        if tags_str and plat in ("tumblr", "nostr"):
+            soc_parts.append(tags_str)
+        return "\n\n".join(soc_parts)
+
     # ── 5. General Fallback ───────────────────────────────────────────────────
+    if resolved_hub and not is_stealth:
+        return f"{clean_body}\n\n🛒 Deals: {resolved_hub}".strip()
     return clean_body
 
 

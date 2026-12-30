@@ -418,6 +418,12 @@ def redirect_link(code):
         else:
             logger.debug(f"[Tracker] Filtered bot/crawler redirect for '{code}' (UA: {user_agent[:60]})")
 
+        if request.args.get("oos") == "1" or is_fallback_code:
+            try:
+                from database import record_site_event
+                record_site_event("oos_report", path=f"/r/{code}", code=code, country=country)
+            except Exception:
+                pass
         if request.args.get("ping") == "1":
             return "", 204
 
@@ -3013,9 +3019,44 @@ def api_candidates():
         saved = upsert_deal_candidate(payload)
         if not saved:
             return jsonify({"ok": False, "error": "failed to save candidate"}), 500
-        return jsonify({"ok": True, "code": code, "status": "pending"}), 201
+        replaces_code = str(payload.get("replaces_code") or "").strip()
+        if replaces_code:
+            _p_label = f"₹{float(raw_price):,.0f}" if raw_price not in (None, "") else "Live Price"
+            _notify_telegram_admin_async(
+                f"⚠️ Replacement Ready for {replaces_code}\n"
+                f"• {str(payload.get('title') or code)[:90]}\n"
+                f"• Price: {_p_label}\n"
+                f"Tap /hub → ✅ Review Deals to approve or skip."
+            )
+        return jsonify({"ok": True, "code": code, "replaces_code": replaces_code, "status": "pending"}), 201
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/site_event', methods=['POST'])
+def api_site_event():
+    """
+    Privacy-friendly anonymous website event intake (called by Cloudflare Pages /api/event).
+    Stores pageview, search, zero_search, buy_click, or oos_report with zero raw IP/PII.
+    """
+    from flask import request
+    payload = request.get_json(silent=True) or {}
+    ev = str(payload.get("event_type") or "").strip().lower()
+    if ev not in ("pageview", "search", "zero_search", "buy_click", "oos_report"):
+        return "", 204
+    try:
+        from database import record_site_event
+        record_site_event(
+            event_type=ev,
+            path=str(payload.get("path") or "")[:160],
+            query=str(payload.get("query") or "")[:80],
+            code=str(payload.get("code") or "")[:64],
+            country=str(payload.get("country") or "")[:8],
+            visitor_key=str(payload.get("visitor_key") or "")[:16],
+        )
+    except Exception:
+        pass
+    return "", 204
 
 
 @app.route('/api/platform_status', methods=['GET'])
@@ -3028,8 +3069,9 @@ def api_platform_status():
     pending_candidates = 0
     last_click_at = ""
     clicks_24h = {"cf": 0, "pin": 0, "tg": 0, "web": 0}
+    monitoring_24h = {}
     try:
-        from database import _get_conn, get_clicks_24h_by_source
+        from database import _get_conn, get_clicks_24h_by_source, get_site_monitoring_stats
         with _get_conn() as conn:
             r_deals = conn.execute(
                 "SELECT COUNT(*) FROM tracked_links WHERE target_url IS NOT NULL AND target_url != ''"
@@ -3048,6 +3090,7 @@ def api_platform_status():
             except Exception:
                 last_click_at = ""
         clicks_24h = get_clicks_24h_by_source()
+        monitoring_24h = get_site_monitoring_stats(24)
     except Exception:
         pass
     return jsonify({
@@ -3056,6 +3099,7 @@ def api_platform_status():
         "pending_candidates": pending_candidates,
         "last_click_at": last_click_at,
         "clicks_24h_by_source": clicks_24h,
+        "monitoring_24h": monitoring_24h,
     }), 200
 
 

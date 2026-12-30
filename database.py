@@ -218,9 +218,32 @@ def init_db():
                 price_currency TEXT DEFAULT 'INR',
                 source         TEXT DEFAULT 'instabox',
                 status         TEXT DEFAULT 'pending',
+                replaces_code  TEXT DEFAULT '',
                 created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 decided_at     TIMESTAMP
             )
+        """)
+        try:
+            conn.execute("ALTER TABLE deal_candidates ADD COLUMN replaces_code TEXT DEFAULT ''")
+        except Exception:
+            pass
+
+        # ── Anonymous Website Monitoring Events (Zero Cookies / Zero PII) ────
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS site_events (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type  TEXT NOT NULL,
+                path        TEXT DEFAULT '',
+                query       TEXT DEFAULT '',
+                code        TEXT DEFAULT '',
+                country     TEXT DEFAULT '',
+                visitor_key TEXT DEFAULT '',
+                created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_site_events_type_time
+            ON site_events (event_type, created_at)
         """)
 
         # ── Stock Uploads Tracking Table ─────────────────────────────────────
@@ -2932,6 +2955,102 @@ def get_clicks_24h_by_source() -> dict:
     return out
 
 
+def record_site_event(
+    event_type: str,
+    path: str = "",
+    query: str = "",
+    code: str = "",
+    country: str = "",
+    visitor_key: str = "",
+) -> bool:
+    """Safely record an anonymous website monitoring event (zero raw IP/PII)."""
+    ev = str(event_type or "").strip().lower()
+    if ev not in ("pageview", "search", "zero_search", "buy_click", "oos_report"):
+        return False
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO site_events (event_type, path, query, code, country, visitor_key)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ev,
+                    str(path or "")[:160],
+                    str(query or "").strip().lower()[:80],
+                    str(code or "").strip()[:64],
+                    str(country or "").strip().upper()[:8],
+                    str(visitor_key or "").strip()[:16],
+                ),
+            )
+            conn.commit()
+        return True
+    except Exception:
+        return False
+
+
+def get_site_monitoring_stats(hours: int = 24) -> dict:
+    """Aggregate anonymous website traffic, searches, zero-result searches, and buy clicks."""
+    h = max(1, min(720, int(hours or 24)))
+    out = {
+        "pageviews": 0,
+        "unique_visitors": 0,
+        "searches": 0,
+        "zero_searches": 0,
+        "buy_clicks": 0,
+        "oos_reports": 0,
+        "top_queries": [],
+        "zero_result_queries": [],
+    }
+    try:
+        win = f"-{h} hours"
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT event_type, COUNT(*) FROM site_events "
+                "WHERE created_at >= datetime('now', ?) GROUP BY event_type",
+                (win,),
+            ).fetchall()
+            for r in rows:
+                et, cnt = str(r[0] or ""), int(r[1] or 0)
+                if et == "pageview":
+                    out["pageviews"] = cnt
+                elif et == "search":
+                    out["searches"] += cnt
+                elif et == "zero_search":
+                    out["zero_searches"] += cnt
+                    out["searches"] += cnt
+                elif et == "buy_click":
+                    out["buy_clicks"] = cnt
+                elif et == "oos_report":
+                    out["oos_reports"] = cnt
+            u_row = conn.execute(
+                "SELECT COUNT(DISTINCT visitor_key) FROM site_events "
+                "WHERE event_type = 'pageview' AND visitor_key != '' "
+                "AND created_at >= datetime('now', ?)",
+                (win,),
+            ).fetchone()
+            out["unique_visitors"] = int(u_row[0]) if u_row and u_row[0] else 0
+            tq = conn.execute(
+                "SELECT query, COUNT(*) AS cnt FROM site_events "
+                "WHERE event_type IN ('search', 'zero_search') AND query != '' "
+                "AND created_at >= datetime('now', ?) "
+                "GROUP BY query ORDER BY cnt DESC LIMIT 5",
+                (win,),
+            ).fetchall()
+            out["top_queries"] = [[str(r[0]), int(r[1] or 0)] for r in tq]
+            zq = conn.execute(
+                "SELECT query, COUNT(*) AS cnt FROM site_events "
+                "WHERE event_type = 'zero_search' AND query != '' "
+                "AND created_at >= datetime('now', ?) "
+                "GROUP BY query ORDER BY cnt DESC LIMIT 5",
+                (win,),
+            ).fetchall()
+            out["zero_result_queries"] = [[str(r[0]), int(r[1] or 0)] for r in zq]
+    except Exception:
+        pass
+    return out
+
+
 def upsert_deal_candidate(data: dict) -> bool:
     """Insert or update a pending deal candidate staged for Telegram /hub approval."""
     code = str(data.get("code") or "").strip()
@@ -2949,31 +3068,47 @@ def upsert_deal_candidate(data: dict) -> bool:
         drop_pct = round(((prev_price - last_price) / prev_price) * 100.0, 1)
     price_currency = str(data.get("price_currency") or "INR").strip().upper()[:8]
     source = str(data.get("source") or "instabox").strip()[:40]
+    replaces_code = str(data.get("replaces_code") or "").strip()[:64]
     with _get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO deal_candidates
-              (code, target_url, anime_name, title, category, image_url,
-               last_price, prev_price, drop_pct, price_currency, source, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-            ON CONFLICT(code) DO UPDATE SET
-              target_url = excluded.target_url,
-              anime_name = excluded.anime_name,
-              title = excluded.title,
-              category = excluded.category,
-              image_url = excluded.image_url,
-              last_price = excluded.last_price,
-              prev_price = excluded.prev_price,
-              drop_pct = excluded.drop_pct,
-              price_currency = excluded.price_currency,
-              source = excluded.source
-            WHERE deal_candidates.status = 'pending'
-            """,
-            (
-                code, target_url, anime_name, title, category, image_url,
-                last_price, prev_price, drop_pct, price_currency, source,
-            ),
-        )
+        try:
+            conn.execute(
+                """
+                INSERT INTO deal_candidates
+                  (code, target_url, anime_name, title, category, image_url,
+                   last_price, prev_price, drop_pct, price_currency, source, replaces_code, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                ON CONFLICT(code) DO UPDATE SET
+                  target_url = excluded.target_url,
+                  anime_name = excluded.anime_name,
+                  title = excluded.title,
+                  category = excluded.category,
+                  image_url = excluded.image_url,
+                  last_price = excluded.last_price,
+                  prev_price = excluded.prev_price,
+                  drop_pct = excluded.drop_pct,
+                  price_currency = excluded.price_currency,
+                  source = excluded.source,
+                  replaces_code = excluded.replaces_code
+                WHERE deal_candidates.status = 'pending'
+                """,
+                (
+                    code, target_url, anime_name, title, category, image_url,
+                    last_price, prev_price, drop_pct, price_currency, source, replaces_code,
+                ),
+            )
+        except Exception:
+            conn.execute(
+                """
+                INSERT INTO deal_candidates
+                  (code, target_url, anime_name, title, category, image_url,
+                   last_price, prev_price, drop_pct, price_currency, source, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                """,
+                (
+                    code, target_url, anime_name, title, category, image_url,
+                    last_price, prev_price, drop_pct, price_currency, source,
+                ),
+            )
         conn.commit()
     return True
 
@@ -2984,12 +3119,22 @@ def get_deal_candidate(code: str) -> dict | None:
     if not c:
         return None
     with _get_conn() as conn:
-        r = conn.execute(
-            "SELECT code, target_url, anime_name, title, category, image_url, "
-            "last_price, prev_price, drop_pct, price_currency, source, status, created_at, decided_at "
-            "FROM deal_candidates WHERE code = ?",
-            (c,),
-        ).fetchone()
+        try:
+            r = conn.execute(
+                "SELECT code, target_url, anime_name, title, category, image_url, "
+                "last_price, prev_price, drop_pct, price_currency, source, status, "
+                "created_at, decided_at, COALESCE(replaces_code, '') "
+                "FROM deal_candidates WHERE code = ?",
+                (c,),
+            ).fetchone()
+        except Exception:
+            r = conn.execute(
+                "SELECT code, target_url, anime_name, title, category, image_url, "
+                "last_price, prev_price, drop_pct, price_currency, source, status, "
+                "created_at, decided_at, '' "
+                "FROM deal_candidates WHERE code = ?",
+                (c,),
+            ).fetchone()
     if not r:
         return None
     return {
@@ -2998,6 +3143,7 @@ def get_deal_candidate(code: str) -> dict | None:
         "drop_pct": float(r[8] or 0.0), "price_currency": r[9] or "INR",
         "source": r[10] or "instabox", "status": r[11] or "pending",
         "created_at": str(r[12] or ""), "decided_at": str(r[13] or ""),
+        "replaces_code": str(r[14] or ""),
     }
 
 
@@ -3008,7 +3154,8 @@ def list_pending_candidates(limit: int = 10) -> list[dict]:
         try:
             rows = conn.execute(
                 "SELECT code, target_url, anime_name, title, category, image_url, "
-                "last_price, prev_price, drop_pct, price_currency, source, status, created_at "
+                "last_price, prev_price, drop_pct, price_currency, source, status, "
+                "created_at, COALESCE(replaces_code, '') "
                 "FROM deal_candidates WHERE status = 'pending' "
                 "ORDER BY id DESC LIMIT ?",
                 (lim,),
@@ -3021,14 +3168,14 @@ def list_pending_candidates(limit: int = 10) -> list[dict]:
             "category": r[4], "image_url": r[5], "last_price": r[6], "prev_price": r[7],
             "drop_pct": float(r[8] or 0.0), "price_currency": r[9] or "INR",
             "source": r[10] or "instabox", "status": r[11] or "pending",
-            "created_at": str(r[12] or ""),
+            "created_at": str(r[12] or ""), "replaces_code": str(r[13] or ""),
         }
         for r in rows
     ]
 
 
 def decide_deal_candidate(code: str, status: str) -> dict:
-    """Approve or skip a deal candidate. Approved items are safely inserted into tracked_links."""
+    """Approve or skip a deal candidate. Replaces old tracked_links row when replaces_code is set."""
     c = str(code or "").strip()
     st = str(status or "").strip().lower()
     if st not in ("approved", "skipped", "rejected"):
@@ -3036,6 +3183,8 @@ def decide_deal_candidate(code: str, status: str) -> dict:
     cand = get_deal_candidate(c)
     if not cand:
         return {"ok": False, "error": "candidate not found"}
+    replaces = str(cand.get("replaces_code") or "").strip()
+    target_code = replaces or cand["code"]
     with _get_conn() as conn:
         if st == "approved":
             is_drop = 1 if (cand["drop_pct"] >= 10.0) else 0
@@ -3058,7 +3207,7 @@ def decide_deal_candidate(code: str, status: str) -> dict:
                       price_currency = excluded.price_currency
                     """,
                     (
-                        cand["code"], cand["target_url"], cand["anime_name"], cand["title"],
+                        target_code, cand["target_url"], cand["anime_name"], cand["title"],
                         cand["image_url"], cand["last_price"], cand["prev_price"],
                         cand["drop_pct"], is_drop, cand["price_currency"],
                     ),
@@ -3070,14 +3219,14 @@ def decide_deal_candidate(code: str, status: str) -> dict:
                       (code, target_url, anime_name, title, image_url)
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (cand["code"], cand["target_url"], cand["anime_name"], cand["title"], cand["image_url"]),
+                    (target_code, cand["target_url"], cand["anime_name"], cand["title"], cand["image_url"]),
                 )
         conn.execute(
             "UPDATE deal_candidates SET status = ?, decided_at = CURRENT_TIMESTAMP WHERE code = ?",
             (st, c),
         )
         conn.commit()
-    return {"ok": True, "code": c, "status": st, "title": cand["title"]}
+    return {"ok": True, "code": c, "target_code": target_code, "replaces_code": replaces, "status": st, "title": cand["title"]}
 
 
 def count_bridge_visits_today() -> int:

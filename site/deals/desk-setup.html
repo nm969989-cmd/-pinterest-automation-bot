@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=obsidian15">
+  <link rel="stylesheet" href="../styles.css?v=obsidian16">
 </head>
 <body data-nav-prefix="../">
   <header class="nav">
@@ -77,7 +77,7 @@
         <a href="../deals/collector.html">Collector Statues</a>
       </div>
       <div class="sync-badge"><span class="sync-dot"></span>Curated Ad-Free Anime Deals for India · Updated Daily</div>
-      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 14:21 UTC.</p>
+      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 15:06 UTC.</p>
       <p><a href="../index.html">Home</a><a href="../deals/index.html">All Deals</a><a href="../gallery/index.html">Gallery</a><a href="../drops/index.html">Price Drops</a><a href="../sitemap.xml">Sitemap</a><a href="../privacy/index.html">Privacy</a></p>
     </div>
   </footer>
@@ -139,6 +139,30 @@
   let activeCat = 'all';
   let activeBudget = 'all';
   let activeSeriesFilter = 'all';
+  let lastShownCount = cards.length;
+  let searchEvTimer = null;
+
+  function sendEv(t, q, c) {
+    try {
+      const payload = JSON.stringify({
+        event_type: t,
+        path: location.pathname || '/',
+        query: q || '',
+        code: c || ''
+      });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/event', new Blob([payload], { type: 'application/json' }));
+      } else if (window.fetch) {
+        fetch('/api/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+          keepalive: true
+        }).catch(() => {});
+      }
+    } catch (e) {}
+  }
+  sendEv('pageview', '', '');
 
   cards.forEach((c, idx) => c.setAttribute('data-orig-idx', String(idx)));
   function applySort() {
@@ -214,6 +238,7 @@
       c.style.display = ok ? '' : 'none';
       if (ok) shown++;
     });
+    lastShownCount = shown;
     const el = document.getElementById('matchCount');
     if (el) el.textContent = shown + ' deal' + (shown === 1 ? '' : 's');
   }
@@ -250,6 +275,13 @@
   if (input) input.addEventListener('input', () => {
     chips.forEach(ch => ch.classList.remove('active'));
     apply();
+    if (searchEvTimer) clearTimeout(searchEvTimer);
+    const q = (input.value || '').trim();
+    if (q.length >= 2) {
+      searchEvTimer = setTimeout(() => {
+        sendEv(lastShownCount === 0 ? 'zero_search' : 'search', q, '');
+      }, 1200);
+    }
   });
 
   chips.forEach(ch => ch.addEventListener('click', () => {
@@ -457,6 +489,21 @@
   });
   if (mClose) mClose.addEventListener('click', closeModal);
   if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });
+
+  // Track primary buy CTA clicks anonymously
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .spotlight, #modalCta') : null;
+    if (!a) return;
+    let code = '';
+    const card = a.closest('.card');
+    if (card) code = card.getAttribute('data-code') || '';
+    else {
+      const href = a.getAttribute('href') || '';
+      const m = href.match(/\/r\/([^?#]+)/);
+      if (m) code = decodeURIComponent(m[1]);
+    }
+    if (code) sendEv('buy_click', '', code);
+  });
 
   // 4K Art Gallery: Saved Art, Series Filter & Zero-Dependency Lightbox
   const toastEl = document.getElementById('toast');

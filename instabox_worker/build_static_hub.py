@@ -712,6 +712,16 @@ header.nav {
   display: flex; align-items: center; justify-content: space-between;
   gap: 8px; font-size: 0.74rem;
 }
+.card-body .card-meta {
+  flex-direction: column; align-items: flex-start; gap: 4px;
+}
+.card-body .anime-tag {
+  white-space: normal; overflow: visible; text-overflow: clip;
+  line-height: 1.2;
+}
+.card-body .price-row {
+  width: 100%; justify-content: flex-start;
+}
 .anime-tag {
   color: #a5b4fc; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1194,6 +1204,30 @@ INTERACTIVE_JS = """
   let activeCat = 'all';
   let activeBudget = 'all';
   let activeSeriesFilter = 'all';
+  let lastShownCount = cards.length;
+  let searchEvTimer = null;
+
+  function sendEv(t, q, c) {
+    try {
+      const payload = JSON.stringify({
+        event_type: t,
+        path: location.pathname || '/',
+        query: q || '',
+        code: c || ''
+      });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/event', new Blob([payload], { type: 'application/json' }));
+      } else if (window.fetch) {
+        fetch('/api/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+          keepalive: true
+        }).catch(() => {});
+      }
+    } catch (e) {}
+  }
+  sendEv('pageview', '', '');
 
   cards.forEach((c, idx) => c.setAttribute('data-orig-idx', String(idx)));
   function applySort() {
@@ -1269,6 +1303,7 @@ INTERACTIVE_JS = """
       c.style.display = ok ? '' : 'none';
       if (ok) shown++;
     });
+    lastShownCount = shown;
     const el = document.getElementById('matchCount');
     if (el) el.textContent = shown + ' deal' + (shown === 1 ? '' : 's');
   }
@@ -1305,6 +1340,13 @@ INTERACTIVE_JS = """
   if (input) input.addEventListener('input', () => {
     chips.forEach(ch => ch.classList.remove('active'));
     apply();
+    if (searchEvTimer) clearTimeout(searchEvTimer);
+    const q = (input.value || '').trim();
+    if (q.length >= 2) {
+      searchEvTimer = setTimeout(() => {
+        sendEv(lastShownCount === 0 ? 'zero_search' : 'search', q, '');
+      }, 1200);
+    }
   });
 
   chips.forEach(ch => ch.addEventListener('click', () => {
@@ -1512,6 +1554,21 @@ INTERACTIVE_JS = """
   });
   if (mClose) mClose.addEventListener('click', closeModal);
   if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });
+
+  // Track primary buy CTA clicks anonymously
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .spotlight, #modalCta') : null;
+    if (!a) return;
+    let code = '';
+    const card = a.closest('.card');
+    if (card) code = card.getAttribute('data-code') || '';
+    else {
+      const href = a.getAttribute('href') || '';
+      const m = href.match(new RegExp('/r/([^?#]+)'));
+      if (m) code = decodeURIComponent(m[1]);
+    }
+    if (code) sendEv('buy_click', '', code);
+  });
 
   // 4K Art Gallery: Saved Art, Series Filter & Zero-Dependency Lightbox
   const toastEl = document.getElementById('toast');
