@@ -697,12 +697,13 @@ def bridge_page(code):
         safe_in_search_cta = _html.escape(in_search_cta, quote=True)
         amazon_in_similar_html = f"""
         <!-- Amazon India Similar Search -->
-        <a class="btn-option btn-amazon-in" href="{safe_in_search_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🇮🇳</span>
+        <a class="merchant-row" href="{safe_in_search_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#f59e0b;color:#111;">IN</span>
           <span class="btn-text">
             <span class="btn-title">Search Similar on Amazon India (₹)</span>
             <span class="btn-sub">Fast India Delivery · COD &amp; UPI Available</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
     elif is_india:
         amazon_cta = f"{base}/r/{encoded_code}?m=amazon_in" if base else target_amazon_url
@@ -726,12 +727,13 @@ def bridge_page(code):
         safe_ali_cta = _html.escape(aliexpress_cta, quote=True)
         aliexpress_btn_html = f"""
         <!-- Involve Asia: AliExpress Global -->
-        <a class="btn-option btn-aliexpress" href="{safe_ali_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🛍️</span>
+        <a class="merchant-row" href="{safe_ali_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#ef4444;color:#fff;">AE</span>
           <span class="btn-text">
             <span class="btn-title">Shop on AliExpress (Global)</span>
             <span class="btn-sub">Worldwide Shipping · Figures, Lamps &amp; Decor</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
     from involve_asia import get_shopee_country_offer
@@ -742,12 +744,13 @@ def bridge_page(code):
         safe_shopee_cta = _html.escape(shopee_cta, quote=True)
         shopee_btn_html = f"""
         <!-- Involve Asia: Geo-Targeted Shopee SEA -->
-        <a class="btn-option btn-shopee" href="{safe_shopee_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🧡</span>
+        <a class="merchant-row" href="{safe_shopee_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#f97316;color:#fff;">SH</span>
           <span class="btn-text">
             <span class="btn-title">Shop on {_html.escape(shopee_label)}</span>
             <span class="btn-sub">Local SEA Shipping · Vouchers &amp; Cash on Delivery</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
     earnkaro_btn_html = ""
@@ -766,12 +769,13 @@ def bridge_page(code):
             safe_im_cta = _html.escape(im_cta, quote=True)
             impact_btn_html = f"""
         <!-- Global Anime Partner (Impact / CJ / Awin) -->
-        <a class="btn-option btn-impact" href="{safe_im_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🌍</span>
+        <a class="merchant-row" href="{safe_im_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#ec4899;color:#fff;">GP</span>
           <span class="btn-text">
             <span class="btn-title">Official Anime Store Deals</span>
             <span class="btn-sub">Worldwide Shipping · Collector Merch &amp; Figures</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
     if is_india:
         try:
@@ -784,12 +788,13 @@ def bridge_page(code):
             safe_ek_cta = _html.escape(ek_cta, quote=True)
             earnkaro_btn_html = f"""
         <!-- EarnKaro India (Flipkart / Indian Deals) -->
-        <a class="btn-option btn-earnkaro" href="{safe_ek_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🇮🇳</span>
+        <a class="merchant-row" href="{safe_ek_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#10b981;color:#052e16;">EK</span>
           <span class="btn-text">
             <span class="btn-title">Shop Anime Deals on Flipkart (₹)</span>
             <span class="btn-sub">India Shipping · COD, UPI &amp; Bank Offers</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
         try:
@@ -802,12 +807,13 @@ def bridge_page(code):
             safe_cl_cta = _html.escape(cl_cta, quote=True)
             cuelinks_btn_html = f"""
         <!-- Cuelinks India (Partner Store Deals) -->
-        <a class="btn-option btn-cuelinks" href="{safe_cl_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🏷️</span>
+        <a class="merchant-row" href="{safe_cl_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#0ea5e9;color:#fff;">CL</span>
           <span class="btn-text">
             <span class="btn-title">More Indian Anime Store Deals (₹)</span>
             <span class="btn-sub">Curated Partner Offers · Bank &amp; UPI Checkout</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
         try:
@@ -820,12 +826,13 @@ def bridge_page(code):
             safe_gc_cta = _html.escape(gc_cta, quote=True)
             grabcash_btn_html = f"""
         <!-- GrabCash India (Deals & Offers) -->
-        <a class="btn-option btn-grabcash" href="{safe_gc_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">💸</span>
+        <a class="merchant-row" href="{safe_gc_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#f59e0b;color:#111;">GC</span>
           <span class="btn-text">
             <span class="btn-title">GrabCash Anime Deals (₹)</span>
             <span class="btn-sub">India Shopping · UPI &amp; Bank Checkout</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
         try:
@@ -838,12 +845,13 @@ def bridge_page(code):
             safe_ep_cta = _html.escape(ep_cta, quote=True)
             extrape_btn_html = f"""
         <!-- ExtraPe India (Deals & Offers) -->
-        <a class="btn-option btn-extrape" href="{safe_ep_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🪙</span>
+        <a class="merchant-row" href="{safe_ep_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#8b5cf6;color:#fff;">EP</span>
           <span class="btn-text">
             <span class="btn-title">ExtraPe Anime Deals (₹)</span>
             <span class="btn-sub">India Shopping · UPI &amp; Bank Offers</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
     wallpaper_cta = f"{base}/dl/{encoded_code}" if base else f"/dl/{encoded_code}"
@@ -858,12 +866,13 @@ def bridge_page(code):
     if tg_ch_url and tg_ch_url.startswith(("http://", "https://")):
         safe_tg = _html.escape(tg_ch_url, quote=True)
         tg_btn_html = f"""
-        <a class="btn-option btn-telegram" href="{safe_tg}" rel="noopener" target="_blank">
-          <span class="icon">✈️</span>
+        <a class="merchant-row" href="{safe_tg}" rel="noopener" target="_blank">
+          <span class="m-badge" style="background:#0ea5e9;color:#fff;">TG</span>
           <span class="btn-text">
             <span class="btn-title">Join Daily 4K Wallpaper Channel</span>
             <span class="btn-sub">Free HD Anime Drops on Telegram</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
     try:
@@ -875,25 +884,19 @@ def bridge_page(code):
     if kofi_url and kofi_url.startswith(("http://", "https://")):
         safe_kofi = _html.escape(kofi_url, quote=True)
         kofi_btn_html = f"""
-        <a class="btn-option btn-kofi" href="{safe_kofi}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🎁</span>
+        <a class="merchant-row" href="{safe_kofi}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#ec4899;color:#fff;">KF</span>
           <span class="btn-text">
             <span class="btn-title">Get Full 4K/8K Wallpaper Pack</span>
             <span class="btn-sub">Instant ZIP · Desktop + Phone Lockscreens</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
 
-    # Optional image preview banner
-    preview_img_html = ""
-    if safe_img_url:
-        preview_img_html = f"""
-        <div class="art-preview">
-          <img src="{safe_img_url}" alt="{safe_title}" loading="lazy" />
-        </div>
-        """
-
-    # Fetch optional last_price + real price_currency for Pinterest Rich-Pin metadata
+    # Fetch optional last_price + real price_currency for Pinterest Rich-Pin metadata & display
     rich_price_meta = ""
+    stored_price = None
+    stored_cur = "USD"
     try:
         from database import _get_conn
         with _get_conn() as conn:
@@ -906,14 +909,72 @@ def bridge_page(code):
                     "SELECT last_price, '' FROM tracked_links WHERE code = ?", (code,)
                 ).fetchone()
             if pr and pr[0] and float(pr[0]) > 0:
-                stored_cur = str(pr[1] or "").strip().upper()
-                p_cur = stored_cur if stored_cur in ("USD", "EUR", "GBP", "INR", "CAD", "JPY") else "USD"
+                stored_price = float(pr[0])
+                raw_cur = str(pr[1] or "").strip().upper()
+                stored_cur = raw_cur if raw_cur in ("USD", "EUR", "GBP", "INR", "CAD", "JPY") else "USD"
                 rich_price_meta = (
-                    f'\n  <meta property="product:price:amount" content="{float(pr[0]):.2f}" />'
-                    f'\n  <meta property="product:price:currency" content="{p_cur}" />'
+                    f'\n  <meta property="product:price:amount" content="{stored_price:.2f}" />'
+                    f'\n  <meta property="product:price:currency" content="{stored_cur}" />'
                 )
     except Exception:
         rich_price_meta = ""
+
+    # Clickable artwork preview with Obsidian studio pedestal for Amazon white-bg cutouts
+    is_amazon_img = "m.media-amazon.com" in (image_url or "").lower()
+    stage_cls = "art-stage studio" if is_amazon_img else "art-stage dark"
+    if safe_img_url:
+        preview_img_html = f"""
+        <a class="art-preview-link" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
+          <div class="{stage_cls}">
+            <span class="verified-pill">VERIFIED</span>
+            <img src="{safe_img_url}" alt="{safe_title}" loading="lazy" />
+          </div>
+          <span class="preview-caption">Click image to open product / preview ↗</span>
+        </a>
+        """
+    else:
+        preview_img_html = f"""
+        <a class="art-preview-link" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
+          <div class="art-stage dark art-monogram">
+            <span class="verified-pill">VERIFIED</span>
+            <span class="mono-series">{safe_anime}</span>
+            <span class="mono-sub">Curated Anime Merch</span>
+          </div>
+          <span class="preview-caption">Click to view live listing ↗</span>
+        </a>
+        """
+
+    try:
+        usd_to_inr = float(os.getenv("USD_TO_INR_RATE", "93.70"))
+    except ValueError:
+        usd_to_inr = 93.70
+
+    default_cur = "INR" if is_india else "USD"
+    if stored_price is not None:
+        if stored_cur == "INR":
+            price_main_html = f"₹{stored_price:,.0f}"
+            price_sub_html = "Verified India store price"
+        elif is_india and stored_cur == "USD":
+            inr_est = stored_price * usd_to_inr
+            price_main_html = f"~₹{inr_est:,.0f}"
+            price_sub_html = f"${stored_price:,.2f} USD · Approx. live rate"
+        else:
+            sym = {"USD": "$", "EUR": "€", "GBP": "£", "CAD": "CA$", "JPY": "¥"}.get(stored_cur, f"{stored_cur} ")
+            price_main_html = f"{sym}{stored_price:,.2f}"
+            price_sub_html = f"Last verified {stored_cur} price"
+        price_block_html = (
+            f'<div class="price-box" id="priceBox" data-price-num="{stored_price:.2f}" data-price-cur="{stored_cur}">'
+            f'<span class="price-main" id="priceMain">{price_main_html}</span>'
+            f'<span class="price-sub" id="priceSub">{price_sub_html}</span>'
+            f'</div>'
+        )
+    else:
+        price_block_html = (
+            '<div class="price-box price-empty">'
+            '<span class="price-main">Check live price at store</span>'
+            '<span class="price-sub">Opens verified product listing</span>'
+            '</div>'
+        )
     safe_page_url = _html.escape(f"{base}/p/{encoded_code}" if base else f"/p/{encoded_code}", quote=True)
     og_image_meta = (
         f'\n  <meta property="og:image" content="{safe_img_url}" />'
@@ -924,12 +985,13 @@ def bridge_page(code):
     # Smart Merchant-Priority Ordering: Amazon ALWAYS first; secondary ordered by country
     displate_btn_html = f"""
         <!-- Displate Metal Poster -->
-        <a class="btn-option btn-displate" href="{safe_displate_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🖼️</span>
+        <a class="merchant-row" href="{safe_displate_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:#06b6d4;color:#082f49;">DP</span>
           <span class="btn-text">
             <span class="btn-title">Metal Wall Poster (Displate)</span>
             <span class="btn-sub">20-Year Steel Canvas · Magnetic Wall Mount</span>
           </span>
+          <span class="m-chev">→</span>
         </a>"""
     if country in ("MY", "SG", "PH", "ID"):
         secondary_merchants_html = f"{shopee_btn_html}\n{aliexpress_btn_html}\n{impact_btn_html}\n{displate_btn_html}"
@@ -953,271 +1015,393 @@ def bridge_page(code):
   <meta property="product:availability" content="instock" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
     :root {{
-      --bg:      #0b0b12;
-      --card:    #151522;
-      --surface: #1e1e2f;
-      --border:  rgba(255,255,255,0.08);
-      --accent:  #ff3366;
-      --text:    #f8f8fc;
-      --sub:     #9d9db5;
-      --radius:  20px;
+      --bg:      #09090b;
+      --card:    #111114;
+      --surface: #16161b;
+      --hover:   #1c1c22;
+      --border:  #27272a;
+      --indigo:  #6366f1;
+      --violet:  #8b5cf6;
+      --emerald: #10b981;
+      --text:    #f4f4f5;
+      --sub:     #a1a1aa;
+      --muted:   #71717a;
     }}
     body {{
       font-family: 'Inter', -apple-system, sans-serif;
-      background: radial-gradient(circle at 50% 0%, #1f1435 0%, var(--bg) 60%);
+      background:
+        radial-gradient(640px 360px at 50% -40px, rgba(99,102,241,0.16), transparent 70%),
+        var(--bg);
       color: var(--text);
       min-height: 100vh;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 24px 16px 56px;
+      padding: 18px 16px 52px;
     }}
-    .badge {{
+    .topbar {{
+      width: 100%;
+      max-width: 980px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }}
+    .back-link {{
+      color: var(--sub);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      transition: background .15s, color .15s;
+    }}
+    .back-link:hover {{ background: var(--hover); color: var(--text); }}
+    .topbar-right {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+    .trust-pill {{
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: rgba(255,51,102,.12);
-      border: 1px solid rgba(255,51,102,.35);
-      color: #ff6699;
       font-size: 11px;
-      font-weight: 700;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-      padding: 5px 14px;
+      font-weight: 600;
+      color: #6ee7b7;
+      background: rgba(16,185,129,0.1);
+      border: 1px solid rgba(16,185,129,0.28);
+      padding: 6px 11px;
       border-radius: 999px;
-      margin-bottom: 18px;
+    }}
+    .trust-dot {{
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }}
+    .cur-toggle {{
+      display: inline-flex;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
+    }}
+    .cur-btn {{
+      border: none;
+      background: transparent;
+      color: var(--sub);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background .15s, color .15s;
+    }}
+    .cur-btn.active {{
+      background: linear-gradient(135deg, var(--indigo), var(--violet));
+      color: #fff;
     }}
     .card {{
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
-      max-width: 480px;
+      border-radius: 20px;
+      max-width: 980px;
       width: 100%;
+      display: grid;
+      grid-template-columns: 48% 52%;
       overflow: hidden;
-      box-shadow: 0 28px 80px rgba(0,0,0,.65);
-      animation: rise .4s ease-out;
+      box-shadow: 0 28px 80px rgba(0,0,0,.6);
     }}
-    @keyframes rise {{
-      from {{ opacity:0; transform: translateY(20px); }}
-      to   {{ opacity:1; transform: translateY(0);    }}
-    }}
-    .anime-tag {{
+    .col-left {{
+      padding: 24px;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: linear-gradient(90deg, #ff3366, #ff6b4a);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-      padding: 8px 20px;
+      flex-direction: column;
+      justify-content: center;
+      border-right: 1px solid var(--border);
+      background: #0d0d11;
     }}
-    .art-preview {{
+    .art-preview-link {{
+      display: block;
+      text-decoration: none;
+      cursor: pointer;
+    }}
+    .art-stage {{
+      position: relative;
       width: 100%;
-      height: 290px;
+      min-height: 360px;
+      max-height: 460px;
+      border-radius: 16px;
       overflow: hidden;
-      background: #14141e;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 10px;
+      padding: 18px;
+      border: 1px solid rgba(255,255,255,0.06);
     }}
-    .art-preview img {{
+    .art-stage.studio {{
+      background: #f4f4f5;
+    }}
+    .art-stage.dark {{
+      background: #0d0d12;
+    }}
+    .art-stage img {{
       max-width: 100%;
-      max-height: 100%;
+      max-height: 420px;
       width: auto;
       height: auto;
       object-fit: contain;
       display: block;
       border-radius: 10px;
-      transition: transform .3s ease;
+      transition: transform .25s ease;
     }}
-    .art-preview:hover img {{
+    .art-preview-link:hover .art-stage img {{
       transform: scale(1.03);
     }}
-    .card-body {{ padding: 22px 20px 28px; }}
-    .pin-title {{
-      font-size: 1.35rem;
-      font-weight: 800;
-      line-height: 1.3;
-      margin-bottom: 8px;
-      background: linear-gradient(135deg, #fff 50%, #d8ccff);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
+    .art-monogram {{
+      flex-direction: column;
+      gap: 8px;
+      background: linear-gradient(145deg, #16161f, #0d0d12);
     }}
-    .pin-desc {{
-      font-size: .86rem;
+    .mono-series {{
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--text);
+      text-align: center;
+    }}
+    .mono-sub {{
+      font-size: 12px;
       color: var(--sub);
-      line-height: 1.55;
-      margin-bottom: 22px;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }}
+    .verified-pill {{
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      color: #6ee7b7;
+      background: rgba(9,9,11,0.82);
+      border: 1px solid rgba(16,185,129,0.4);
+      padding: 4px 9px;
+      border-radius: 999px;
+    }}
+    .preview-caption {{
+      display: block;
+      margin-top: 10px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }}
+    .col-right {{
+      padding: 28px 28px 26px;
+      display: flex;
+      flex-direction: column;
+    }}
+    .eyebrow {{
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+      color: #a5b4fc;
+      margin-bottom: 8px;
+    }}
+    .pin-title {{
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.55rem;
+      font-weight: 700;
+      line-height: 1.24;
+      color: var(--text);
+      margin-bottom: 14px;
+    }}
+    .price-box {{
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin-bottom: 18px;
+    }}
+    .price-main {{
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--text);
+    }}
+    .price-empty .price-main {{
+      font-size: 1.05rem;
+      color: var(--sub);
+    }}
+    .price-sub {{
+      font-size: 12px;
+      color: var(--muted);
     }}
     .options-grid {{
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 9px;
     }}
-    .btn-option {{
+    .merchant-row {{
       display: flex;
       align-items: center;
-      gap: 14px;
-      padding: 14px 16px;
-      border-radius: 14px;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
       text-decoration: none;
-      transition: transform .18s, box-shadow .18s, filter .18s;
-      color: #fff;
-      position: relative;
+      color: var(--text);
+      transition: background .15s, border-color .15s, transform .15s;
     }}
-    .btn-option:hover {{
-      transform: translateY(-2px);
-      filter: brightness(1.08);
+    .merchant-row:hover {{
+      background: var(--hover);
+      border-color: #3f3f46;
+      transform: translateY(-1px);
     }}
-    .btn-option .icon {{
-      font-size: 26px;
-      line-height: 1;
+    .merchant-row.primary {{
+      border-color: rgba(99,102,241,0.55);
+      background: linear-gradient(135deg, rgba(99,102,241,0.16), rgba(139,92,246,0.10));
+      box-shadow: 0 0 0 1px rgba(99,102,241,0.18), 0 8px 24px rgba(99,102,241,0.16);
     }}
-    .btn-option .btn-text {{
+    .merchant-row.primary:hover {{
+      border-color: rgba(129,140,248,0.85);
+      background: linear-gradient(135deg, rgba(99,102,241,0.24), rgba(139,92,246,0.16));
+    }}
+    .m-badge {{
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .02em;
+      flex-shrink: 0;
+    }}
+    .btn-text {{
       display: flex;
       flex-direction: column;
       text-align: left;
+      min-width: 0;
+      flex: 1;
     }}
-    .btn-option .btn-title {{
-      font-weight: 800;
-      font-size: 0.98rem;
-      letter-spacing: 0.01em;
+    .btn-title {{
+      font-weight: 600;
+      font-size: 0.92rem;
+      color: var(--text);
     }}
-    .btn-option .btn-sub {{
-      font-size: 0.75rem;
-      opacity: 0.85;
+    .btn-sub {{
+      font-size: 0.74rem;
+      color: var(--sub);
       margin-top: 2px;
     }}
-    /* Merchant 1: Amazon */
-    .btn-amazon {{
-      background: linear-gradient(135deg, #f59e0b, #ea580c);
-      box-shadow: 0 8px 24px rgba(234,88,12,.3);
+    .m-chev {{
+      color: var(--muted);
+      font-size: 15px;
+      flex-shrink: 0;
     }}
-    /* Merchant 2: Displate */
-    .btn-displate {{
-      background: linear-gradient(135deg, #06b6d4, #4f46e5);
-      box-shadow: 0 8px 24px rgba(79,70,229,.3);
+    .btn-wallpaper-outline {{
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 6px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(16,185,129,0.45);
+      background: rgba(16,185,129,0.08);
+      color: #6ee7b7;
+      font-weight: 600;
+      font-size: 0.9rem;
+      text-decoration: none;
+      transition: background .15s, border-color .15s;
     }}
-    /* Secondary Amazon India similar search */
-    .btn-amazon-in {{
-      background: linear-gradient(135deg, #d97706, #b45309);
-      box-shadow: 0 8px 24px rgba(217,119,6,.24);
-    }}
-    /* Merchant 3: AliExpress (Involve Asia) */
-    .btn-aliexpress {{
-      background: linear-gradient(135deg, #ff4747, #e62e04);
-      box-shadow: 0 8px 24px rgba(255,71,71,.28);
-    }}
-    /* Merchant 4: Shopee SEA (Involve Asia) */
-    .btn-shopee {{
-      background: linear-gradient(135deg, #fb5533, #ee4d2d);
-      box-shadow: 0 8px 24px rgba(238,77,45,.30);
-    }}
-    /* Merchant 5: EarnKaro India */
-    .btn-earnkaro {{
-      background: linear-gradient(135deg, #16a34a, #15803d);
-      box-shadow: 0 8px 24px rgba(22,163,74,.28);
-    }}
-    /* Merchant 6: Cuelinks India */
-    .btn-cuelinks {{
-      background: linear-gradient(135deg, #0ea5e9, #0284c7);
-      box-shadow: 0 8px 24px rgba(14,165,233,.28);
-    }}
-    /* Merchant 7: GrabCash India */
-    .btn-grabcash {{
-      background: linear-gradient(135deg, #f59e0b, #d97706);
-      box-shadow: 0 8px 24px rgba(245,158,11,.28);
-    }}
-    /* Merchant 8: ExtraPe India */
-    .btn-extrape {{
-      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
-      box-shadow: 0 8px 24px rgba(139,92,246,.28);
-    }}
-    /* Merchant 9: Impact / Global Anime Partner */
-    .btn-impact {{
-      background: linear-gradient(135deg, #ec4899, #be185d);
-      box-shadow: 0 8px 24px rgba(236,72,153,.28);
-    }}
-    /* Option 3: Wallpaper */
-    .btn-wallpaper {{
-      background: linear-gradient(135deg, #10b981, #059669);
-      box-shadow: 0 8px 24px rgba(16,185,129,.25);
-    }}
-    .btn-telegram {{
-      background: linear-gradient(135deg, #0ea5e9, #2563eb);
-      box-shadow: 0 8px 24px rgba(37,99,235,.25);
-    }}
-    .btn-kofi {{
-      background: linear-gradient(135deg, #ec4899, #8b5cf6);
-      box-shadow: 0 8px 24px rgba(236,72,153,.25);
-    }}
-    .btn-ad-direct {{
-      background: linear-gradient(135deg, #eab308, #ca8a04);
-      box-shadow: 0 8px 24px rgba(234,179,8,.25);
+    .btn-wallpaper-outline:hover {{
+      background: rgba(16,185,129,0.15);
+      border-color: rgba(16,185,129,0.75);
     }}
     .ad-slot {{
-      margin: 16px 0;
+      margin: 14px 0 4px;
       padding: 10px;
       border-radius: 12px;
-      background: rgba(255,255,255,0.03);
-      border: 1px dashed rgba(255,255,255,0.12);
+      background: var(--surface);
+      border: 1px dashed var(--border);
       text-align: center;
-      min-height: 60px;
+      min-height: 54px;
       overflow: hidden;
     }}
     .disclosure {{
-      margin-top: 18px;
-      font-size: .72rem;
-      color: #707088;
-      text-align: center;
+      margin-top: 14px;
+      font-size: .71rem;
+      color: var(--muted);
       line-height: 1.45;
     }}
     footer {{
-      margin-top: 28px;
-      font-size: .75rem;
-      color: #55556a;
+      margin-top: 22px;
+      font-size: .74rem;
+      color: var(--muted);
       text-align: center;
+    }}
+    @media (max-width: 780px) {{
+      .card {{ grid-template-columns: 1fr; }}
+      .col-left {{ border-right: none; border-bottom: 1px solid var(--border); padding: 18px; }}
+      .art-stage {{ min-height: 260px; max-height: 360px; }}
+      .col-right {{ padding: 20px 18px 22px; }}
+      .pin-title {{ font-size: 1.32rem; }}
     }}
   </style>
 </head>
 <body>
-  <div class="badge">✨ Verified Anime Merch &amp; Art</div>
-  <div class="card">
-    <div class="anime-tag">
-      <span>🎌 {safe_anime}</span>
-      <span>4K UHD</span>
+  <div class="topbar">
+    <a class="back-link" href="https://animanoizing.pages.dev/">← Back to Animanoizing Deals</a>
+    <div class="topbar-right">
+      <span class="trust-pill"><span class="trust-dot"></span>IN UPI · Global</span>
+      <div class="cur-toggle" role="group" aria-label="Currency">
+        <button class="cur-btn {'active' if default_cur == 'INR' else ''}" type="button" data-cur="INR">₹</button>
+        <button class="cur-btn {'active' if default_cur == 'USD' else ''}" type="button" data-cur="USD">$</button>
+      </div>
     </div>
-    {preview_img_html}
-    <div class="card-body">
+  </div>
+  <div class="card">
+    <div class="col-left">
+      {preview_img_html}
+    </div>
+    <div class="col-right">
+      <div class="eyebrow">🎌 {safe_anime}</div>
       <h1 class="pin-title">{safe_title}</h1>
-      <p class="pin-desc">
-        Curated merchandise and artwork for {safe_anime} fans. Choose an option below:
-      </p>
+      {price_block_html}
       <div class="options-grid">
         <!-- Option 1: Amazon Merch (ALWAYS first) -->
-        <a class="btn-option btn-amazon" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
-          <span class="icon">🛒</span>
+        <a class="merchant-row primary" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
+          <span class="m-badge" style="background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;">AZ</span>
           <span class="btn-text">
             <span class="btn-title">{amazon_btn_title}</span>
             <span class="btn-sub">{amazon_btn_sub}</span>
           </span>
+          <span class="m-chev">→</span>
         </a>
         {secondary_merchants_html}
 
         <!-- Free 4K Wallpaper -->
-        <a class="btn-option btn-wallpaper" href="{safe_wallpaper_cta}">
-          <span class="icon">📱</span>
-          <span class="btn-text">
-            <span class="btn-title">Download 4K Wallpaper (Free)</span>
-            <span class="btn-sub">Ultra-HD Phone &amp; Desktop Background</span>
-          </span>
+        <a class="btn-wallpaper-outline" href="{safe_wallpaper_cta}">
+          ⬇️ Download 4K Wallpaper (Free)
         </a>
         {tg_btn_html}
         {kofi_btn_html}
@@ -1231,6 +1415,47 @@ def bridge_page(code):
     </div>
   </div>
   <footer>Animanoizing · Anime Art &amp; Merch Community</footer>
+  <script>
+    (function() {{
+      var rate = {usd_to_inr:.4f};
+      var box = document.getElementById('priceBox');
+      var mainEl = document.getElementById('priceMain');
+      var subEl = document.getElementById('priceSub');
+      var btns = document.querySelectorAll('.cur-btn');
+      function applyCur(cur) {{
+        btns.forEach(function(b) {{ b.classList.toggle('active', b.getAttribute('data-cur') === cur); }});
+        if (!box || !mainEl || !subEl) return;
+        var num = parseFloat(box.getAttribute('data-price-num') || '0');
+        var stored = (box.getAttribute('data-price-cur') || 'USD').toUpperCase();
+        if (!(num > 0)) return;
+        if (stored === 'INR') {{
+          mainEl.textContent = '₹' + Math.round(num).toLocaleString('en-IN');
+          subEl.textContent = 'Verified India store price';
+          return;
+        }}
+        if (cur === 'INR' && stored === 'USD') {{
+          var inr = Math.round(num * rate);
+          mainEl.textContent = '~₹' + inr.toLocaleString('en-IN');
+          subEl.textContent = '$' + num.toFixed(2) + ' USD · Approx. live rate';
+        }} else {{
+          var sym = {{USD:'$',EUR:'€',GBP:'£',CAD:'CA$',JPY:'¥'}}[stored] || (stored + ' ');
+          mainEl.textContent = sym + num.toFixed(2);
+          subEl.textContent = 'Last verified ' + stored + ' price';
+        }}
+      }}
+      btns.forEach(function(b) {{
+        b.addEventListener('click', function() {{
+          var cur = b.getAttribute('data-cur');
+          try {{ localStorage.setItem('anim_cur', cur); }} catch(e) {{}}
+          applyCur(cur);
+        }});
+      }});
+      try {{
+        var saved = localStorage.getItem('anim_cur');
+        if (saved === 'INR' || saved === 'USD') applyCur(saved);
+      }} catch(e) {{}}
+    }})();
+  </script>
 </body>
 </html>"""
     return html, 200, {"Content-Type": "text/html; charset=utf-8"}
@@ -1312,7 +1537,7 @@ def wallpaper_download_page(code):
 
     dl_href = safe_img_url or safe_amazon_cta
     preview_html = (
-        f'<div class="art-preview"><img src="{safe_img_url}" alt="{safe_title}" /></div>'
+        f'<a class="art-preview" href="{dl_href}" target="_blank" rel="noopener"><img src="{safe_img_url}" alt="{safe_title}" /></a>'
         if safe_img_url else ""
     )
 
@@ -1326,8 +1551,8 @@ def wallpaper_download_page(code):
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{
       font-family: 'Inter', -apple-system, sans-serif;
-      background: radial-gradient(circle at 50% 0%, #1f1435 0%, #0b0b12 60%);
-      color: #f8f8fc;
+      background: radial-gradient(640px 360px at 50% -40px, rgba(99,102,241,0.16), transparent 70%), #09090b;
+      color: #f4f4f5;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
@@ -1335,8 +1560,8 @@ def wallpaper_download_page(code):
       padding: 24px 16px 48px;
     }}
     .card {{
-      background: #151522;
-      border: 1px solid rgba(255,255,255,0.08);
+      background: #111114;
+      border: 1px solid #27272a;
       border-radius: 20px;
       max-width: 480px;
       width: 100%;
@@ -1344,57 +1569,62 @@ def wallpaper_download_page(code):
       box-shadow: 0 28px 80px rgba(0,0,0,.65);
     }}
     .hdr {{
-      background: linear-gradient(90deg, #10b981, #059669);
+      background: #16161b;
+      border-bottom: 1px solid #27272a;
       padding: 10px 20px;
-      font-size: 12px;
-      font-weight: 800;
+      font-size: 11px;
+      font-weight: 700;
       letter-spacing: .08em;
       text-transform: uppercase;
+      color: #6ee7b7;
       display: flex;
       justify-content: space-between;
     }}
-    .art-preview {{ width: 100%; max-height: 280px; overflow: hidden; background: #000; }}
-    .art-preview img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+    .art-preview {{ display: block; width: 100%; max-height: 300px; overflow: hidden; background: #0d0d12; cursor: pointer; }}
+    .art-preview img {{ width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }}
+    .art-preview:hover img {{ transform: scale(1.03); }}
     .body {{ padding: 22px 20px 26px; text-align: center; }}
-    h1 {{ font-size: 1.25rem; font-weight: 800; margin-bottom: 8px; }}
-    .sub {{ font-size: .85rem; color: #9d9db5; margin-bottom: 16px; }}
+    h1 {{ font-size: 1.25rem; font-weight: 700; margin-bottom: 8px; color: #f4f4f5; }}
+    .sub {{ font-size: .85rem; color: #a1a1aa; margin-bottom: 16px; }}
     .ad-slot {{
       margin: 14px 0;
       padding: 10px;
       border-radius: 12px;
-      background: rgba(255,255,255,0.03);
-      border: 1px dashed rgba(255,255,255,0.12);
+      background: #16161b;
+      border: 1px dashed #27272a;
       min-height: 60px;
       overflow: hidden;
     }}
     .btn {{
       display: block;
       width: 100%;
-      padding: 14px 16px;
-      border-radius: 14px;
-      font-weight: 800;
-      font-size: .96rem;
+      padding: 13px 16px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: .94rem;
       text-decoration: none;
-      color: #fff;
-      margin-top: 12px;
+      color: #f4f4f5;
+      margin-top: 10px;
+      border: 1px solid #27272a;
+      background: #16161b;
     }}
-    .btn-dl {{ background: linear-gradient(135deg, #10b981, #059669); }}
+    .btn:hover {{ background: #1c1c22; }}
+    .btn-dl {{ background: linear-gradient(135deg, #10b981, #059669); border-color: transparent; color: #fff; font-weight: 700; }}
     .btn-dl.disabled {{ opacity: 0.6; pointer-events: none; }}
-    .btn-merch {{ background: linear-gradient(135deg, #f59e0b, #ea580c); }}
-    .btn-displate {{ background: linear-gradient(135deg, #06b6d4, #4f46e5); }}
-    .btn-aliexpress {{ background: linear-gradient(135deg, #ff4747, #e62e04); }}
-    .btn-shopee {{ background: linear-gradient(135deg, #fb5533, #ee4d2d); }}
+    .btn-merch {{ background: linear-gradient(135deg, #6366f1, #8b5cf6); border-color: transparent; color: #fff; font-weight: 700; }}
+    .btn-displate, .btn-aliexpress, .btn-shopee {{ background: #16161b; border-color: #27272a; color: #f4f4f5; }}
     .btn-ad-direct {{
       display: flex;
       align-items: center;
       gap: 12px;
       padding: 13px 16px;
-      border-radius: 14px;
+      border-radius: 12px;
       text-decoration: none;
-      color: #fff;
+      color: #f4f4f5;
       text-align: left;
-      margin-top: 12px;
-      background: linear-gradient(135deg, #eab308, #ca8a04);
+      margin-top: 10px;
+      background: #16161b;
+      border: 1px solid #27272a;
     }}
     .btn-ad-direct .icon {{ font-size: 22px; }}
     .btn-ad-direct .btn-text {{ display: flex; flex-direction: column; }}
@@ -1896,7 +2126,10 @@ def api_tracked_links():
                 rows = conn.execute(
                     "SELECT tl.code, tl.anime_name, tl.title, tl.target_url, tl.image_url, "
                     "tl.last_price, COALESCE(tl.is_price_drop, 0), "
-                    "COALESCE(lc.cnt, 0) AS click_count "
+                    "COALESCE(lc.cnt, 0) AS click_count, "
+                    "COALESCE(tl.price_currency, 'USD'), "
+                    "COALESCE(tl.drop_pct, 0), "
+                    "COALESCE(tl.is_lowest_30d, 0) "
                     "FROM tracked_links tl "
                     "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
                     "ON tl.code = lc.code "
@@ -1906,13 +2139,29 @@ def api_tracked_links():
                     (limit, offset),
                 ).fetchall()
             except Exception:
-                rows = conn.execute(
-                    "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0 "
-                    "FROM tracked_links "
-                    "WHERE target_url IS NOT NULL AND target_url != '' "
-                    "ORDER BY id DESC LIMIT ? OFFSET ?",
-                    (limit, offset),
-                ).fetchall()
+                try:
+                    rows = conn.execute(
+                        "SELECT tl.code, tl.anime_name, tl.title, tl.target_url, tl.image_url, "
+                        "tl.last_price, COALESCE(tl.is_price_drop, 0), "
+                        "COALESCE(lc.cnt, 0) AS click_count, "
+                        "COALESCE(tl.price_currency, 'USD'), "
+                        "COALESCE(tl.drop_pct, 0), 0 "
+                        "FROM tracked_links tl "
+                        "LEFT JOIN (SELECT code, COUNT(*) AS cnt FROM link_clicks GROUP BY code) lc "
+                        "ON tl.code = lc.code "
+                        "WHERE tl.target_url IS NOT NULL AND tl.target_url != '' "
+                        "ORDER BY click_count DESC, COALESCE(tl.last_checked_at, '1970-01-01') ASC, tl.id DESC "
+                        "LIMIT ? OFFSET ?",
+                        (limit, offset),
+                    ).fetchall()
+                except Exception:
+                    rows = conn.execute(
+                        "SELECT code, anime_name, title, target_url, image_url, NULL, 0, 0, 'USD', 0, 0 "
+                        "FROM tracked_links "
+                        "WHERE target_url IS NOT NULL AND target_url != '' "
+                        "ORDER BY id DESC LIMIT ? OFFSET ?",
+                        (limit, offset),
+                    ).fetchall()
         links = []
         for r in rows:
             target = str(r[3] or "").strip()
@@ -1932,6 +2181,9 @@ def api_tracked_links():
                 "last_price": r[5],
                 "is_price_drop": bool(r[6]),
                 "clicks": int(r[7] or 0),
+                "price_currency": str(r[8] or "USD").strip().upper() or "USD",
+                "drop_pct": float(r[9] or 0.0),
+                "is_lowest_30d": bool(r[10]),
             })
         next_offset = (offset + limit) if (offset + limit) < total else 0
         return jsonify({

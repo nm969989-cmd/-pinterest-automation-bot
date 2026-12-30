@@ -41,6 +41,7 @@ import requests
 DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
 DEFAULT_SITE_BASE = "https://animanoizing.pages.dev"
 TRENDING_PATH = os.environ.get("TRENDING_OUT_PATH", "/data/anime_deals/trending_anime.json")
+USD_TO_INR_RATE = float(os.environ.get("USD_TO_INR_RATE", "93.70"))
 
 GENRES = ("shonen", "isekai", "romance", "horror", "mecha", "sports", "fantasy", "general")
 GENRE_KEYWORDS = {
@@ -109,6 +110,13 @@ LOW_QUALITY_SUBSTRINGS = (
 
 CURRENCY_SYMBOLS = {
     "USD": "$", "EUR": "€", "GBP": "£", "INR": "₹", "CAD": "CA$", "JPY": "¥",
+}
+
+CATEGORY_ICONS = {
+    "figures": ("🗿", "Figure"),
+    "hoodies": ("👕", "Apparel"),
+    "wall-art": ("🖼️", "Wall Art"),
+    "manga": ("📚", "Manga"),
 }
 
 STYLES_CSS = """
@@ -212,6 +220,23 @@ header.nav {
   background: var(--emerald);
   box-shadow: 0 0 8px rgba(16, 185, 129, 0.9);
 }
+.cur-toggle {
+  display: inline-flex; align-items: center;
+  padding: 2px; border-radius: 999px;
+  background: var(--elevated); border: 1px solid var(--border);
+  gap: 2px; flex-shrink: 0;
+}
+.cur-btn {
+  border: none; background: transparent; color: var(--muted);
+  font-size: 0.74rem; font-weight: 700; line-height: 1;
+  padding: 5px 8px; border-radius: 999px; cursor: pointer;
+  transition: all 140ms var(--ease);
+}
+.cur-btn:hover { color: var(--text); }
+.cur-btn.active {
+  background: linear-gradient(135deg, var(--indigo), var(--violet));
+  color: #fff;
+}
 .menu-toggle {
   display: none; align-items: center; justify-content: center;
   width: 38px; height: 38px; border-radius: var(--radius);
@@ -234,7 +259,24 @@ header.nav {
 }
 @media (max-width: 900px) {
   .nav-links { display: none; }
-  .menu-toggle { display: inline-flex; }
+  .cur-toggle {
+  display: inline-flex; align-items: center;
+  padding: 2px; border-radius: 999px;
+  background: var(--elevated); border: 1px solid var(--border);
+  gap: 2px; flex-shrink: 0;
+}
+.cur-btn {
+  border: none; background: transparent; color: var(--muted);
+  font-size: 0.74rem; font-weight: 700; line-height: 1;
+  padding: 5px 8px; border-radius: 999px; cursor: pointer;
+  transition: all 140ms var(--ease);
+}
+.cur-btn:hover { color: var(--text); }
+.cur-btn.active {
+  background: linear-gradient(135deg, var(--indigo), var(--violet));
+  color: #fff;
+}
+.menu-toggle { display: inline-flex; }
 }
 @media (max-width: 480px) {
   .trust-pill { display: none; }
@@ -359,6 +401,11 @@ header.nav {
   overflow: hidden; display: flex; align-items: center; justify-content: center;
   padding: 10px;
 }
+.spotlight-media.thumb-studio {
+  background: #f4f4f5;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 14px;
+}
 .spotlight-media img {
   max-width: 100%; max-height: 100%; width: auto; height: auto;
   object-fit: contain; display: block; border-radius: 8px;
@@ -449,12 +496,52 @@ header.nav {
   display: flex; align-items: center; justify-content: center;
   overflow: hidden; padding: 8px;
 }
+.thumb.thumb-studio {
+  background: linear-gradient(135deg, #14141c, #0f0f15);
+  padding: 10px;
+}
+.thumb-pedestal {
+  width: 100%; height: 100%;
+  background: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
 .thumb img {
   max-width: 100%; max-height: 100%; width: auto; height: auto;
   object-fit: contain; display: block; border-radius: 6px;
   transition: transform 250ms var(--ease);
 }
 .card:hover .thumb img { transform: scale(1.03); }
+.thumb-monogram {
+  width: 100%; height: 100%;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.22), transparent 55%),
+    radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.12), transparent 55%),
+    linear-gradient(145deg, #181822, #101016);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 14px; text-align: center;
+}
+.monogram-icon {
+  font-size: 1.55rem; line-height: 1;
+}
+.monogram-series {
+  font-family: var(--font-display);
+  font-size: 0.92rem; font-weight: 700; color: var(--text);
+  letter-spacing: -0.01em; line-height: 1.2;
+}
+.monogram-cat {
+  font-size: 0.68rem; font-weight: 600; color: #a5b4fc;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.24);
+}
 .thumb-fallback {
   font-size: 0.84rem; color: var(--subtle); padding: 14px; text-align: center;
 }
@@ -496,6 +583,14 @@ header.nav {
 .price {
   color: #6ee7b7; font-weight: 700; font-size: 0.94rem;
   font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.price-live {
+  display: inline-flex; align-items: center;
+  color: #c7d2fe; font-weight: 600; font-size: 0.7rem;
+  letter-spacing: 0.02em; white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.26);
 }
 .card-title {
   margin: 0; font-size: 0.92rem; font-weight: 600; line-height: 1.38;
@@ -568,6 +663,10 @@ header.nav {
   background: #0d0d12; aspect-ratio: 4 / 3;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
   padding: 12px;
+}
+.modal-media.thumb-studio {
+  background: #f4f4f5;
+  padding: 16px;
 }
 .modal-media img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 8px; }
 .modal-body {
@@ -666,12 +765,66 @@ INTERACTIVE_JS = """
   // Quick Deal Preview Modal
   const modalBg = document.getElementById('dealModal');
   const mClose = document.getElementById('modalClose');
+  const mMedia = modalBg ? modalBg.querySelector('.modal-media') : null;
   const mImg = document.getElementById('modalImg');
   const mSeries = document.getElementById('modalSeries');
   const mTitle = document.getElementById('modalTitle');
   const mPrice = document.getElementById('modalPrice');
   const mCat = document.getElementById('modalCat');
   const mCta = document.getElementById('modalCta');
+
+  // Currency toggle (auto-detects India via Asia/Kolkata tz or en-IN locale)
+  const USD_INR = __USD_TO_INR__;
+  const curBtns = Array.from(document.querySelectorAll('.cur-btn[data-cur]'));
+  function detectDefaultCurrency() {
+    try {
+      const saved = localStorage.getItem('anim_cur');
+      if (saved === 'INR' || saved === 'USD') return saved;
+    } catch (e) {}
+    try {
+      const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+      const loc = (navigator.language || '');
+      if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' || loc.toLowerCase().endsWith('-in')) return 'INR';
+    } catch (e) {}
+    return 'USD';
+  }
+  function formatDisplayPrice(num, baseCur, targetCur) {
+    if (!num || isNaN(num) || num <= 0) return { text: 'Live Price', title: '' };
+    if (baseCur === 'INR') {
+      return { text: '₹' + Math.round(num).toLocaleString('en-IN'), title: 'Native INR price' };
+    }
+    if (targetCur === 'INR' && baseCur === 'USD') {
+      const inr = Math.round(num * USD_INR);
+      return { text: '~₹' + inr.toLocaleString('en-IN'), title: '$' + num.toFixed(2) + ' USD approx.' };
+    }
+    const syms = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', JPY: '¥', INR: '₹' };
+    const sym = syms[baseCur] || (baseCur + ' ');
+    return { text: sym + num.toFixed(2), title: '' };
+  }
+  let activeCur = detectDefaultCurrency();
+  function applyCurrency(cur) {
+    activeCur = cur;
+    curBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-cur') === cur));
+    document.querySelectorAll('.price[data-price-num]').forEach(el => {
+      const n = parseFloat(el.getAttribute('data-price-num') || '0');
+      const bc = (el.getAttribute('data-price-cur') || 'USD').toUpperCase();
+      const fmt = formatDisplayPrice(n, bc, cur);
+      el.textContent = fmt.text;
+      if (fmt.title) el.setAttribute('title', fmt.title);
+      else el.removeAttribute('title');
+    });
+    if (modalBg && modalBg.classList.contains('open') && mPrice) {
+      const mn = parseFloat(mPrice.getAttribute('data-price-num') || '0');
+      const mbc = (mPrice.getAttribute('data-price-cur') || 'USD').toUpperCase();
+      if (mn > 0) mPrice.textContent = formatDisplayPrice(mn, mbc, cur).text;
+    }
+  }
+  curBtns.forEach(b => b.addEventListener('click', () => {
+    const c = b.getAttribute('data-cur') === 'INR' ? 'INR' : 'USD';
+    try { localStorage.setItem('anim_cur', c); } catch (e) {}
+    applyCurrency(c);
+  }));
+  applyCurrency(activeCur);
 
   function closeModal() {
     if (modalBg) modalBg.classList.remove('open');
@@ -681,14 +834,22 @@ INTERACTIVE_JS = """
       e.preventDefault();
       const card = btn.closest('.card');
       if (!card || !modalBg) return;
+      const src = card.getAttribute('data-img') || '';
+      const isStudio = card.getAttribute('data-studio') === '1';
+      if (mMedia) mMedia.classList.toggle('thumb-studio', Boolean(src && isStudio));
       if (mImg) {
-        const src = card.getAttribute('data-img') || '';
         mImg.src = src;
         mImg.style.display = src ? 'block' : 'none';
       }
       if (mSeries) mSeries.textContent = card.getAttribute('data-series') || 'ANIME';
       if (mTitle) mTitle.textContent = card.getAttribute('data-title') || '';
-      if (mPrice) mPrice.textContent = card.getAttribute('data-price') || 'Live Price';
+      if (mPrice) {
+        const pn = parseFloat(card.getAttribute('data-price-num') || '0');
+        const pc = (card.getAttribute('data-price-cur') || 'USD').toUpperCase();
+        mPrice.setAttribute('data-price-num', pn > 0 ? String(pn) : '');
+        mPrice.setAttribute('data-price-cur', pc);
+        mPrice.textContent = pn > 0 ? formatDisplayPrice(pn, pc, activeCur).text : 'Live Price';
+      }
       if (mCat) mCat.textContent = (card.getAttribute('data-cat') || 'collectible').replace('-', ' ').toUpperCase();
       if (mCta) mCta.href = card.getAttribute('data-href') || '#';
       modalBg.classList.add('open');
@@ -851,6 +1012,24 @@ def _badge_html(item: dict) -> tuple[str, bool]:
     return '<span class="badge badge-ok"><span class="badge-dot"></span>Verified</span>', False
 
 
+def _is_amazon_cutout(img_url: str) -> bool:
+    """Amazon product photos typically have pure #FFFFFF backgrounds."""
+    return "m.media-amazon.com" in (img_url or "").lower()
+
+
+def _monogram_html(series: str, cat: str, hidden: bool = False) -> str:
+    icon, label = CATEGORY_ICONS.get(cat, ("🎌", "Collectible"))
+    style = ' style="display:none;"' if hidden else ""
+    safe_series = _html.escape(series or "Animanoizing", quote=True)
+    return (
+        f'<div class="thumb-monogram"{style}>'
+        f'<span class="monogram-icon">{icon}</span>'
+        f'<span class="monogram-series">{safe_series}</span>'
+        f'<span class="monogram-cat">{_html.escape(label)}</span>'
+        f'</div>'
+    )
+
+
 def _render_card(item: dict, render_base: str) -> str:
     code = str(item.get("code") or "").strip()
     enc_code = urllib.parse.quote(code, safe="")
@@ -862,29 +1041,46 @@ def _render_card(item: dict, render_base: str) -> str:
     badge, is_drop_flag = _badge_html(item)
     cat = _classify_category(title)
     genre = _classify_genre(anime, title)
+    has_img = img.startswith(("http://", "https://"))
+    is_studio = has_img and _is_amazon_cutout(img)
 
     safe_anime = _html.escape(anime, quote=True)
     safe_title = _html.escape(title, quote=True)
     safe_href = _html.escape(href, quote=True)
-    safe_img = _html.escape(img if img.startswith(("http://", "https://")) else "", quote=True)
+    safe_img = _html.escape(img if has_img else "", quote=True)
+    raw_price = item.get("last_price")
+    price_num = ""
+    try:
+        p_val = float(raw_price) if raw_price is not None else 0.0
+        if p_val > 0:
+            price_num = f"{p_val:.2f}"
+    except (TypeError, ValueError):
+        price_num = ""
+    price_cur = _html.escape(str(item.get("price_currency") or "USD").strip().upper(), quote=True)
     price_str = _html.escape(_format_price(item), quote=True)
-    price_html = f'<span class="price">{price_str}</span>' if price_str else ""
+    if price_str and price_num:
+        price_html = f'<span class="price" data-price-num="{price_num}" data-price-cur="{price_cur}">{price_str}</span>'
+    else:
+        price_html = '<span class="price-live">Live Price</span>'
     search_blob = _html.escape(f"{anime} {title} {genre} {cat}".lower(), quote=True)
 
+    thumb_cls = "thumb thumb-studio" if is_studio else "thumb thumb-dark"
     if safe_img:
-        thumb_inner = (
+        img_el = (
             f'<img src="{safe_img}" alt="{safe_title}" loading="lazy" '
-            f'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\';">'
-            f'<span class="thumb-fallback" style="display:none;">{safe_anime}</span>'
+            f'onerror="this.parentElement.classList.remove(\'thumb-pedestal\');this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';">'
+            + _monogram_html(anime, cat, hidden=True)
         )
+        thumb_inner = f'<div class="thumb-pedestal">{img_el}</div>' if is_studio else img_el
     else:
-        thumb_inner = f'<span class="thumb-fallback">{safe_anime}</span>'
+        thumb_inner = _monogram_html(anime, cat, hidden=False)
 
     return (
         f'<article class="card" data-search="{search_blob}" data-cat="{cat}" '
         f'data-drop="{"1" if is_drop_flag else "0"}" data-series="{safe_anime}" '
-        f'data-title="{safe_title}" data-price="{price_str}" data-img="{safe_img}" data-href="{safe_href}">'
-        f'<a class="thumb" href="{safe_href}" rel="sponsored noopener" target="_blank">{thumb_inner}{badge}</a>'
+        f'data-title="{safe_title}" data-price="{price_str}" data-price-num="{price_num}" '
+        f'data-price-cur="{price_cur}" data-img="{safe_img}" data-studio="{"1" if is_studio else "0"}" data-href="{safe_href}">'
+        f'<a class="{thumb_cls}" href="{safe_href}" rel="sponsored noopener" target="_blank">{thumb_inner}{badge}</a>'
         f'<div class="card-body">'
         f'<div class="card-meta"><span class="anime-tag">{safe_anime}</span>{price_html}</div>'
         f'<h3 class="card-title">{safe_title}</h3>'
@@ -903,20 +1099,36 @@ def _render_spotlight(item: dict, render_base: str) -> str:
     anime = _infer_series_name(raw_anime, title)
     img = str(item.get("image_url") or "").strip()
     badge, _ = _badge_html(item)
+    cat = _classify_category(title)
+    has_img = img.startswith(("http://", "https://"))
+    is_studio = has_img and _is_amazon_cutout(img)
+    raw_price = item.get("last_price")
+    price_num = ""
+    try:
+        p_val = float(raw_price) if raw_price is not None else 0.0
+        if p_val > 0:
+            price_num = f"{p_val:.2f}"
+    except (TypeError, ValueError):
+        price_num = ""
+    price_cur = _html.escape(str(item.get("price_currency") or "USD").strip().upper(), quote=True)
     price_str = _html.escape(_format_price(item))
-    price_html = f'<span class="price" style="font-size:1.1rem;">{price_str}</span>' if price_str else ""
+    if price_str and price_num:
+        price_html = f'<span class="price" style="font-size:1.1rem;" data-price-num="{price_num}" data-price-cur="{price_cur}">{price_str}</span>'
+    else:
+        price_html = '<span class="price-live">Live Price</span>'
 
     safe_anime = _html.escape(anime, quote=True)
     safe_title = _html.escape(title, quote=True)
     safe_href = _html.escape(href, quote=True)
-    if img.startswith(("http://", "https://")):
+    media_cls = "spotlight-media thumb-studio" if is_studio else "spotlight-media"
+    if has_img:
         media_inner = f'<img src="{_html.escape(img, quote=True)}" alt="{safe_title}" loading="eager">'
     else:
-        media_inner = f'<span class="thumb-fallback">{safe_anime}</span>'
+        media_inner = _monogram_html(anime, cat, hidden=False)
 
     return (
         f'<a class="spotlight" href="{safe_href}" rel="sponsored noopener" target="_blank">'
-        f'<div class="spotlight-media">{media_inner}{badge}<span class="spotlight-label">Featured Pick</span></div>'
+        f'<div class="{media_cls}">{media_inner}{badge}<span class="spotlight-label">Featured Pick</span></div>'
         f'<div class="spotlight-body">'
         f'<div class="card-meta"><span class="anime-tag">{safe_anime}</span>{price_html}</div>'
         f'<h2 class="spotlight-title">{safe_title}</h2>'
@@ -980,6 +1192,10 @@ def _page_shell(
       <a class="brand" href="{nav_prefix}index.html"><span class="brand-dot"></span>Animanoizing Deals</a>
       <nav class="nav-links" aria-label="Primary">{nav_items}</nav>
       <div class="nav-right">
+        <div id="curToggle" class="cur-toggle" role="group" aria-label="Currency switcher">
+          <button type="button" class="cur-btn" data-cur="INR">₹</button>
+          <button type="button" class="cur-btn active" data-cur="USD">$</button>
+        </div>
         <span class="trust-pill"><span class="trust-dot"></span>IN UPI · Global</span>
         <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
       </div>
@@ -1015,7 +1231,7 @@ def _page_shell(
       </div>
     </div>
   </div>
-  {INTERACTIVE_JS}
+  {INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")}
 </body>
 </html>
 """

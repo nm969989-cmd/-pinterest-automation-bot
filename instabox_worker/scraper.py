@@ -337,7 +337,19 @@ def extract_product_thumbnail(page) -> str:
         url = page.evaluate(
             """() => {
                 const img = document.querySelector('#landingImage');
-                if (img && img.src && img.src.startsWith('http')) return img.src;
+                if (img) {
+                    const hi = img.getAttribute('data-old-hires');
+                    if (hi && hi.startsWith('http')) return hi;
+                    const dyn = img.getAttribute('data-a-dynamic-image');
+                    if (dyn) {
+                        try {
+                            const obj = JSON.parse(dyn);
+                            const keys = Object.keys(obj || {}).filter(k => k.startsWith('http'));
+                            if (keys.length) return keys[0];
+                        } catch (e) {}
+                    }
+                    if (img.src && img.src.startsWith('http')) return img.src;
+                }
                 const og = document.querySelector('meta[property="og:image"]');
                 if (og && og.content && og.content.startsWith('http')) return og.content;
                 return '';
@@ -387,7 +399,17 @@ def check_products(
         page.route("**/*", _block_heavy_assets)
         captcha_streak = 0
 
-        for item in items:
+        # Prioritize /dp/ items missing image_url or last_price ahead of already-complete items
+        ordered_items = sorted(
+            items,
+            key=lambda it: (
+                0 if "/dp/" in str(it.get("target_url") or "") else 1,
+                0 if not str(it.get("image_url") or "").strip().startswith(("http://", "https://")) else 1,
+                0 if it.get("last_price") in (None, "", 0) else 1,
+            ),
+        )
+
+        for item in ordered_items:
             raw_url = str(item.get("target_url") or "").strip()
             if not raw_url.startswith(("http://", "https://")):
                 continue
@@ -475,7 +497,7 @@ def check_products(
                 oos_hits, vel_checks = get_stock_velocity(conn, url, window=5)
                 is_flaky = vel_checks >= 2 and oos_hits >= 2
                 replacement_img = ""
-                if code and in_stock and (code in dead_set or not image_url):
+                if code and (code in dead_set or not image_url):
                     replacement_img = extract_product_thumbnail(page)
                     if replacement_img:
                         print(f"[IMG_RESCUE] {code} -> {replacement_img[:70]}")
@@ -514,6 +536,8 @@ def check_products(
                             deal["target_url"] = rep["target_url"]
                             deal["matched_title"] = rep["matched_title"]
                             deal["price"] = rep["price"]
+                            if rep.get("image_url"):
+                                deal["replacement_image_url"] = rep["image_url"]
                             deal["swapped"] = True
                             if refresh_title:
                                 deal["refresh_title"] = True
@@ -539,7 +563,7 @@ def check_products(
                             "matched_title": rep.get("matched_title", ""),
                             "target_url": rep["target_url"],
                             "image_url": image_url,
-                            "replacement_image_url": replacement_img,
+                            "replacement_image_url": rep.get("image_url") or replacement_img,
                             "price": rep.get("price"),
                             "prev_price": None,
                             "is_price_drop": False,

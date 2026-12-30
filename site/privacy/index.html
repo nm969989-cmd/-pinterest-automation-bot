@@ -11,12 +11,12 @@
   <meta property="og:title" content="Privacy &amp; Affiliate Disclosure | Animanoizing">
   <meta property="og:description" content="Privacy policy and affiliate disclosure for Animanoizing Deals.">
   <meta property="og:url" content="https://animanoizing.pages.dev/privacy/">
-  <meta property="og:image" content="https://res.cloudinary.com/hwu5chb9/image/upload/v1798198744/pinterest-bot/nhzjux7ev2ynbgkd1xsq.jpg">
+  <meta property="og:image" content="https://static.wixstatic.com/media/793711_9754bd70a4164538b6ccd7c0a04e18d1~mv2.jpg/v1/fill/w_1000,h_900,al_c,q_85,enc_avif,quality_auto/793711_9754bd70a4164538b6ccd7c0a04e18d1~mv2.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=obsidian4">
+  <link rel="stylesheet" href="../styles.css?v=obsidian5">
 </head>
 <body>
   <header class="nav">
@@ -24,6 +24,10 @@
       <a class="brand" href="../index.html"><span class="brand-dot"></span>Animanoizing Deals</a>
       <nav class="nav-links" aria-label="Primary"><a href="../index.html">Home</a><a href="../deals/index.html">All Deals</a><a href="../drops/index.html">Price Drops</a><a href="../deals/shonen.html">Shonen</a><a href="../deals/isekai.html">Isekai</a><a href="../deals/fantasy.html">Fantasy</a><a href="../privacy/index.html" class="active">Privacy</a></nav>
       <div class="nav-right">
+        <div id="curToggle" class="cur-toggle" role="group" aria-label="Currency switcher">
+          <button type="button" class="cur-btn" data-cur="INR">₹</button>
+          <button type="button" class="cur-btn active" data-cur="USD">$</button>
+        </div>
         <span class="trust-pill"><span class="trust-dot"></span>IN UPI · Global</span>
         <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
       </div>
@@ -36,15 +40,15 @@
   <p class="hero-sub">Animanoizing Deals is a fast, ad-free static catalog with zero third-party display ad trackers.</p>
 </section>
 <div class="modal-info" style="max-width:720px;line-height:1.7;">
-  <p><strong>Affiliate Disclosure:</strong> Some outbound links route through our tracker (<code>/r/&lt;code&gt;</code>) to automatically select the best store for your region (India UPI/COD via Amazon IN, EarnKaro, GrabCash, or Global via Amazon US, AliExpress, Displate). We may earn a small commission at no extra cost to you.</p>
+  <p><strong>Affiliate Disclosure:</strong> Outbound links route through our tracker (<code>/r/&lt;code&gt;</code>) to automatically select the best store for your region (India UPI/COD via Amazon IN, EarnKaro, GrabCash, or Global via Amazon US, AliExpress, Displate). We may earn a small commission at no extra cost to you.</p>
+  <p><strong>Approximate INR Conversion:</strong> US Amazon prices shown in ₹ INR use an approximate live conversion rate (≈ ₹93.70 / USD). Final checkout prices are set by the merchant.</p>
   <p><strong>No Display Ads:</strong> We do not run banner ads, pop-ups, or Adsterra scripts.</p>
-  <p><strong>Data &amp; Cookies:</strong> This static site sets no tracking cookies in your browser.</p>
 </div>
   </main>
   <footer>
     <div class="wrap">
       <p>Verified anime figures, posters &amp; streetwear · India (Amazon IN, EarnKaro, GrabCash) &amp; Global (Amazon US, AliExpress, Displate).</p>
-      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 08:01 UTC.</p>
+      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 11:47 UTC.</p>
       <p>
         <a href="../index.html">Home</a>
         <a href="../deals/index.html">All Deals</a>
@@ -57,7 +61,7 @@
   <div id="dealModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal">
       <button id="modalClose" class="modal-close" type="button" aria-label="Close preview">✕</button>
-      <div class="modal-media"><img id="modalImg" src="" alt=""></div>
+      <div id="modalMedia" class="modal-media"><img id="modalImg" src="" alt=""></div>
       <div class="modal-body">
         <div class="card-meta"><span id="modalSeries" class="anime-tag"></span><span id="modalCat" class="stat-pill" style="padding:3px 8px;font-size:0.7rem;"></span></div>
         <h3 id="modalTitle" class="modal-title"></h3>
@@ -131,12 +135,66 @@
   // Quick Deal Preview Modal
   const modalBg = document.getElementById('dealModal');
   const mClose = document.getElementById('modalClose');
+  const mMedia = modalBg ? modalBg.querySelector('.modal-media') : null;
   const mImg = document.getElementById('modalImg');
   const mSeries = document.getElementById('modalSeries');
   const mTitle = document.getElementById('modalTitle');
   const mPrice = document.getElementById('modalPrice');
   const mCat = document.getElementById('modalCat');
   const mCta = document.getElementById('modalCta');
+
+  // Currency toggle (auto-detects India via Asia/Kolkata tz or en-IN locale)
+  const USD_INR = 93.70;
+  const curBtns = Array.from(document.querySelectorAll('.cur-btn[data-cur]'));
+  function detectDefaultCurrency() {
+    try {
+      const saved = localStorage.getItem('anim_cur');
+      if (saved === 'INR' || saved === 'USD') return saved;
+    } catch (e) {}
+    try {
+      const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+      const loc = (navigator.language || '');
+      if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' || loc.toLowerCase().endsWith('-in')) return 'INR';
+    } catch (e) {}
+    return 'USD';
+  }
+  function formatDisplayPrice(num, baseCur, targetCur) {
+    if (!num || isNaN(num) || num <= 0) return { text: 'Live Price', title: '' };
+    if (baseCur === 'INR') {
+      return { text: '₹' + Math.round(num).toLocaleString('en-IN'), title: 'Native INR price' };
+    }
+    if (targetCur === 'INR' && baseCur === 'USD') {
+      const inr = Math.round(num * USD_INR);
+      return { text: '~₹' + inr.toLocaleString('en-IN'), title: '$' + num.toFixed(2) + ' USD approx.' };
+    }
+    const syms = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', JPY: '¥', INR: '₹' };
+    const sym = syms[baseCur] || (baseCur + ' ');
+    return { text: sym + num.toFixed(2), title: '' };
+  }
+  let activeCur = detectDefaultCurrency();
+  function applyCurrency(cur) {
+    activeCur = cur;
+    curBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-cur') === cur));
+    document.querySelectorAll('.price[data-price-num]').forEach(el => {
+      const n = parseFloat(el.getAttribute('data-price-num') || '0');
+      const bc = (el.getAttribute('data-price-cur') || 'USD').toUpperCase();
+      const fmt = formatDisplayPrice(n, bc, cur);
+      el.textContent = fmt.text;
+      if (fmt.title) el.setAttribute('title', fmt.title);
+      else el.removeAttribute('title');
+    });
+    if (modalBg && modalBg.classList.contains('open') && mPrice) {
+      const mn = parseFloat(mPrice.getAttribute('data-price-num') || '0');
+      const mbc = (mPrice.getAttribute('data-price-cur') || 'USD').toUpperCase();
+      if (mn > 0) mPrice.textContent = formatDisplayPrice(mn, mbc, cur).text;
+    }
+  }
+  curBtns.forEach(b => b.addEventListener('click', () => {
+    const c = b.getAttribute('data-cur') === 'INR' ? 'INR' : 'USD';
+    try { localStorage.setItem('anim_cur', c); } catch (e) {}
+    applyCurrency(c);
+  }));
+  applyCurrency(activeCur);
 
   function closeModal() {
     if (modalBg) modalBg.classList.remove('open');
@@ -146,14 +204,22 @@
       e.preventDefault();
       const card = btn.closest('.card');
       if (!card || !modalBg) return;
+      const src = card.getAttribute('data-img') || '';
+      const isStudio = card.getAttribute('data-studio') === '1';
+      if (mMedia) mMedia.classList.toggle('thumb-studio', Boolean(src && isStudio));
       if (mImg) {
-        const src = card.getAttribute('data-img') || '';
         mImg.src = src;
         mImg.style.display = src ? 'block' : 'none';
       }
       if (mSeries) mSeries.textContent = card.getAttribute('data-series') || 'ANIME';
       if (mTitle) mTitle.textContent = card.getAttribute('data-title') || '';
-      if (mPrice) mPrice.textContent = card.getAttribute('data-price') || 'Live Price';
+      if (mPrice) {
+        const pn = parseFloat(card.getAttribute('data-price-num') || '0');
+        const pc = (card.getAttribute('data-price-cur') || 'USD').toUpperCase();
+        mPrice.setAttribute('data-price-num', pn > 0 ? String(pn) : '');
+        mPrice.setAttribute('data-price-cur', pc);
+        mPrice.textContent = pn > 0 ? formatDisplayPrice(pn, pc, activeCur).text : 'Live Price';
+      }
       if (mCat) mCat.textContent = (card.getAttribute('data-cat') || 'collectible').replace('-', ' ').toUpperCase();
       if (mCta) mCta.href = card.getAttribute('data-href') || '#';
       modalBg.classList.add('open');

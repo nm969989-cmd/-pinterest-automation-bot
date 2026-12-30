@@ -153,5 +153,63 @@ class TestSmartClickAlerts(unittest.TestCase):
             mock_run.assert_called_once()
 
 
+class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
+    def setUp(self):
+        self.client = keep_alive.app.test_client()
+
+    def test_bridge_page_image_is_clickable_and_india_shows_inr(self):
+        us_item = {
+            "target_url": "https://www.amazon.com/dp/B09H28X35Q?tag=animeasthet-20",
+            "anime_name": "Re:Zero",
+            "title": "Kotobukiya Re:Zero Emilia PVC Statue",
+            "image_url": "https://m.media-amazon.com/images/I/612roRv4a1L.jpg",
+        }
+        mock_conn = MagicMock()
+        mock_conn.__enter__.return_value.execute.return_value.fetchone.return_value = (14.99, "USD")
+        with patch("database.get_tracked_link_data", return_value=us_item), \
+             patch("database._get_conn", return_value=mock_conn), \
+             patch("link_healer.resolve_or_heal_link", return_value=us_item["target_url"]), \
+             patch("pinterest_analytics.record_bridge_visit"), \
+             patch("viral_radar.trigger_debounced_radar_check"), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", True):
+            resp = self.client.get("/p/dp_B09H28X35Q", headers={"CF-IPCountry": "IN"})
+            body = resp.get_data(as_text=True)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn('class="art-preview-link"', body)
+            self.assertIn("art-stage studio", body)
+            self.assertIn("₹", body)
+            self.assertIn('property="product:price:currency" content="USD"', body)
+
+    def test_api_tracked_links_returns_currency_drop_and_lowest_30d(self):
+        mock_conn = MagicMock()
+        cur = mock_conn.__enter__.return_value
+        cur.execute.return_value.fetchone.return_value = (1,)
+        cur.execute.return_value.fetchall.return_value = [
+            (
+                "dp_B09H28X35Q",
+                "Re:Zero",
+                "Emilia Figure",
+                "https://www.amazon.com/dp/B09H28X35Q?tag=animeasthet-20",
+                "https://m.media-amazon.com/images/I/612roRv4a1L.jpg",
+                39.49,
+                1,
+                4,
+                "USD",
+                22.5,
+                1,
+            )
+        ]
+        with patch("database._get_conn", return_value=mock_conn), \
+             patch.object(keep_alive, "_check_sync_auth", return_value=(True, None)):
+            resp = self.client.get("/api/tracked_links?limit=10&offset=0")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertEqual(len(data["links"]), 1)
+            item = data["links"][0]
+            self.assertEqual(item["price_currency"], "USD")
+            self.assertEqual(item["drop_pct"], 22.5)
+            self.assertTrue(item["is_lowest_30d"])
+
+
 if __name__ == "__main__":
     unittest.main()

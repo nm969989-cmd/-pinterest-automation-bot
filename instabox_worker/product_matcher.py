@@ -68,6 +68,35 @@ def _clean_product_title(raw: str, anime_name: str) -> str:
     return t[:140] if len(t) >= 6 else f"{anime_name} Collectible Merch"
 
 
+def _extract_product_image_url(page) -> str:
+    """Extract best Amazon product image URL from #landingImage or og:image."""
+    try:
+        url = page.evaluate(
+            """() => {
+                const img = document.querySelector('#landingImage');
+                if (img) {
+                    const hi = img.getAttribute('data-old-hires');
+                    if (hi && hi.startsWith('http')) return hi;
+                    const dyn = img.getAttribute('data-a-dynamic-image');
+                    if (dyn) {
+                        try {
+                            const obj = JSON.parse(dyn);
+                            const keys = Object.keys(obj || {}).filter(k => k.startsWith('http'));
+                            if (keys.length) return keys[0];
+                        } catch (e) {}
+                    }
+                    if (img.src && img.src.startsWith('http')) return img.src;
+                }
+                const og = document.querySelector('meta[property="og:image"]');
+                if (og && og.content && og.content.startsWith('http')) return og.content;
+                return '';
+            }"""
+        )
+        return str(url or "").strip()
+    except Exception:
+        return ""
+
+
 def find_verified_replacement(
     page,
     anime_name: str,
@@ -78,7 +107,7 @@ def find_verified_replacement(
 ) -> dict:
     """
     Search Amazon for a verified in-stock direct /dp/ product matching `anime_name`.
-    Returns {"target_url": str, "matched_title": str, "price": float|None, "direct": bool}.
+    Returns {"target_url": str, "matched_title": str, "price": float|None, "image_url": str, "direct": bool}.
     """
     search_url = build_tagged_search_url(anime_name, affiliate_tag)
     tag = (affiliate_tag or "animeasthet-20").strip()
@@ -94,6 +123,7 @@ def find_verified_replacement(
                 "target_url": search_url,
                 "matched_title": "",
                 "price": None,
+                "image_url": "",
                 "direct": False,
             }
         body = (page.inner_text("body") or "")[:12000].lower()
@@ -102,6 +132,7 @@ def find_verified_replacement(
                 "target_url": search_url,
                 "matched_title": "",
                 "price": None,
+                "image_url": "",
                 "direct": False,
             }
 
@@ -115,6 +146,7 @@ def find_verified_replacement(
             "target_url": search_url,
             "matched_title": "",
             "price": None,
+            "image_url": "",
             "direct": False,
         }
 
@@ -149,10 +181,12 @@ def find_verified_replacement(
             if price is None or price <= 0:
                 continue
             title = _clean_product_title(page.title(), anime_name)
+            img_url = _extract_product_image_url(page)
             entry = {
                 "target_url": cand_url,
                 "matched_title": title,
                 "price": price,
+                "image_url": img_url,
                 "direct": True,
             }
             if price >= MIN_PRICE_USD:
@@ -169,5 +203,6 @@ def find_verified_replacement(
         "target_url": search_url,
         "matched_title": "",
         "price": None,
+        "image_url": "",
         "direct": False,
     }
