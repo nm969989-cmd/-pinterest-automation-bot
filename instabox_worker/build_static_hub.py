@@ -679,7 +679,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             ),
             encoding="utf-8",
         )
-        sitemap_urls.append(f"{s_base}/deals/{g}.html")
+        sitemap_urls.append(f"{s_base}/deals/{g}")
 
     # 5. Sitemap & robots.txt
     sm_entries = "\n".join(
