@@ -179,27 +179,59 @@ def make_config_handlers(is_admin_fn):
         runtime_config.set_setting(key, val)
         await update.message.reply_text(f"✅ Shopee {cc} live link updated!\n{val}")
 
-    async def cmd_setkofi(update, context):
+    async def cmd_setcat_in(update, context):
         if not is_admin_fn(update):
             return
+        valid_cats = ", ".join(runtime_config.VALID_MERCH_CATEGORIES)
         args = context.args if context.args else []
         if not args:
-            cur = runtime_config.get_effective_kofi_url() or "(not set)"
+            mapping = runtime_config.list_cat_in_links()
+            usage = (
+                "Usage:\n"
+                "/setcat_in <hoodies|dresses|keychains|wall-stickers|wall-paint> <earnkaro|grabcash> <https://...>\n"
+                "/setcat_in <category> clear"
+            )
+            if not mapping:
+                await update.message.reply_text(
+                    f"🇮🇳 No per-category India links set yet.\n\n{usage}"
+                )
+                return
+            lines = ["🇮🇳 Per-Category India Links:"]
+            for cat in runtime_config.VALID_MERCH_CATEGORIES:
+                ent = mapping.get(cat)
+                if isinstance(ent, dict) and ent:
+                    parts = [f"{m}: {u}" for m, u in ent.items()]
+                    lines.append(f"• {cat} — {' | '.join(parts)}")
+            lines.append("")
+            lines.append(usage)
+            await update.message.reply_text("\n".join(lines)[:3500])
+            return
+        cat = args[0].strip().lower()
+        if cat not in runtime_config.VALID_MERCH_CATEGORIES:
+            await update.message.reply_text(f"❌ Category must be one of: {valid_cats}")
+            return
+        if len(args) >= 2 and args[1].strip().lower() == "clear":
+            runtime_config.set_cat_in_link(cat, "clear", "")
+            await update.message.reply_text(f"✅ Cleared custom India links for category '{cat}'.")
+            return
+        if len(args) < 3:
             await update.message.reply_text(
-                f"🎁 Current Ko-fi Wallpaper Pack link:\n{cur}\n\n"
-                "Usage:\n/setkofi https://ko-fi.com/...\n/setkofi clear"
+                "Usage:\n/setcat_in <category> <earnkaro|grabcash> <https://...>\n/setcat_in <category> clear"
             )
             return
-        val = args[0].strip()
-        if val.lower() in ("clear", "off", "none", "reset"):
-            runtime_config.set_setting(runtime_config.KEY_KOFI_URL, "__CLEARED__")
-            await update.message.reply_text("✅ Ko-fi pack link cleared.")
+        merch = args[1].strip().lower()
+        url = args[2].strip()
+        if merch not in ("earnkaro", "grabcash"):
+            await update.message.reply_text("❌ Merchant must be `earnkaro` or `grabcash`.")
             return
-        if not val.startswith(("http://", "https://")):
+        if not url.startswith(("http://", "https://")) and url.lower() not in ("clear", "off", "none", "reset"):
             await update.message.reply_text("❌ URL must start with https:// or http://")
             return
-        runtime_config.set_setting(runtime_config.KEY_KOFI_URL, val)
-        await update.message.reply_text(f"✅ Live Ko-fi link updated!\n{val}")
+        runtime_config.set_cat_in_link(cat, merch, url)
+        if url.lower() in ("clear", "off", "none", "reset"):
+            await update.message.reply_text(f"✅ Cleared {merch} link for category '{cat}'.")
+        else:
+            await update.message.reply_text(f"✅ Saved {merch} link for category '{cat}':\n{url}")
 
     async def cmd_setearnkaro(update, context):
         if not is_admin_fn(update):
@@ -397,7 +429,7 @@ def make_config_handlers(is_admin_fn):
         ("setextrape", cmd_setextrape),
         ("setimpact", cmd_setimpact),
         ("setanime_in", cmd_setanime_in),
-        ("setkofi", cmd_setkofi),
+        ("setcat_in", cmd_setcat_in),
         ("setwebhook", cmd_setwebhook),
         ("setfallback", cmd_setfallback),
         ("toggle_bridge", cmd_toggle_bridge),

@@ -58,10 +58,10 @@ LOW_PRICE_ITEMS = [
         "title": "DUDEME Attack on Titan Attack Titan Black Unisex Cotton Hoodie",
         "category": "hoodies",
         "image_url": "https://m.media-amazon.com/images/I/61vxv1F23mL._AC_UY1100_.jpg",
-        "last_price": None,
-        "prev_price": None,
-        "drop_pct": 0.0,
-        "is_price_drop": 0,
+        "last_price": 900.0,
+        "prev_price": 2000.0,
+        "drop_pct": 55.0,
+        "is_price_drop": 1,
         "price_currency": "INR",
     },
     {
@@ -72,10 +72,10 @@ LOW_PRICE_ITEMS = [
         "title": "DUDEME AOT Armored Titan Unisex Anime Hoodie (100% Cotton)",
         "category": "hoodies",
         "image_url": "https://m.media-amazon.com/images/I/6141pYN2hdL.jpg",
-        "last_price": None,
-        "prev_price": None,
-        "drop_pct": 0.0,
-        "is_price_drop": 0,
+        "last_price": 999.0,
+        "prev_price": 2000.0,
+        "drop_pct": 50.0,
+        "is_price_drop": 1,
         "price_currency": "INR",
     },
     # ── Dresses, Cosplay & Oversized Tees ─────────────────────────────────────
@@ -121,20 +121,7 @@ LOW_PRICE_ITEMS = [
         "is_price_drop": 1,
         "price_currency": "INR",
     },
-    {
-        "code": "dp_B0FPJ1YNDR",
-        "asin": "B0FPJ1YNDR",
-        "target_url": f"https://www.amazon.in/dp/B0FPJ1YNDR?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
-        "anime_name": "Demon Slayer",
-        "title": "Moalioi Anime Cosplay Adult Kimono Costume Dress Outfit",
-        "category": "dresses",
-        "image_url": "https://m.media-amazon.com/images/I/61fIiY9vTAL._SL1500_.jpg",
-        "last_price": None,
-        "prev_price": None,
-        "drop_pct": 0.0,
-        "is_price_drop": 0,
-        "price_currency": "INR",
-    },
+    # Note: B0FPJ1YNDR (Moalioi Cosplay Kimono) removed — redirected to B0C9JG5S3R at ₹9,385 (>₹2,500 budget).
     {
         "code": "dp_B0C45FVB91",
         "asin": "B0C45FVB91",
@@ -272,10 +259,10 @@ LOW_PRICE_ITEMS = [
         "title": "One Piece Luffy Zoro & Sanji 3-Panel Split Wall Art (12×18 Inch)",
         "category": "wall-paint",
         "image_url": "https://m.media-amazon.com/images/I/81okk9olufL._AC_UF894,1000_QL80_.jpg",
-        "last_price": None,
-        "prev_price": None,
-        "drop_pct": 0.0,
-        "is_price_drop": 0,
+        "last_price": 299.0,
+        "prev_price": 999.0,
+        "drop_pct": 70.0,
+        "is_price_drop": 1,
         "price_currency": "INR",
     },
 ]
@@ -317,7 +304,7 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
     for item in LOW_PRICE_ITEMS:
         code = item["code"]
         existing = conn.execute(
-            "SELECT target_url, image_url FROM tracked_links WHERE code = ?", (code,)
+            "SELECT target_url, image_url, last_price FROM tracked_links WHERE code = ?", (code,)
         ).fetchone()
         if not existing:
             try:
@@ -360,7 +347,7 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
                 )
                 changed += 1
         else:
-            cur_target, cur_img = existing[0] or "", existing[1] or ""
+            cur_target, cur_img, cur_price = existing[0] or "", existing[1] or "", existing[2]
             if not cur_img.strip():
                 conn.execute(
                     "UPDATE tracked_links SET image_url = ? WHERE code = ?",
@@ -373,6 +360,23 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
                     (item["target_url"], code),
                 )
                 changed += 1
+            if cur_price is None and item["last_price"] is not None:
+                try:
+                    conn.execute(
+                        "UPDATE tracked_links SET last_price = ?, prev_price = ?, drop_pct = ?, "
+                        "is_price_drop = ?, price_currency = ? WHERE code = ?",
+                        (
+                            item["last_price"],
+                            item["prev_price"],
+                            item["drop_pct"],
+                            item["is_price_drop"],
+                            item["price_currency"],
+                            code,
+                        ),
+                    )
+                    changed += 1
+                except Exception:
+                    pass
 
     return changed
 

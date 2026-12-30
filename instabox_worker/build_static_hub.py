@@ -962,6 +962,35 @@ header.nav {
   background: rgba(99, 102, 241, 0.12);
 }
 
+/* ── Sort Dropdown & Modal Actions ───────────────────────────────────────── */
+.sort-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 6px 28px 6px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+.sort-select:hover, .sort-select:focus {
+  outline: none;
+  border-color: var(--border-bright);
+  background-color: var(--hover);
+}
+.modal-actions {
+  display: flex; align-items: center; gap: 8px;
+}
+
 /* ── Toast Notification ─────────────────────────────────────────────────── */
 .toast {
   position: fixed; bottom: 24px; left: 50%; z-index: 200;
@@ -1005,8 +1034,38 @@ INTERACTIVE_JS = """
   const chips = Array.from(document.querySelectorAll('.chip[data-q]'));
   const tabs = Array.from(document.querySelectorAll('.tab[data-cat]'));
   const budgetBtns = Array.from(document.querySelectorAll('.budget-chip[data-budget]'));
+  const sortSel = document.getElementById('dealSort');
   let activeCat = 'all';
   let activeBudget = 'all';
+
+  cards.forEach((c, idx) => c.setAttribute('data-orig-idx', String(idx)));
+  function applySort() {
+    if (!sortSel) return;
+    const mode = sortSel.value || 'featured';
+    const grids = Array.from(document.querySelectorAll('.grid'));
+    grids.forEach(grid => {
+      const gCards = Array.from(grid.querySelectorAll(':scope > .card[data-code]'));
+      if (gCards.length < 2) return;
+      gCards.sort((a, b) => {
+        if (mode === 'price-asc') {
+          const pa = parseFloat(a.getAttribute('data-price-inr') || '0');
+          const pb = parseFloat(b.getAttribute('data-price-inr') || '0');
+          const za = (!pa || isNaN(pa) || pa <= 0) ? 1 : 0;
+          const zb = (!pb || isNaN(pb) || pb <= 0) ? 1 : 0;
+          if (za !== zb) return za - zb;
+          return pa - pb;
+        }
+        if (mode === 'drop-desc') {
+          const da = parseFloat(a.getAttribute('data-drop-pct') || '0');
+          const db = parseFloat(b.getAttribute('data-drop-pct') || '0');
+          if (db !== da) return db - da;
+        }
+        return parseInt(a.getAttribute('data-orig-idx') || '0', 10) - parseInt(b.getAttribute('data-orig-idx') || '0', 10);
+      });
+      gCards.forEach(node => grid.appendChild(node));
+    });
+  }
+  if (sortSel) sortSel.addEventListener('change', applySort);
 
   function loadWishlist() {
     try {
@@ -1123,6 +1182,7 @@ INTERACTIVE_JS = """
   const mPrice = document.getElementById('modalPrice');
   const mCat = document.getElementById('modalCat');
   const mCta = document.getElementById('modalCta');
+  const mShare = document.getElementById('modalShare');
 
   // Currency toggle (auto-detects India via Asia/Kolkata tz or en-IN locale)
   const USD_INR = __USD_TO_INR__;
@@ -1205,6 +1265,20 @@ INTERACTIVE_JS = """
       if (mCta) mCta.href = card.getAttribute('data-href') || '#';
       modalBg.classList.add('open');
     });
+  });
+  if (mShare) mShare.addEventListener('click', () => {
+    const shareUrl = (mCta && mCta.href) ? mCta.href : window.location.href;
+    const shareTitle = (mTitle && mTitle.textContent) ? mTitle.textContent : document.title;
+    if (navigator.share) {
+      navigator.share({ title: shareTitle, url: shareUrl }).catch(() => {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(() => showToast('Deal link copied!')).catch(() => showToast('Copy failed'));
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('Deal link copied!'); } catch (e) { showToast('Copy failed'); }
+      document.body.removeChild(ta);
+    }
   });
   if (mClose) mClose.addEventListener('click', closeModal);
   if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });
@@ -1761,6 +1835,18 @@ def _render_card(item: dict, render_base: str) -> str:
     is_studio = has_img and _is_amazon_cutout(img)
     inr_val = _effective_inr_price(item)
     inr_attr = f"{inr_val:.0f}" if inr_val > 0 else "0"
+    try:
+        drop_pct_val = int(round(float(item.get("drop_pct") or 0)))
+    except (TypeError, ValueError):
+        drop_pct_val = 0
+    if drop_pct_val <= 0:
+        try:
+            _mrp = float(item.get("mrp") or item.get("prev_price") or 0)
+            _prc = float(item.get("last_price") or 0)
+            if _mrp > _prc > 0:
+                drop_pct_val = int(round(((_mrp - _prc) / _mrp) * 100.0))
+        except (TypeError, ValueError):
+            pass
     safe_code = _html.escape(code, quote=True)
 
     safe_anime = _html.escape(anime, quote=True)
@@ -1796,7 +1882,7 @@ def _render_card(item: dict, render_base: str) -> str:
 
     return (
         f'<article class="card" data-code="{safe_code}" data-search="{search_blob}" data-cat="{cat}" '
-        f'data-drop="{"1" if is_drop_flag else "0"}" data-series="{safe_anime}" '
+        f'data-drop="{"1" if is_drop_flag else "0"}" data-drop-pct="{drop_pct_val}" data-series="{safe_anime}" '
         f'data-title="{safe_title}" data-price="{price_str}" data-price-num="{price_num}" '
         f'data-price-cur="{price_cur}" data-price-inr="{inr_attr}" data-img="{safe_img}" '
         f'data-studio="{"1" if is_studio else "0"}" data-href="{safe_href}">'
@@ -1938,11 +2024,13 @@ def _page_shell(
     jsonld_html: str = "",
     deals_count: int = 0,
     gallery_count: int = 0,
+    robots_meta: str = "",
 ) -> str:
     safe_title = _html.escape(title, quote=True)
     safe_desc = _html.escape(description, quote=True)
     safe_canon = _html.escape(canonical_url, quote=True)
     og_img_tag = f'<meta property="og:image" content="{_html.escape(og_image, quote=True)}">' if og_image else ""
+    robots_tag = f'<meta name="robots" content="{_html.escape(robots_meta, quote=True)}">' if robots_meta else ""
 
     def _cls(name: str) -> str:
         return ' class="active"' if active == name else ""
@@ -1968,9 +2056,13 @@ def _page_shell(
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="google-site-verification" content="Pn87lzTFfM8nE5dqCL9qmsoNCCO4DZCWIa1yfabfzUk" />
+  <meta name="theme-color" content="#09090b">
+  {robots_tag}
   <title>{safe_title}</title>
   <meta name="description" content="{safe_desc}">
   <link rel="canonical" href="{safe_canon}">
+  <link rel="manifest" href="{nav_prefix}manifest.json">
+  <link rel="icon" type="image/svg+xml" href="{nav_prefix}icon.svg">
   <meta property="og:type" content="website">
   <meta property="og:title" content="{safe_title}">
   <meta property="og:description" content="{safe_desc}">
@@ -2014,6 +2106,8 @@ def _page_shell(
         <a href="{nav_prefix}deals/wall-stickers.html">Anime Wall Stickers</a>
         <a href="{nav_prefix}deals/wall-paint.html">Wall Paint &amp; Canvas</a>
         <a href="{nav_prefix}deals/under-999.html">All Under ₹999</a>
+        <a href="{nav_prefix}deals/stickers-under-299.html">Stickers Under ₹299</a>
+        <a href="{nav_prefix}deals/gifts-under-500.html">Anime Gifts Under ₹500</a>
         <a href="{nav_prefix}gallery/index.html">4K Anime Gallery</a>
       </div>
       <p>
@@ -2035,7 +2129,10 @@ def _page_shell(
         <h3 id="modalTitle" class="modal-title"></h3>
         <div id="modalPrice" class="modal-price"></div>
         <div class="modal-info">🌍 Auto-routed: <strong>India UPI/COD</strong> (Amazon IN, EarnKaro, GrabCash) or <strong>Global</strong> checkout at no extra cost.</div>
-        <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Check Deal →</a>
+        <div class="modal-actions">
+          <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Check Deal →</a>
+          <button id="modalShare" class="btn-ghost" type="button" style="padding:10px 13px;">Share</button>
+        </div>
       </div>
     </div>
   </div>
@@ -2082,6 +2179,12 @@ def _category_tabs_html() -> str:
         '<button type="button" class="tab" data-cat="wall-stickers">Wall Stickers</button>'
         '<button type="button" class="tab" data-cat="drops">🔥 Drops</button>'
         '</div>'
+        '<select id="dealSort" class="sort-select" aria-label="Sort deals">'
+        '<option value="featured">Sort: Featured</option>'
+        '<option value="price-asc">Lowest Price</option>'
+        '<option value="drop-desc">Biggest Discount</option>'
+        '<option value="default">Newest</option>'
+        '</select>'
         '</div>'
     )
 
@@ -2179,7 +2282,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     updated_label = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     today_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 
-    gallery_items = _fetch_public_gallery(r_base, items, site_dir, limit=48)
+    gallery_items = _fetch_public_gallery(r_base, items, site_dir, limit=60)
     deals_cnt = len(items)
     gallery_cnt = len(gallery_items)
 
@@ -2408,6 +2511,8 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         ("wall-stickers", "Anime Wall Stickers", "Vinyl decals, room collage packs & laptop stickers.", [x for x in items if (str(x.get("category") or "").strip().lower() or _classify_category(str(x.get("title") or ""))) == "wall-stickers"]),
         ("wall-paint", "Anime Wall Paint & Canvas", "Framed anime paintings, canvas art, posters & scrolls.", [x for x in items if (str(x.get("category") or "").strip().lower() or _classify_category(str(x.get("title") or ""))) == "wall-paint"]),
         ("under-999", "Anime Merch Under ₹999", "All verified anime stickers, hoodies, tees, keychains & wall art priced under ₹999.", under_999_items),
+        ("stickers-under-299", "Anime Stickers Under ₹299", "Budget anime vinyl decals, laptop stickers & room collage packs under ₹299.", [x for x in items if (str(x.get("category") or "").strip().lower() or _classify_category(str(x.get("title") or ""))) == "wall-stickers" and 0 < _effective_inr_price(x) <= 299.0]),
+        ("gifts-under-500", "Anime Gifts Under ₹500", "Affordable anime keychains, stickers, tees & wall art gifts under ₹500.", [x for x in items if 0 < _effective_inr_price(x) <= 500.0]),
         ("collector", "Collector Grails (>₹2,500)", "Premium anime scale figures, statues, and collector editions.", collector_items),
     ]
     for slug, page_h1, page_desc, p_items in extra_pages:
@@ -2465,10 +2570,12 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
                 jsonld_html=_build_jsonld(s_base, r_base, g_items),
                 deals_count=deals_cnt,
                 gallery_count=gallery_cnt,
+                robots_meta="noindex,follow" if len(g_items) == 0 else "",
             ),
             encoding="utf-8",
         )
-        sitemap_urls.append(f"{s_base}/deals/{g}")
+        if len(g_items) > 0:
+            sitemap_urls.append(f"{s_base}/deals/{g}")
 
     sm_entries = "\n".join(
         f"  <url><loc>{_html.escape(u)}</loc><lastmod>{today_iso}</lastmod></url>"

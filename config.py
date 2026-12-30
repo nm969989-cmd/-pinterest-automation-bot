@@ -93,7 +93,6 @@ BRIDGE_AD_DIRECT_URL        = os.getenv('BRIDGE_AD_DIRECT_URL', '').strip()
 BRIDGE_AD_LABEL             = os.getenv('BRIDGE_AD_LABEL', 'Sponsored Anime Deals & Drops').strip()
 BRIDGE_DOWNLOAD_WAIT_SEC    = int(os.getenv('BRIDGE_DOWNLOAD_WAIT_SEC', '3'))
 TELEGRAM_PUBLIC_CHANNEL_URL = os.getenv('TELEGRAM_PUBLIC_CHANNEL_URL', '').strip()
-KOFI_PACK_URL               = os.getenv('KOFI_PACK_URL', '').strip()
 
 # Affordable Impulse-Buy Amazon Targeting & Pin Promo Footer
 AMAZON_MIN_PRICE_USD        = float(os.getenv('AMAZON_MIN_PRICE_USD', '3'))

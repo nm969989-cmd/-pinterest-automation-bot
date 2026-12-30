@@ -79,7 +79,7 @@ def _step_probe_render(base_url: str, sync_token: str) -> dict:
     return info
 
 
-def _step_thumbnail_sweep(base_url: str) -> int:
+def _step_thumbnail_sweep(base_url: str) -> tuple[int, int]:
     try:
         try:
             from thumbnail_sweep import run_thumbnail_sweep
@@ -87,10 +87,11 @@ def _step_thumbnail_sweep(base_url: str) -> int:
             from instabox_worker.thumbnail_sweep import run_thumbnail_sweep
         res = run_thumbnail_sweep(base_url)
         broken = res.get("broken") or []
-        return len(broken)
+        dead_asins = res.get("dead_asins") or []
+        return len(broken), len(dead_asins)
     except Exception as e:
         print(f"[WARN] thumbnail_sweep skipped: {e}")
-        return 0
+        return 0, 0
 
 
 def _step_anilist_sync() -> int:
@@ -121,6 +122,7 @@ def _step_build_hub(base_url: str) -> dict:
 def _step_optional_git_push() -> bool:
     token = (os.environ.get("GITHUB_SYNC_TOKEN") or "").strip()
     if not token:
+        print("[INFO] GITHUB_SYNC_TOKEN unset — skipping auto-push of site/")
         return False
 
     repo_url = (os.environ.get("GITHUB_SYNC_REPO") or "").strip()
@@ -199,7 +201,7 @@ def run_unified_pipeline() -> dict:
 
     print(f"[INFO] Starting unified pipeline against {base_url} at {synced_at}")
     probe = _step_probe_render(base_url, sync_token)
-    broken_thumbs = _step_thumbnail_sweep(base_url)
+    broken_thumbs, dead_asins = _step_thumbnail_sweep(base_url)
     trending_count = _step_anilist_sync()
     hub_res = _step_build_hub(base_url)
     pushed = _step_optional_git_push()
@@ -210,7 +212,7 @@ def run_unified_pipeline() -> dict:
 
     print(
         f"[SUMMARY] ok={ok} deals={deals_count} gallery={gallery_count} "
-        f"broken_thumbs={broken_thumbs} trending={trending_count} "
+        f"broken_thumbs={broken_thumbs} dead_asins={dead_asins} trending={trending_count} "
         f"pushed={pushed} synced_at={synced_at}"
     )
     return {
@@ -218,6 +220,7 @@ def run_unified_pipeline() -> dict:
         "deals": deals_count,
         "gallery": gallery_count,
         "broken_thumbs": broken_thumbs,
+        "dead_asins": dead_asins,
         "trending": trending_count,
         "pushed": pushed,
         "synced_at": synced_at,

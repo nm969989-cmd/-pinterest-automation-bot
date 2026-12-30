@@ -4,10 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="google-site-verification" content="Pn87lzTFfM8nE5dqCL9qmsoNCCO4DZCWIa1yfabfzUk" />
+  <meta name="theme-color" content="#09090b">
   <title>Collector Statues Archive | Animanoizing</title>
   <meta name="description" content="Archive for higher-priced anime import statues.">
   <meta name="keywords" content="cheap anime stickers India, anime hoodies under 999, anime dresses cosplay, anime keychains India, anime wall stickers, framed anime wall painting, 4K anime wallpaper gallery">
   <link rel="canonical" href="https://animanoizing.pages.dev/deals/collector.html">
+  <link rel="manifest" href="../manifest.json">
+  <link rel="icon" type="image/svg+xml" href="../icon.svg">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Collector Statues Archive | Animanoizing">
   <meta property="og:description" content="Archive for higher-priced anime import statues.">
@@ -18,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=obsidian10">
+  <link rel="stylesheet" href="../styles.css?v=obsidian11">
 </head>
 <body>
   <header class="nav">
@@ -37,7 +40,7 @@
     <nav id="mobileDrawer" class="mobile-drawer" aria-label="Mobile"><a href="../index.html">Home</a><a href="../deals/under-999.html">Under ₹999</a><a href="../deals/hoodies.html">Hoodies</a><a href="../deals/dresses.html">Dresses</a><a href="../deals/keychains.html">Keychains</a><a href="../deals/wall-stickers.html">Wall Stickers</a><a href="../gallery/index.html">Gallery</a><a href="../deals/wall-paint.html">Wall Paint</a><a href="../deals/index.html">All Deals</a><a href="../privacy/index.html">Privacy</a></nav>
   </header>
   <main class="wrap">
-    <section class="hero-simple"><h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">Collector <span>Statues Archive</span></h1><p class="hero-sub">High-priced import statues (&gt;₹2,500) are moved off the main homepage to keep browsing affordable.</p></section><div class="empty">Looking for affordable hoodies, dresses, keychains, wall stickers &amp; paintings under ₹1,999? <a href="under-999.html" style="color:#a5b4fc;">Browse Under ₹999 →</a></div>
+    <section class="hero-simple"><h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">Collector <span>Statues Archive</span></h1><p class="hero-sub">High-priced import statues (&gt;₹2,500) and costly cosplay sets are moved off the main homepage to keep browsing affordable.</p></section><div class="empty">Looking for affordable hoodies, dresses, keychains, wall stickers &amp; paintings under ₹1,999? <a href="under-999.html" style="color:#a5b4fc;">Browse Under ₹999 →</a></div>
   </main>
   <footer>
     <div class="wrap">
@@ -48,11 +51,13 @@
         <a href="../deals/wall-stickers.html">Anime Wall Stickers</a>
         <a href="../deals/wall-paint.html">Framed Wall Paintings</a>
         <a href="../deals/under-999.html">Best Deals Under ₹999</a>
+        <a href="../deals/stickers-under-299.html">Stickers Under ₹299</a>
+        <a href="../deals/gifts-under-500.html">Anime Gifts Under ₹500</a>
         <a href="../gallery/index.html">4K Anime Gallery</a>
         <a href="../deals/collector.html">Collector Statues</a>
       </div>
-      <div class="sync-badge">Synced via Render + InstaBox · 17 Verified Deals · 22 Collected Artworks</div>
-      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 12:30 UTC.</p>
+      <div class="sync-badge"><span class="sync-dot"></span>Synced via Render + InstaBox · 16 Verified Deals · 41 Collected Artworks</div>
+      <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: 2026-12-30 13:19 UTC.</p>
       <p><a href="../index.html">Home</a><a href="../deals/index.html">All Deals</a><a href="../gallery/index.html">Gallery</a><a href="../drops/index.html">Price Drops</a><a href="../sitemap.xml">Sitemap</a><a href="../privacy/index.html">Privacy</a></p>
     </div>
   </footer>
@@ -65,7 +70,10 @@
         <h3 id="modalTitle" class="modal-title"></h3>
         <div id="modalPrice" class="modal-price"></div>
         <div class="modal-info">🇮🇳 Direct verified <strong>Amazon India</strong> product page (COD &amp; UPI available) — or Global checkout with zero ads.</div>
-        <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Check Real Product →</a>
+        <div class="modal-actions">
+          <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Check Real Product →</a>
+          <button id="modalShare" class="btn-ghost" type="button" style="padding:10px 13px;">↗ Share</button>
+        </div>
       </div>
     </div>
   </div>
@@ -101,8 +109,38 @@
   const chips = Array.from(document.querySelectorAll('.chip[data-q]'));
   const tabs = Array.from(document.querySelectorAll('.tab[data-cat]'));
   const budgetBtns = Array.from(document.querySelectorAll('.budget-chip[data-budget]'));
+  const sortSel = document.getElementById('dealSort');
   let activeCat = 'all';
   let activeBudget = 'all';
+
+  cards.forEach((c, idx) => c.setAttribute('data-orig-idx', String(idx)));
+  function applySort() {
+    if (!sortSel) return;
+    const mode = sortSel.value || 'featured';
+    const grids = Array.from(document.querySelectorAll('.grid'));
+    grids.forEach(grid => {
+      const gCards = Array.from(grid.querySelectorAll(':scope > .card[data-code]'));
+      if (gCards.length < 2) return;
+      gCards.sort((a, b) => {
+        if (mode === 'price-asc') {
+          const pa = parseFloat(a.getAttribute('data-price-inr') || '0');
+          const pb = parseFloat(b.getAttribute('data-price-inr') || '0');
+          const za = (!pa || isNaN(pa) || pa <= 0) ? 1 : 0;
+          const zb = (!pb || isNaN(pb) || pb <= 0) ? 1 : 0;
+          if (za !== zb) return za - zb;
+          return pa - pb;
+        }
+        if (mode === 'drop-desc') {
+          const da = parseFloat(a.getAttribute('data-drop-pct') || '0');
+          const db = parseFloat(b.getAttribute('data-drop-pct') || '0');
+          if (db !== da) return db - da;
+        }
+        return parseInt(a.getAttribute('data-orig-idx') || '0', 10) - parseInt(b.getAttribute('data-orig-idx') || '0', 10);
+      });
+      gCards.forEach(node => grid.appendChild(node));
+    });
+  }
+  if (sortSel) sortSel.addEventListener('change', applySort);
 
   function loadWishlist() {
     try {
@@ -219,6 +257,7 @@
   const mPrice = document.getElementById('modalPrice');
   const mCat = document.getElementById('modalCat');
   const mCta = document.getElementById('modalCta');
+  const mShare = document.getElementById('modalShare');
 
   // Currency toggle (auto-detects India via Asia/Kolkata tz or en-IN locale)
   const USD_INR = 93.70;
@@ -301,6 +340,20 @@
       if (mCta) mCta.href = card.getAttribute('data-href') || '#';
       modalBg.classList.add('open');
     });
+  });
+  if (mShare) mShare.addEventListener('click', () => {
+    const shareUrl = (mCta && mCta.href) ? mCta.href : window.location.href;
+    const shareTitle = (mTitle && mTitle.textContent) ? mTitle.textContent : document.title;
+    if (navigator.share) {
+      navigator.share({ title: shareTitle, url: shareUrl }).catch(() => {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(() => showToast('Deal link copied!')).catch(() => showToast('Copy failed'));
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('Deal link copied!'); } catch (e) { showToast('Copy failed'); }
+      document.body.removeChild(ta);
+    }
   });
   if (mClose) mClose.addEventListener('click', closeModal);
   if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });

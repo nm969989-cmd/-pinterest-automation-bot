@@ -276,6 +276,25 @@ def _resolve_amazon_storefront(country: str, explicit_merchant: str = "") -> tup
     return "amazon_us", "www.amazon.com", tag_us, "Amazon US"
 
 
+def _infer_merch_category(title: str) -> str:
+    """Infer merch category slug from product title for per-category India links."""
+    t = (title or "").lower()
+    if not t:
+        return ""
+    import re as _re
+    rules = (
+        ("wall-stickers", r"\b(wall\s*stickers?|wall\s*decals?|stickers?|decals?|vinyl\s*stickers?|posters?)\b"),
+        ("wall-paint", r"\b(wall\s*paints?|paintings?|canvas|tapestry|wall\s*arts?|murals?|framed\s*arts?|scrolls?)\b"),
+        ("hoodies", r"\b(hoodies?|sweatshirts?|jackets?|pullovers?)\b"),
+        ("dresses", r"\b(dresses?|skirts?|kimonos?|yukatas?|haori|gowns?|frocks?|cosplay|t-?shirts?|shirts?|kurtis?|sarees?)\b"),
+        ("keychains", r"\b(key\s*chains?|key\s*rings?|lanyards?|charms?|pendants?|acrylic\s*stands?|badges?)\b"),
+    )
+    for cat, pat in rules:
+        if _re.search(pat, t):
+            return cat
+    return ""
+
+
 @app.route('/r/<code>')
 def redirect_link(code):
     """
@@ -410,8 +429,12 @@ def redirect_link(code):
 
         elif merchant == "earnkaro":
             try:
-                from runtime_config import get_anime_in_link, get_effective_earnkaro_url
-                ek_url = get_anime_in_link(anime_name, "earnkaro") or get_effective_earnkaro_url()
+                from runtime_config import get_anime_in_link, get_cat_in_link, get_effective_earnkaro_url
+                ek_url = (
+                    get_anime_in_link(anime_name, "earnkaro")
+                    or get_cat_in_link(_infer_merch_category(title), "earnkaro")
+                    or get_effective_earnkaro_url()
+                )
             except Exception:
                 ek_url = _fallback_cfg_url("EARNKARO_IN_URL")
             if ek_url and ek_url.startswith(("http://", "https://")):
@@ -430,8 +453,12 @@ def redirect_link(code):
 
         elif merchant == "grabcash":
             try:
-                from runtime_config import get_anime_in_link, get_effective_grabcash_url
-                gc_url = get_anime_in_link(anime_name, "grabcash") or get_effective_grabcash_url()
+                from runtime_config import get_anime_in_link, get_cat_in_link, get_effective_grabcash_url
+                gc_url = (
+                    get_anime_in_link(anime_name, "grabcash")
+                    or get_cat_in_link(_infer_merch_category(title), "grabcash")
+                    or get_effective_grabcash_url()
+                )
             except Exception:
                 gc_url = _fallback_cfg_url("GRABCASH_URL")
             if gc_url and gc_url.startswith(("http://", "https://")):
@@ -779,8 +806,12 @@ def bridge_page(code):
         </a>"""
     if is_india:
         try:
-            from runtime_config import get_anime_in_link, get_effective_earnkaro_url
-            raw_ek = get_anime_in_link(anime_name, "earnkaro") or get_effective_earnkaro_url()
+            from runtime_config import get_anime_in_link, get_cat_in_link, get_effective_earnkaro_url
+            raw_ek = (
+                get_anime_in_link(anime_name, "earnkaro")
+                or get_cat_in_link(_infer_merch_category(title), "earnkaro")
+                or get_effective_earnkaro_url()
+            )
         except Exception:
             raw_ek = _fallback_cfg_url("EARNKARO_IN_URL")
         if raw_ek and raw_ek.startswith(("http://", "https://")):
@@ -817,8 +848,12 @@ def bridge_page(code):
         </a>"""
 
         try:
-            from runtime_config import get_anime_in_link, get_effective_grabcash_url
-            raw_gc = get_anime_in_link(anime_name, "grabcash") or get_effective_grabcash_url()
+            from runtime_config import get_anime_in_link, get_cat_in_link, get_effective_grabcash_url
+            raw_gc = (
+                get_anime_in_link(anime_name, "grabcash")
+                or get_cat_in_link(_infer_merch_category(title), "grabcash")
+                or get_effective_grabcash_url()
+            )
         except Exception:
             raw_gc = _fallback_cfg_url("GRABCASH_URL")
         if raw_gc and raw_gc.startswith(("http://", "https://")):
@@ -857,7 +892,7 @@ def bridge_page(code):
     wallpaper_cta = f"{base}/dl/{encoded_code}" if base else f"/dl/{encoded_code}"
     safe_wallpaper_cta = _html.escape(wallpaper_cta, quote=True)
 
-    # Optional Monetization Slots (Ad / Telegram Channel / Ko-fi Pack)
+    # Optional Monetization Slots (Ad / Telegram Channel)
     import config as _cfg
     ad_slot_html = _build_ad_slot_html(_cfg, base=base, code=encoded_code)
 
@@ -871,24 +906,6 @@ def bridge_page(code):
           <span class="btn-text">
             <span class="btn-title">Join Daily 4K Wallpaper Channel</span>
             <span class="btn-sub">Free HD Anime Drops on Telegram</span>
-          </span>
-          <span class="m-chev">→</span>
-        </a>"""
-
-    try:
-        from runtime_config import get_effective_kofi_url
-        kofi_url = get_effective_kofi_url()
-    except Exception:
-        kofi_url = getattr(_cfg, "KOFI_PACK_URL", "")
-    kofi_btn_html = ""
-    if kofi_url and kofi_url.startswith(("http://", "https://")):
-        safe_kofi = _html.escape(kofi_url, quote=True)
-        kofi_btn_html = f"""
-        <a class="merchant-row" href="{safe_kofi}" rel="sponsored noopener" target="_blank">
-          <span class="m-badge" style="background:#ec4899;color:#fff;">KF</span>
-          <span class="btn-text">
-            <span class="btn-title">Get Full 4K/8K Wallpaper Pack</span>
-            <span class="btn-sub">Instant ZIP · Desktop + Phone Lockscreens</span>
           </span>
           <span class="m-chev">→</span>
         </a>"""
@@ -1413,7 +1430,6 @@ def bridge_page(code):
           ⬇️ Download 4K Wallpaper (Free)
         </a>
         {tg_btn_html}
-        {kofi_btn_html}
       </div>
 
       {ad_slot_html}

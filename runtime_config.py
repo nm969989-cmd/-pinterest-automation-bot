@@ -24,7 +24,6 @@ KEY_IFTTT_MAX_DAILY      = "runtime_ifttt_max_daily"
 KEY_DOMAIN_VERIFY        = "runtime_pinterest_domain_verify"
 KEY_ALIEXPRESS_URL       = "runtime_aliexpress_url"
 KEY_SHOPEE_URL_PREFIX    = "runtime_shopee_url_"
-KEY_KOFI_URL             = "runtime_kofi_url"
 KEY_EARNKARO_IN_URL      = "runtime_earnkaro_in_url"
 KEY_CUELINKS_URL         = "runtime_cuelinks_url"
 KEY_GRABCASH_URL         = "runtime_grabcash_url"
@@ -162,16 +161,6 @@ def get_effective_shopee_url(country_code: str) -> str:
         return override
     env_key = f"INVOLVE_ASIA_SHOPEE_{cc}_URL"
     return (getattr(config, env_key, "") or os.getenv(env_key, "")).strip()
-
-
-def get_effective_kofi_url() -> str:
-    """Return active Ko-fi wallpaper pack URL (Telegram override first, else env/config)."""
-    override = get_setting(KEY_KOFI_URL, "")
-    if override == "__CLEARED__":
-        return ""
-    if override:
-        return override
-    return (getattr(config, "KOFI_PACK_URL", "") or os.getenv("KOFI_PACK_URL", "")).strip()
 
 
 def get_effective_earnkaro_url() -> str:
@@ -351,6 +340,63 @@ def set_anime_in_link(anime_name: str, merchant: str, url: str) -> None:
         else:
             mapping.pop(key, None)
     set_setting(KEY_ANIME_IN_LINKS, _json.dumps(mapping, ensure_ascii=False))
+
+
+KEY_CAT_IN_LINKS = "cat_in_links"
+VALID_MERCH_CATEGORIES = ("hoodies", "dresses", "keychains", "wall-stickers", "wall-paint")
+
+
+def list_cat_in_links() -> dict:
+    """Return dict mapping merch category -> {'earnkaro': url, 'grabcash': url}."""
+    import json as _json
+    raw = (get_setting(KEY_CAT_IN_LINKS, "") or "").strip()
+    if not raw:
+        return {}
+    try:
+        data = _json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def get_cat_in_link(category: str, merchant: str) -> str:
+    """Return per-category India deep link for earnkaro/grabcash, else ''."""
+    cat = (category or "").strip().lower()
+    m = (merchant or "").strip().lower()
+    if not cat or cat not in VALID_MERCH_CATEGORIES or m not in ("earnkaro", "grabcash"):
+        return ""
+    mapping = list_cat_in_links()
+    entry = mapping.get(cat)
+    if isinstance(entry, dict) and entry.get(m):
+        return str(entry[m]).strip()
+    return ""
+
+
+def set_cat_in_link(category: str, merchant: str, url: str) -> None:
+    """Save or clear a per-category EarnKaro/GrabCash deep link."""
+    import json as _json
+    cat = (category or "").strip().lower()
+    m = (merchant or "").strip().lower()
+    if cat not in VALID_MERCH_CATEGORIES:
+        raise ValueError(f"category must be one of {', '.join(VALID_MERCH_CATEGORIES)}")
+    mapping = list_cat_in_links()
+    if m == "clear":
+        mapping.pop(cat, None)
+    else:
+        if m not in ("earnkaro", "grabcash"):
+            raise ValueError("merchant must be earnkaro, grabcash, or clear")
+        entry = mapping.get(cat)
+        if not isinstance(entry, dict):
+            entry = {}
+        if not url or url.lower() in ("clear", "off", "none", "reset"):
+            entry.pop(m, None)
+        else:
+            entry[m] = url.strip()
+        if entry:
+            mapping[cat] = entry
+        else:
+            mapping.pop(cat, None)
+    set_setting(KEY_CAT_IN_LINKS, _json.dumps(mapping, ensure_ascii=False))
 
 
 def get_ifttt_max_pins_per_day() -> int:

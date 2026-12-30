@@ -64,7 +64,17 @@ class TestRSSSuite(unittest.TestCase):
         with patch.object(runtime_config, "get_setting", return_value="https://invl.me/custom"):
             self.assertEqual(runtime_config.get_effective_aliexpress_url(), "https://invl.me/custom")
             self.assertEqual(runtime_config.get_effective_shopee_url("MY"), "https://invl.me/custom")
-            self.assertEqual(runtime_config.get_effective_kofi_url(), "https://invl.me/custom")
+
+        store = {}
+        with patch.object(runtime_config, "get_setting", side_effect=lambda k, d="": store.get(k, d)), \
+             patch.object(runtime_config, "set_setting", side_effect=lambda k, v, sync=True: store.__setitem__(k, v)):
+            runtime_config.set_cat_in_link("hoodies", "earnkaro", "https://fktr.in/hoodie")
+            runtime_config.set_cat_in_link("wall-stickers", "grabcash", "https://grbcsh.in/sticker")
+            self.assertEqual(runtime_config.get_cat_in_link("hoodies", "earnkaro"), "https://fktr.in/hoodie")
+            self.assertEqual(runtime_config.get_cat_in_link("wall-stickers", "grabcash"), "https://grbcsh.in/sticker")
+            self.assertEqual(runtime_config.get_cat_in_link("hoodies", "grabcash"), "")
+            runtime_config.set_cat_in_link("hoodies", "clear", "")
+            self.assertEqual(runtime_config.get_cat_in_link("hoodies", "earnkaro"), "")
 
 
 if __name__ == "__main__":

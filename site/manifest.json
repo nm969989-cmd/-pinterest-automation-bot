@@ -1,0 +1,17 @@
+{
+  "name": "Animanoizing Deals",
+  "short_name": "Animanoizing",
+  "description": "Low-price anime hoodies, dresses, keychains, wall stickers, framed paintings & 4K artwork gallery for India (UPI/COD) & Global shoppers.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

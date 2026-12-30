@@ -681,7 +681,7 @@ async def cmd_help(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         "/setad <url>    - Set/clear live direct ad link\n"
         "/setali <url>   - Set/clear live AliExpress link\n"
         "/setshopee      - Set/clear Shopee MY/SG/PH/ID links\n"
-        "/setkofi <url>  - Set/clear live Ko-fi pack link\n"
+        "/setcat_in <cat> <m> <url> - Set/clear per-category India link\n"
         "/setwebhook     - Set/clear live IFTTT/Make webhook\n"
         "/setfallback    - Set/clear backup failover webhook\n"
         "/toggle_bridge  - Toggle /p/ showcase mode live\n"
