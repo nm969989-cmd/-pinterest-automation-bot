@@ -443,7 +443,7 @@ header.nav {
   background: rgba(244, 63, 94, 0.92); border-color: rgba(251, 113, 133, 0.8); color: #fff;
 }
 .bento-grid {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px; margin: 14px 0 22px;
 }
 @media (max-width: 1040px) { .bento-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -570,6 +570,17 @@ header.nav {
 .card-actions .cta { flex: 1 0 100%; order: -1; width: 100%; padding: 9px 12px; font-size: 0.82rem; }
 .card-actions .btn-ghost { flex: 1 1 auto; text-align: center; padding: 7px 10px; font-size: 0.78rem; }
 .card-actions .wa-btn { flex: 0 0 auto; padding: 7px 12px; }
+.rating-pill {
+  display: inline-flex; align-items: center; gap: 3px; width: fit-content;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  color: #fcd34d; font-size: 0.68rem; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.meta-pills {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
 .fact-pill {
   display: inline-flex; align-items: center; width: fit-content;
   padding: 2px 8px; border-radius: 999px;

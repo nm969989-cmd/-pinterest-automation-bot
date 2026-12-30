@@ -376,8 +376,18 @@ def redirect_link(code):
         )
 
         if not is_bot and not is_flood:
-            # Record click with merchant and country code for real human visitors (throttled)
-            record_link_click(code, user_agent, referrer, merchant=effective_merchant, country=country)
+            raw_src = (request.args.get("src") or "").strip().lower()
+            if raw_src in ("cf", "pin", "tg", "web"):
+                click_source = raw_src
+            elif "pinterest" in (referrer or "").lower():
+                click_source = "pin"
+            else:
+                click_source = "web"
+            # Record click with merchant, country code, and source for real human visitors (throttled)
+            record_link_click(
+                code, user_agent, referrer,
+                merchant=effective_merchant, country=country, click_source=click_source,
+            )
             try:
                 from database import get_metadata
                 hook_variant = get_metadata(f"hook_var_{code}", "")
@@ -2921,6 +2931,105 @@ def api_decayed_links():
         }), 200
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/candidates', methods=['POST'])
+def api_candidates():
+    """
+    Token-protected endpoint to stage verified low-price Amazon /dp/ deal
+    candidates for one-tap Telegram /hub approval.
+    Rejects >₹2,500 effective INR, non-Amazon /dp/ URLs, excluded legacy codes,
+    and codes already live in tracked_links.
+    """
+    from flask import request, jsonify
+
+    ok, err_resp = _check_sync_auth(request)
+    if not ok:
+        return err_resp
+
+    payload = request.get_json(silent=True) or {}
+    code = str(payload.get("code") or "").strip()
+    target_url = str(payload.get("target_url") or "").strip()
+    if not code or not target_url:
+        return jsonify({"ok": False, "error": "code and target_url are required"}), 400
+
+    try:
+        from lowprice_catalog import EXCLUDED_LEGACY_CODES
+    except Exception:
+        EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+
+    if code in EXCLUDED_LEGACY_CODES:
+        return jsonify({"ok": False, "error": "excluded legacy code"}), 400
+
+    low_url = target_url.lower()
+    if not (("amazon.in/dp/" in low_url or "amazon.com/dp/" in low_url) and target_url.startswith(("https://", "http://"))):
+        return jsonify({"ok": False, "error": "target_url must be a direct amazon.in/dp/ or amazon.com/dp/ URL"}), 400
+
+    price_cur = str(payload.get("price_currency") or "INR").strip().upper()
+    rates_inr = {"INR": 1.0, "USD": 93.70, "EUR": 99.45, "GBP": 118.50, "CAD": 68.50, "JPY": 0.62}
+    raw_price = payload.get("last_price")
+    if raw_price not in (None, ""):
+        try:
+            p_num = float(raw_price)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "invalid last_price"}), 400
+        est_inr = p_num * rates_inr.get(price_cur, 93.70)
+        if est_inr > 2500.0:
+            return jsonify({"ok": False, "error": f"over budget ({est_inr:.0f} INR > 2500 INR)"}), 400
+
+    try:
+        from database import _get_conn, upsert_deal_candidate
+        with _get_conn() as conn:
+            exists = conn.execute("SELECT 1 FROM tracked_links WHERE code = ?", (code,)).fetchone()
+        if exists:
+            return jsonify({"ok": False, "error": "code already exists in tracked_links"}), 409
+        saved = upsert_deal_candidate(payload)
+        if not saved:
+            return jsonify({"ok": False, "error": "failed to save candidate"}), 500
+        return jsonify({"ok": True, "code": code, "status": "pending"}), 201
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/platform_status', methods=['GET'])
+def api_platform_status():
+    """
+    Public read-only non-sensitive platform health counts (zero tokens/secrets/PII).
+    """
+    from flask import jsonify
+    deals_total = 0
+    pending_candidates = 0
+    last_click_at = ""
+    clicks_24h = {"cf": 0, "pin": 0, "tg": 0, "web": 0}
+    try:
+        from database import _get_conn, get_clicks_24h_by_source
+        with _get_conn() as conn:
+            r_deals = conn.execute(
+                "SELECT COUNT(*) FROM tracked_links WHERE target_url IS NOT NULL AND target_url != ''"
+            ).fetchone()
+            deals_total = int(r_deals[0]) if r_deals else 0
+            try:
+                r_pend = conn.execute(
+                    "SELECT COUNT(*) FROM deal_candidates WHERE status = 'pending'"
+                ).fetchone()
+                pending_candidates = int(r_pend[0]) if r_pend else 0
+            except Exception:
+                pending_candidates = 0
+            try:
+                r_lc = conn.execute("SELECT MAX(clicked_at) FROM link_clicks").fetchone()
+                last_click_at = str(r_lc[0] or "") if r_lc else ""
+            except Exception:
+                last_click_at = ""
+        clicks_24h = get_clicks_24h_by_source()
+    except Exception:
+        pass
+    return jsonify({
+        "ok": True,
+        "deals_total": deals_total,
+        "pending_candidates": pending_candidates,
+        "last_click_at": last_click_at,
+        "clicks_24h_by_source": clicks_24h,
+    }), 200
 
 
 @app.route('/api/backup_export', methods=['GET'])

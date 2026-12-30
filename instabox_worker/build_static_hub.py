@@ -99,6 +99,7 @@ CATEGORY_KEYWORDS = {
     "keychains": ("keychain", "keyring", "key ring", "lanyard", "acrylic charm", "charm", "pendant", "necklace", "badge", "pin "),
     "wall-stickers": ("sticker", "decal", "vinyl", "collage", "wall sticker", "laptop sticker", "bumper", "pack of"),
     "wall-paint": ("painting", "canvas", "framed", "wall art", "poster", "tapestry", "scroll", "print", "displate", "wallpaper", "frame", "art ", "lockscreen", "oled"),
+    "desk-setup": ("mouse pad", "mousepad", "desk mat", "lamp", "night light", "led light", "rgb", "acrylic stand", "standee", "desk setup", "bobblehead", "phone case"),
     "manga": ("manga", "box set", "light novel", "comic", "book", "artbook", "volume", "band 1"),
     "figures": ("figure", "statue", "figma", "nendoroid", "pvc", "scale", "blind box", "plush", "funko", "collectible", "toy", "controller"),
 }
@@ -121,6 +122,7 @@ CATEGORY_ICONS = {
     "keychains": ("🔑", "Keychains"),
     "wall-stickers": ("✨", "Wall Stickers"),
     "wall-paint": ("🎨", "Wall Paint"),
+    "desk-setup": ("🖥️", "Desk Setup"),
     "manga": ("📚", "Manga"),
     "figures": ("🗿", "Figure"),
     "collector": ("🏆", "Collector"),
@@ -132,6 +134,7 @@ LANDING_CATEGORIES = (
     ("keychains", "Keychains", "Acrylic charms, metal rings & bags"),
     ("wall-paint", "Wall Paint & Canvas", "Framed art, canvas & scrolls"),
     ("wall-stickers", "Wall Stickers", "Vinyl decals & room collage packs"),
+    ("desk-setup", "Desk Setup", "XL desk mats, LED lamps & stands"),
 )
 
 MAX_HOME_INR = 2500.0
@@ -611,7 +614,7 @@ header.nav {
   background: rgba(244, 63, 94, 0.92); border-color: rgba(251, 113, 133, 0.8); color: #fff;
 }
 .bento-grid {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px; margin: 14px 0 22px;
 }
 @media (max-width: 1040px) { .bento-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -738,6 +741,17 @@ header.nav {
 .card-actions .cta { flex: 1 0 100%; order: -1; width: 100%; padding: 9px 12px; font-size: 0.82rem; }
 .card-actions .btn-ghost { flex: 1 1 auto; text-align: center; padding: 7px 10px; font-size: 0.78rem; }
 .card-actions .wa-btn { flex: 0 0 auto; padding: 7px 12px; }
+.rating-pill {
+  display: inline-flex; align-items: center; gap: 3px; width: fit-content;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  color: #fcd34d; font-size: 0.68rem; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.meta-pills {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
 .fact-pill {
   display: inline-flex; align-items: center; width: fit-content;
   padding: 2px 8px; border-radius: 999px;
@@ -1609,6 +1623,8 @@ INTERACTIVE_JS = """
       if (sLow.includes('one piece')) merchHref = pfx + 'deals/one-piece.html';
       else if (sLow.includes('naruto')) merchHref = pfx + 'deals/naruto.html';
       else if (sLow.includes('attack on titan')) merchHref = pfx + 'deals/attack-on-titan.html';
+      else if (sLow.includes('demon slayer')) merchHref = pfx + 'deals/demon-slayer.html';
+      else if (sLow.includes('jujutsu kaisen')) merchHref = pfx + 'deals/jujutsu-kaisen.html';
       else if (!merchHref) merchHref = pfx + 'deals/under-999.html';
       lbMerch.href = merchHref;
       lbMerch.textContent = merchLabel;
@@ -1870,6 +1886,15 @@ def _extract_micro_badge(title: str) -> str:
         ("framed", "Framed Art"),
         ("vinyl", "Vinyl Decal"),
         ("oversized", "Oversized Fit"),
+        ("rgb", "RGB LED"),
+        ("desk mat", "XL Desk Mat"),
+        ("mouse pad", "XL Desk Mat"),
+        ("mousepad", "XL Desk Mat"),
+        ("waterproof", "Waterproof"),
+        ("non-slip", "Non-Slip"),
+        ("acrylic stand", "Acrylic Stand"),
+        ("usb", "USB Powered"),
+        ("double-sided", "Double-Sided"),
     )
     for needle, label in checks:
         if needle in low:
@@ -2271,6 +2296,16 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "") -> str:
         f'<span class="fact-pill">{_html.escape(fact_badge)}</span>'
         if fact_badge and fact_badge != "Curated Pick" else ""
     )
+    rating_html = ""
+    try:
+        r_val = float(item.get("rating") or 0)
+        rc_val = int(item.get("rating_count") or 0)
+        if r_val > 0:
+            r_cnt = f" ({rc_val})" if rc_val > 0 else ""
+            rating_html = f'<span class="rating-pill">★ {r_val:.1f}{r_cnt}</span>'
+    except (TypeError, ValueError):
+        pass
+    pills_row = f'<div class="meta-pills">{fact_html}{rating_html}</div>' if (fact_html or rating_html) else ""
 
     return (
         f'<article class="card" data-code="{safe_code}" data-search="{search_blob}" data-cat="{cat}" '
@@ -2286,7 +2321,7 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "") -> str:
         f'<div class="card-body">'
         f'<div class="card-meta"><span class="anime-tag">{safe_anime}</span>{price_html}</div>'
         f'<h3 class="card-title">{safe_title}</h3>'
-        f'{fact_html}'
+        f'{pills_row}'
         f'{fk_html}'
         f'<div class="card-actions">'
         f'<button type="button" class="btn-ghost js-quick-view">Quick View</button>'
@@ -2435,6 +2470,7 @@ def _page_shell(
         f'<a href="{nav_prefix}deals/dresses.html"{_cls("dresses")}>Dresses</a>'
         f'<a href="{nav_prefix}deals/keychains.html"{_cls("keychains")}>Keychains</a>'
         f'<a href="{nav_prefix}deals/wall-stickers.html"{_cls("wall-stickers")}>Wall Stickers</a>'
+        f'<a href="{nav_prefix}deals/desk-setup.html"{_cls("desk-setup")}>Desk Setup</a>'
         f'<a href="{nav_prefix}gallery/index.html"{_cls("gallery")}>Gallery</a>'
     )
     mobile_nav_items = (
@@ -2509,6 +2545,9 @@ def _page_shell(
         <a href="{nav_prefix}deals/one-piece.html">One Piece Merch</a>
         <a href="{nav_prefix}deals/naruto.html">Naruto Merch</a>
         <a href="{nav_prefix}deals/attack-on-titan.html">Attack on Titan Merch</a>
+        <a href="{nav_prefix}deals/demon-slayer.html">Demon Slayer Merch</a>
+        <a href="{nav_prefix}deals/jujutsu-kaisen.html">Jujutsu Kaisen Merch</a>
+        <a href="{nav_prefix}deals/anime-desk-setup.html">Anime Desk Setup</a>
         <a href="{nav_prefix}gallery/index.html">4K Anime Gallery</a>
       </div>
       <p>
@@ -2583,6 +2622,7 @@ def _category_tabs_html() -> str:
         '<button type="button" class="tab" data-cat="keychains">Keychains</button>'
         '<button type="button" class="tab" data-cat="wall-paint">Wall Paint</button>'
         '<button type="button" class="tab" data-cat="wall-stickers">Wall Stickers</button>'
+        '<button type="button" class="tab" data-cat="desk-setup">Desk Setup</button>'
         '<button type="button" class="tab" data-cat="drops">🔥 Drops</button>'
         '</div>'
         '<select id="dealSort" class="sort-select" aria-label="Sort deals">'
@@ -2664,6 +2704,7 @@ def _series_pills_html() -> str:
         ("naruto", "Naruto"),
         ("attack on titan", "Attack on Titan"),
         ("demon slayer", "Demon Slayer"),
+        ("jujutsu kaisen", "Jujutsu Kaisen"),
         ("fairy tail", "Fairy Tail"),
     ]
     inner = "".join(
@@ -3005,6 +3046,10 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         ("one-piece", "One Piece Merch India", "Affordable One Piece Luffy, Zoro & Sanji hoodies, tees, wall decals & split art in India.", [x for x in items if _match_series(x, "one piece") or _match_series(x, "luffy") or _match_series(x, "zoro")]),
         ("naruto", "Naruto Merch India", "Affordable Naruto Akatsuki cosplay cloaks, metal alloy keychains & merch in India.", [x for x in items if _match_series(x, "naruto") or _match_series(x, "akatsuki") or _match_series(x, "itachi")]),
         ("attack-on-titan", "Attack on Titan Merch India", "Affordable Attack on Titan cotton hoodies & wall art in India with UPI/COD.", [x for x in items if _match_series(x, "attack on titan") or _match_series(x, "aot")]),
+        ("demon-slayer", "Demon Slayer Merch India", "Affordable Demon Slayer Tanjiro & Nezuko hoodies, keychains, stickers & desk mats in India.", [x for x in items if _match_series(x, "demon slayer") or _match_series(x, "tanjiro") or _match_series(x, "nezuko")]),
+        ("jujutsu-kaisen", "Jujutsu Kaisen Merch India", "Affordable Jujutsu Kaisen Gojo, Sukuna & Yuji hoodies, lamps, desk mats & keychains in India.", [x for x in items if _match_series(x, "jujutsu") or _match_series(x, "gojo") or _match_series(x, "sukuna")]),
+        ("desk-setup", "Anime Desk Setup", "XL waterproof desk mats, RGB LED night lamps & acrylic stands for gaming desks in India.", [x for x in items if (str(x.get("category") or "").strip().lower() or _classify_category(str(x.get("title") or ""))) == "desk-setup"]),
+        ("anime-desk-setup", "Anime Desk Setup Guide India", "Curated anime XL mouse pads, LED lamps, acrylic stands & wall decor under ₹999 for Indian gaming setups.", [x for x in items if (str(x.get("category") or "").strip().lower() or _classify_category(str(x.get("title") or ""))) in ("desk-setup", "wall-stickers", "wall-paint")]),
         ("collector", "Collector Grails (>₹2,500)", "Premium anime scale figures, statues, and collector editions.", collector_items),
     ]
     for slug, page_h1, page_desc, p_items in extra_pages:

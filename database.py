@@ -167,6 +167,7 @@ def init_db():
                 country        TEXT DEFAULT '',
                 image_url      TEXT DEFAULT '',
                 image_filename TEXT DEFAULT '',
+                click_source   TEXT DEFAULT '',
                 clicked_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
@@ -191,7 +192,7 @@ def init_db():
                 pass
 
         # Add new columns to link_clicks if upgrading from older schema
-        for col in ["merchant TEXT DEFAULT 'amazon'", "country TEXT DEFAULT ''", "image_url TEXT DEFAULT ''", "image_filename TEXT DEFAULT ''"]:
+        for col in ["merchant TEXT DEFAULT 'amazon'", "country TEXT DEFAULT ''", "image_url TEXT DEFAULT ''", "image_filename TEXT DEFAULT ''", "click_source TEXT DEFAULT ''"]:
             try:
                 conn.execute(f"ALTER TABLE link_clicks ADD COLUMN {col}")
             except Exception:
@@ -200,6 +201,27 @@ def init_db():
             conn.execute("ALTER TABLE bridge_visits ADD COLUMN country TEXT DEFAULT ''")
         except Exception:
             pass
+
+        # ── Deal Candidates Staging Table (approved via /hub Review Deals) ──
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS deal_candidates (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                code           TEXT UNIQUE NOT NULL,
+                target_url     TEXT NOT NULL,
+                anime_name     TEXT DEFAULT 'Anime',
+                title          TEXT DEFAULT 'Anime Merch',
+                category       TEXT DEFAULT '',
+                image_url      TEXT DEFAULT '',
+                last_price     REAL,
+                prev_price     REAL,
+                drop_pct       REAL DEFAULT 0,
+                price_currency TEXT DEFAULT 'INR',
+                source         TEXT DEFAULT 'instabox',
+                status         TEXT DEFAULT 'pending',
+                created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                decided_at     TIMESTAMP
+            )
+        """)
 
         # ── Stock Uploads Tracking Table ─────────────────────────────────────
         conn.execute("""
@@ -2772,9 +2794,9 @@ def get_tracked_link_data(code: str) -> dict:
     }
 
 
-def record_link_click(code: str, user_agent: str = "", referrer: str = "", merchant: str = "amazon", country: str = "") -> tuple[str, str, str]:
+def record_link_click(code: str, user_agent: str = "", referrer: str = "", merchant: str = "amazon", country: str = "", click_source: str = "") -> tuple[str, str, str]:
     """
-    Records a click for the given link code, merchant, and visitor country.
+    Records a click for the given link code, merchant, visitor country, and source.
     Automatically captures image attribution from tracked_links.
     Returns: (target_url, anime_name, title)
     """
@@ -2782,6 +2804,7 @@ def record_link_click(code: str, user_agent: str = "", referrer: str = "", merch
     from config import AMAZON_AFFILIATE_TAG
     tag = AMAZON_AFFILIATE_TAG or "animeasthet-20"
     country_code = (country or "").strip().upper()[:10]
+    src_clean = (click_source or "").strip().lower()[:16]
 
     with _get_conn() as conn:
         row = conn.execute("""
@@ -2792,12 +2815,20 @@ def record_link_click(code: str, user_agent: str = "", referrer: str = "", merch
             target_url, anime_name, title = row[0], row[1] or "Anime", row[2] or "Anime Merch"
             img_url = row[3] or ""
             img_filename = os.path.basename(img_url.rstrip("/")) if img_url else ""
-            conn.execute("""
-                INSERT INTO link_clicks
-                    (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (code, anime_name, title, user_agent[:255], referrer[:255], merchant[:50],
-                  country_code, img_url[:500], img_filename[:200]))
+            try:
+                conn.execute("""
+                    INSERT INTO link_clicks
+                        (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename, click_source)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (code, anime_name, title, user_agent[:255], referrer[:255], merchant[:50],
+                      country_code, img_url[:500], img_filename[:200], src_clean))
+            except Exception:
+                conn.execute("""
+                    INSERT INTO link_clicks
+                        (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (code, anime_name, title, user_agent[:255], referrer[:255], merchant[:50],
+                      country_code, img_url[:500], img_filename[:200]))
             conn.commit()
             return target_url, anime_name, title
 
@@ -2823,10 +2854,10 @@ def record_link_click(code: str, user_agent: str = "", referrer: str = "", merch
                 """, (code, direct_product_url, rec_anime, rec_title, rec_img[:500]))
                 conn.execute("""
                     INSERT INTO link_clicks
-                        (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        (code, anime_name, title, user_agent, referrer, merchant, country, image_url, image_filename, click_source)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (code, rec_anime, rec_title, user_agent[:255], referrer[:255], merchant[:50],
-                      country_code, rec_img[:500], rec_img_fn[:200]))
+                      country_code, rec_img[:500], rec_img_fn[:200], src_clean))
                 conn.commit()
             except Exception:
                 pass
@@ -2848,6 +2879,177 @@ def count_clicks_today() -> int:
             WHERE date(clicked_at, '+5 hours', '+30 minutes') = date('now', '+5 hours', '+30 minutes')
         """).fetchone()
         return row[0] if row else 0
+
+
+def get_clicks_24h_by_source() -> dict:
+    """Returns click counts over the last 24h grouped by click_source (cf, pin, tg, web)."""
+    out = {"cf": 0, "pin": 0, "tg": 0, "web": 0}
+    with _get_conn() as conn:
+        try:
+            rows = conn.execute(
+                """
+                SELECT LOWER(COALESCE(NULLIF(TRIM(click_source), ''), 'web')) AS src, COUNT(*)
+                FROM link_clicks
+                WHERE clicked_at >= datetime('now', '-24 hours')
+                GROUP BY src
+                """
+            ).fetchall()
+            for r in rows:
+                k = str(r[0] or "web").strip().lower()
+                if k not in out:
+                    k = "web"
+                out[k] += int(r[1] or 0)
+        except Exception:
+            pass
+    return out
+
+
+def upsert_deal_candidate(data: dict) -> bool:
+    """Insert or update a pending deal candidate staged for Telegram /hub approval."""
+    code = str(data.get("code") or "").strip()
+    target_url = str(data.get("target_url") or "").strip()
+    if not code or not target_url:
+        return False
+    anime_name = str(data.get("anime_name") or "Anime").strip()[:120]
+    title = str(data.get("title") or "Anime Merch").strip()[:220]
+    category = str(data.get("category") or "").strip().lower()[:40]
+    image_url = str(data.get("image_url") or "").strip()[:500]
+    last_price = float(data["last_price"]) if data.get("last_price") not in (None, "") else None
+    prev_price = float(data["prev_price"]) if data.get("prev_price") not in (None, "") else None
+    drop_pct = float(data.get("drop_pct") or 0.0)
+    if drop_pct <= 0 and prev_price and last_price and prev_price > last_price > 0:
+        drop_pct = round(((prev_price - last_price) / prev_price) * 100.0, 1)
+    price_currency = str(data.get("price_currency") or "INR").strip().upper()[:8]
+    source = str(data.get("source") or "instabox").strip()[:40]
+    with _get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO deal_candidates
+              (code, target_url, anime_name, title, category, image_url,
+               last_price, prev_price, drop_pct, price_currency, source, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            ON CONFLICT(code) DO UPDATE SET
+              target_url = excluded.target_url,
+              anime_name = excluded.anime_name,
+              title = excluded.title,
+              category = excluded.category,
+              image_url = excluded.image_url,
+              last_price = excluded.last_price,
+              prev_price = excluded.prev_price,
+              drop_pct = excluded.drop_pct,
+              price_currency = excluded.price_currency,
+              source = excluded.source
+            WHERE deal_candidates.status = 'pending'
+            """,
+            (
+                code, target_url, anime_name, title, category, image_url,
+                last_price, prev_price, drop_pct, price_currency, source,
+            ),
+        )
+        conn.commit()
+    return True
+
+
+def get_deal_candidate(code: str) -> dict | None:
+    """Fetch a single deal_candidates row by code."""
+    c = str(code or "").strip()
+    if not c:
+        return None
+    with _get_conn() as conn:
+        r = conn.execute(
+            "SELECT code, target_url, anime_name, title, category, image_url, "
+            "last_price, prev_price, drop_pct, price_currency, source, status, created_at, decided_at "
+            "FROM deal_candidates WHERE code = ?",
+            (c,),
+        ).fetchone()
+    if not r:
+        return None
+    return {
+        "code": r[0], "target_url": r[1], "anime_name": r[2], "title": r[3],
+        "category": r[4], "image_url": r[5], "last_price": r[6], "prev_price": r[7],
+        "drop_pct": float(r[8] or 0.0), "price_currency": r[9] or "INR",
+        "source": r[10] or "instabox", "status": r[11] or "pending",
+        "created_at": str(r[12] or ""), "decided_at": str(r[13] or ""),
+    }
+
+
+def list_pending_candidates(limit: int = 10) -> list[dict]:
+    """List pending deal candidates ordered newest first."""
+    lim = max(1, min(50, int(limit or 10)))
+    with _get_conn() as conn:
+        try:
+            rows = conn.execute(
+                "SELECT code, target_url, anime_name, title, category, image_url, "
+                "last_price, prev_price, drop_pct, price_currency, source, status, created_at "
+                "FROM deal_candidates WHERE status = 'pending' "
+                "ORDER BY id DESC LIMIT ?",
+                (lim,),
+            ).fetchall()
+        except Exception:
+            return []
+    return [
+        {
+            "code": r[0], "target_url": r[1], "anime_name": r[2], "title": r[3],
+            "category": r[4], "image_url": r[5], "last_price": r[6], "prev_price": r[7],
+            "drop_pct": float(r[8] or 0.0), "price_currency": r[9] or "INR",
+            "source": r[10] or "instabox", "status": r[11] or "pending",
+            "created_at": str(r[12] or ""),
+        }
+        for r in rows
+    ]
+
+
+def decide_deal_candidate(code: str, status: str) -> dict:
+    """Approve or skip a deal candidate. Approved items are safely inserted into tracked_links."""
+    c = str(code or "").strip()
+    st = str(status or "").strip().lower()
+    if st not in ("approved", "skipped", "rejected"):
+        return {"ok": False, "error": "invalid status"}
+    cand = get_deal_candidate(c)
+    if not cand:
+        return {"ok": False, "error": "candidate not found"}
+    with _get_conn() as conn:
+        if st == "approved":
+            is_drop = 1 if (cand["drop_pct"] >= 10.0) else 0
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO tracked_links
+                      (code, target_url, anime_name, title, image_url,
+                       last_price, prev_price, drop_pct, is_price_drop, price_currency)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(code) DO UPDATE SET
+                      target_url = excluded.target_url,
+                      anime_name = excluded.anime_name,
+                      title = excluded.title,
+                      image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE tracked_links.image_url END,
+                      last_price = excluded.last_price,
+                      prev_price = excluded.prev_price,
+                      drop_pct = excluded.drop_pct,
+                      is_price_drop = excluded.is_price_drop,
+                      price_currency = excluded.price_currency
+                    """,
+                    (
+                        cand["code"], cand["target_url"], cand["anime_name"], cand["title"],
+                        cand["image_url"], cand["last_price"], cand["prev_price"],
+                        cand["drop_pct"], is_drop, cand["price_currency"],
+                    ),
+                )
+            except Exception:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO tracked_links
+                      (code, target_url, anime_name, title, image_url)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (cand["code"], cand["target_url"], cand["anime_name"], cand["title"], cand["image_url"]),
+                )
+        conn.execute(
+            "UPDATE deal_candidates SET status = ?, decided_at = CURRENT_TIMESTAMP WHERE code = ?",
+            (st, c),
+        )
+        conn.commit()
+    return {"ok": True, "code": c, "status": st, "title": cand["title"]}
 
 
 def count_bridge_visits_today() -> int:

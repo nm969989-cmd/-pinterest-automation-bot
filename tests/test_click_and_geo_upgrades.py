@@ -309,6 +309,68 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertIn("Buy on Amazon India (₹)", body)
 
+    def test_r_ping_src_cf_returns_204(self):
+        in_item = {
+            "target_url": "https://www.amazon.in/dp/B09TEST123?tag=animeasthet06-21",
+            "anime_name": "Naruto",
+            "title": "Naruto Action Figure",
+            "image_url": "",
+        }
+        with patch("database.get_tracked_link_data", return_value=in_item), \
+             patch("database.record_link_click"), \
+             patch("database.count_clicks_today", return_value=1), \
+             patch("link_healer.resolve_or_heal_link", return_value=in_item["target_url"]), \
+             patch.object(config, "BRIDGE_MODE_ENABLED", True), \
+             patch.object(config, "CLICK_NOTIFICATION", False):
+            resp = self.client.get("/r/dp_B09TEST123?m=amazon_in&ping=1&src=cf", headers={"CF-IPCountry": "IN"})
+            self.assertEqual(resp.status_code, 204)
+            self.assertEqual(resp.get_data(), b"")
+
+    def test_api_platform_status_returns_200_without_secrets(self):
+        mock_conn = MagicMock()
+        cur = mock_conn.__enter__.return_value
+        cur.execute.return_value.fetchone.return_value = (15,)
+        with patch("database._get_conn", return_value=mock_conn), \
+             patch("database.get_clicks_24h_by_source", return_value={"cf": 4, "pin": 2, "tg": 1, "web": 0}):
+            resp = self.client.get("/api/platform_status")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertTrue(data["ok"])
+            self.assertIn("deals_total", data)
+            self.assertIn("pending_candidates", data)
+            self.assertIn("clicks_24h_by_source", data)
+            raw = str(data).lower()
+            self.assertNotIn("token", raw)
+            self.assertNotIn("secret", raw)
+            self.assertNotIn("api_key", raw)
+
+    def test_api_candidates_rejects_over_budget_and_excluded_codes(self):
+        with patch.object(keep_alive, "_check_sync_auth", return_value=(True, None)), \
+             patch("database.get_tracked_link_data", return_value=None):
+            r_over = self.client.post(
+                "/api/candidates",
+                json={
+                    "code": "dp_B0OVERBUDG",
+                    "target_url": "https://www.amazon.in/dp/B0OVERBUDG?tag=animeasthet06-21",
+                    "title": "Expensive Figure",
+                    "last_price": 3499,
+                    "price_currency": "INR",
+                },
+            )
+            self.assertEqual(r_over.status_code, 400)
+
+            r_excl = self.client.post(
+                "/api/candidates",
+                json={
+                    "code": "dp_B0FPJ1YNDR",
+                    "target_url": "https://www.amazon.in/dp/B0FPJ1YNDR?tag=animeasthet06-21",
+                    "title": "Excluded Kimono",
+                    "last_price": 999,
+                    "price_currency": "INR",
+                },
+            )
+            self.assertEqual(r_excl.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -307,6 +307,15 @@ def build_daily_digest_message(date_str: str = None) -> str:
     else:
         funnel_lines.append("  • Real Earnings: <i>Check Amazon Associates / EarnKaro / Involve Asia API</i>")
     funnel_lines.append(earnkaro_line)
+    try:
+        from database import get_clicks_24h_by_source
+        src24 = get_clicks_24h_by_source()
+        funnel_lines.append(
+            f"  • Click Sources (24h): CF Edge <b>{src24.get('cf', 0)}</b> · "
+            f"Pinterest <b>{src24.get('pin', 0)}</b> · Telegram <b>{src24.get('tg', 0)}</b>"
+        )
+    except Exception:
+        pass
     if today_countries_str:
         funnel_lines.append(f"  • Top Visitor Countries: <b>{today_countries_str}</b> 🌍")
     lines.extend(funnel_lines)

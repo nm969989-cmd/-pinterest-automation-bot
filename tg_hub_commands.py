@@ -35,6 +35,10 @@ def _build_hub_keyboard():
         ],
         [
             InlineKeyboardButton("⚡ Full Sync", callback_data="hub:full_sync"),
+            InlineKeyboardButton("🔗 Sync Check", callback_data="hub:sync_check"),
+        ],
+        [
+            InlineKeyboardButton("✅ Review Deals", callback_data="hub:review_deals"),
         ],
         [
             InlineKeyboardButton("📊 Revenue", callback_data="hub:revenue"),
@@ -217,6 +221,37 @@ def make_hub_callback_handler(is_admin_fn):
             res = await asyncio.to_thread(run_unified_pipeline, 150)
             out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
             await query.message.reply_text(f"⚡ Full Sync Complete:\n{out}")
+        elif action == "sync_check":
+            await query.message.reply_text("🔗 Checking Render, InstaBox, and Cloudflare Pages...")
+            txt = await asyncio.to_thread(_run_sync_check)
+            await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
+        elif action == "review_deals":
+            await _send_next_candidate_card(query.message)
+        elif action.startswith("cand_ok:"):
+            cand_code = action[8:].strip()
+            from database import decide_deal_candidate
+            res = await asyncio.to_thread(decide_deal_candidate, cand_code, "approved")
+            if res.get("ok"):
+                await query.message.reply_text(
+                    f"✅ Approved &amp; published <code>{_html.escape(cand_code)}</code> to tracked_links!\n"
+                    f"Run 🌐 Build Pages Hub or ⚡ Full Sync to push it live.",
+                    parse_mode="HTML",
+                )
+            else:
+                await query.message.reply_text(f"❌ Could not approve: {res.get('error', 'unknown')}")
+            await _send_next_candidate_card(query.message)
+        elif action.startswith("cand_skip:"):
+            cand_code = action[10:].strip()
+            from database import decide_deal_candidate
+            res = await asyncio.to_thread(decide_deal_candidate, cand_code, "skipped")
+            if res.get("ok"):
+                await query.message.reply_text(
+                    f"⏭️ Skipped candidate <code>{_html.escape(cand_code)}</code>.",
+                    parse_mode="HTML",
+                )
+            else:
+                await query.message.reply_text(f"❌ Could not skip: {res.get('error', 'unknown')}")
+            await _send_next_candidate_card(query.message)
         elif action == "in_deals":
             from instabox_bridge import run_in_fashion_finder
             res = await asyncio.to_thread(run_in_fashion_finder, 45)
@@ -271,3 +306,119 @@ def make_hub_callback_handler(is_admin_fn):
                 await query.message.reply_text(txt, disable_web_page_preview=True)
 
     return handle_hub_callback
+
+
+def _run_sync_check() -> str:
+    """Probe Render, InstaBox metadata, and Cloudflare Pages in parallel."""
+    from concurrent.futures import ThreadPoolExecutor
+    import re as _re
+    import requests
+    import config
+    from database import get_metadata
+
+    render_base = (getattr(config, "APP_BASE_URL", "") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
+    cf_base = "https://animanoizing.pages.dev"
+
+    def _get(url, allow_redirects=True):
+        try:
+            return requests.get(url, timeout=10, allow_redirects=allow_redirects)
+        except Exception as e:
+            return e
+
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        f_health = ex.submit(_get, f"{render_base}/health")
+        f_status = ex.submit(_get, f"{render_base}/api/platform_status")
+        f_cf_home = ex.submit(_get, f"{cf_base}/")
+        f_cf_r = ex.submit(_get, f"{cf_base}/r/dp_B0C3H8LDQR", False)
+        f_cf_sm = ex.submit(_get, f"{cf_base}/sitemap.xml")
+
+    r_health = f_health.result()
+    r_status = f_status.result()
+    r_cf_home = f_cf_home.result()
+    r_cf_r = f_cf_r.result()
+    r_cf_sm = f_cf_sm.result()
+
+    lines = ["🔗 <b>Platform Sync Check</b>", "━━━━━━━━━━━━━━━━━━━━"]
+    if not isinstance(r_health, Exception) and r_health.status_code == 200:
+        lines.append("🟢 Render <code>/health</code>: <b>200 OK</b>")
+    else:
+        detail = str(r_health) if isinstance(r_health, Exception) else f"HTTP {r_health.status_code}"
+        lines.append(f"🔴 Render <code>/health</code>: {_html.escape(detail)}")
+
+    if not isinstance(r_status, Exception) and r_status.status_code == 200:
+        try:
+            st = r_status.json()
+            c24 = st.get("clicks_24h_by_source") or {}
+            lines.append(
+                f"🟢 Render Status: <b>{st.get('deals_total', 0)}</b> deals · "
+                f"<b>{st.get('pending_candidates', 0)}</b> pending · "
+                f"24h CF:{c24.get('cf', 0)} PIN:{c24.get('pin', 0)} TG:{c24.get('tg', 0)}"
+            )
+        except Exception:
+            lines.append("🟡 Render <code>/api/platform_status</code>: invalid JSON")
+    else:
+        detail = str(r_status) if isinstance(r_status, Exception) else f"HTTP {r_status.status_code}"
+        lines.append(f"🟡 Render Status: {_html.escape(detail)}")
+
+    last_ib = get_metadata("last_static_hub_build_date", "") or "never"
+    lines.append(f"{'🟢' if last_ib != 'never' else '🟡'} InstaBox Last Hub Build: <b>{_html.escape(last_ib)}</b>")
+
+    if not isinstance(r_cf_home, Exception) and r_cf_home.status_code == 200:
+        lines.append("🟢 Cloudflare Pages <code>/</code>: <b>200 OK</b>")
+    else:
+        detail = str(r_cf_home) if isinstance(r_cf_home, Exception) else f"HTTP {r_cf_home.status_code}"
+        lines.append(f"🔴 Cloudflare Pages <code>/</code>: {_html.escape(detail)}")
+
+    if not isinstance(r_cf_r, Exception) and r_cf_r.status_code == 302:
+        loc = r_cf_r.headers.get("Location", "")
+        if "animeasthet06-21" in loc:
+            lines.append("🟢 Edge Redirect <code>/r/dp_B0C3H8LDQR</code>: <b>302 (IN tag OK)</b>")
+        else:
+            lines.append(f"🟡 Edge Redirect 302 missing IN tag: <code>{_html.escape(loc[:80])}</code>")
+    else:
+        detail = str(r_cf_r) if isinstance(r_cf_r, Exception) else f"HTTP {r_cf_r.status_code}"
+        lines.append(f"🔴 Edge Redirect <code>/r/</code>: {_html.escape(detail)}")
+
+    if not isinstance(r_cf_sm, Exception) and r_cf_sm.status_code == 200:
+        url_cnt = len(_re.findall(r"<loc>", r_cf_sm.text or ""))
+        lines.append(f"🟢 Sitemap <code>/sitemap.xml</code>: <b>{url_cnt}</b> URLs")
+    else:
+        detail = str(r_cf_sm) if isinstance(r_cf_sm, Exception) else f"HTTP {r_cf_sm.status_code}"
+        lines.append(f"🟡 Sitemap: {_html.escape(detail)}")
+
+    return "\n".join(lines)
+
+
+async def _send_next_candidate_card(message):
+    """Send the next pending deal candidate with one-tap approve/skip buttons."""
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    from database import list_pending_candidates
+    cands = await asyncio.to_thread(list_pending_candidates, 1)
+    if not cands:
+        await message.reply_text("✅ No pending deal candidates right now!")
+        return
+    c = cands[0]
+    code = str(c.get("code") or "")
+    price_str = (
+        f"{c.get('price_currency', 'INR')} {float(c['last_price']):,.0f}"
+        if c.get("last_price") not in (None, "")
+        else "Check live price"
+    )
+    mrp_str = (
+        f" (MRP {float(c['prev_price']):,.0f}, -{int(round(c.get('drop_pct') or 0))}%)"
+        if c.get("prev_price") and c.get("last_price") and float(c["prev_price"]) > float(c["last_price"])
+        else ""
+    )
+    text = (
+        f"🆕 <b>Pending Deal Candidate</b>\n"
+        f"• <b>{_html.escape(str(c.get('anime_name') or 'Anime'))}</b> — {_html.escape(str(c.get('title') or '')[:120])}\n"
+        f"• Category: <code>{_html.escape(str(c.get('category') or 'general'))}</code>\n"
+        f"• Price: <b>{_html.escape(price_str + mrp_str)}</b>\n"
+        f"• Code: <code>{_html.escape(code)}</code>\n"
+        f"• Link: {_html.escape(str(c.get('target_url') or ''))}"
+    )
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Publish", callback_data=f"hub:cand_ok:{code}"),
+        InlineKeyboardButton("❌ Skip", callback_data=f"hub:cand_skip:{code}"),
+    ]])
+    await message.reply_text(text, parse_mode="HTML", reply_markup=kb, disable_web_page_preview=True)

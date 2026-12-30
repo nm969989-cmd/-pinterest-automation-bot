@@ -266,6 +266,66 @@ def _step_optional_git_push() -> bool:
         return False
 
 
+def _step_backup_sync(base_url: str, sync_token: str) -> bool:
+    try:
+        try:
+            from backup_sync import run_backup_sync
+        except ImportError:
+            from instabox_worker.backup_sync import run_backup_sync
+        res = run_backup_sync(base_url=base_url, token=sync_token) or {}
+        return bool(res.get("ok"))
+    except Exception as e:
+        print(f"[WARN] backup_sync skipped: {e}")
+        return False
+
+
+def _step_anomaly_scan(base_url: str) -> int:
+    try:
+        try:
+            from anomaly_scanner import scan_anomalies
+        except ImportError:
+            from instabox_worker.anomaly_scanner import scan_anomalies
+        res = scan_anomalies(base_url) or {}
+        return len(res.get("issues") or [])
+    except Exception as e:
+        print(f"[WARN] anomaly_scanner skipped: {e}")
+        return 0
+
+
+def _step_redirect_guard(base_url: str) -> bool:
+    try:
+        try:
+            from redirect_guard import check_redirect_chain
+        except ImportError:
+            from instabox_worker.redirect_guard import check_redirect_chain
+        res = check_redirect_chain(base_url, "dp_B0C3H8LDQR", expected_tag="animeasthet06-21") or {}
+        ok = bool(res.get("ok"))
+        print(f"[{'OK' if ok else 'WARN'}] redirect_guard dp_B0C3H8LDQR ok={ok}")
+        return ok
+    except Exception as e:
+        print(f"[WARN] redirect_guard skipped: {e}")
+        return False
+
+
+def _step_probe_cloudflare_edge() -> bool:
+    edge_base = (os.environ.get("CF_PAGES_URL") or "https://animanoizing.pages.dev").strip().rstrip("/")
+    try:
+        home = requests.get(f"{edge_base}/", timeout=15)
+        home_ok = home.status_code == 200
+        redir = requests.get(f"{edge_base}/r/dp_B0C3H8LDQR", allow_redirects=False, timeout=15)
+        loc = (redir.headers.get("Location") or "")
+        redir_ok = redir.status_code == 302 and "animeasthet06-21" in loc
+        edge_ok = home_ok and redir_ok
+        print(
+            f"[{'OK' if edge_ok else 'WARN'}] cloudflare_edge home={home.status_code} "
+            f"r_status={redir.status_code} tag_ok={'animeasthet06-21' in loc}"
+        )
+        return edge_ok
+    except Exception as e:
+        print(f"[WARN] cloudflare_edge probe skipped: {e}")
+        return False
+
+
 def run_unified_pipeline() -> dict:
     base_url = _get_base_url()
     sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
@@ -279,6 +339,10 @@ def run_unified_pipeline() -> dict:
     trending_count = _step_anilist_sync()
     hub_res = _step_build_hub(base_url)
     pushed = _step_optional_git_push()
+    backup_ok = _step_backup_sync(base_url, sync_token)
+    anomalies = _step_anomaly_scan(base_url)
+    redirect_ok = _step_redirect_guard(base_url)
+    edge_ok = _step_probe_cloudflare_edge()
 
     deals_count = int(hub_res.get("items") or probe.get("deals_total") or 0)
     gallery_count = int(hub_res.get("gallery") or probe.get("gallery_total") or 0)
@@ -288,7 +352,8 @@ def run_unified_pipeline() -> dict:
         f"[SUMMARY] ok={ok} deals={deals_count} gallery={gallery_count} "
         f"broken_thumbs={broken_thumbs} dead_asins={dead_asins} oos_asins={oos_asins} "
         f"over_budget={over_budget} discovered={discovered} trending={trending_count} "
-        f"pushed={pushed} synced_at={synced_at}"
+        f"pushed={pushed} backup_ok={backup_ok} anomalies={anomalies} "
+        f"redirect_ok={redirect_ok} edge_ok={edge_ok} synced_at={synced_at}"
     )
     return {
         "ok": ok,
@@ -301,6 +366,10 @@ def run_unified_pipeline() -> dict:
         "discovered": discovered,
         "trending": trending_count,
         "pushed": pushed,
+        "backup_ok": backup_ok,
+        "anomalies": anomalies,
+        "redirect_ok": redirect_ok,
+        "edge_ok": edge_ok,
         "synced_at": synced_at,
     }
 
