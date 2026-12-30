@@ -563,4 +563,20 @@
     }
   });
   if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
+  try {
+    const qParam = (new URLSearchParams(window.location.search).get('q') || '').trim();
+    if (qParam && input) {
+      input.value = qParam;
+      apply();
+      const firstGrid = document.querySelector('.grid');
+      if (firstGrid) firstGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  } catch (e) {}
+  const btt = document.getElementById('bttBtn');
+  if (btt) {
+    window.addEventListener('scroll', () => {
+      btt.classList.toggle('show', window.scrollY > 500);
+    }, { passive: true });
+    btt.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  }
 })();

@@ -999,6 +999,31 @@ header.nav {
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ── Back-to-Top & Mobile Sticky Filter Bar ─────────────────────────────── */
+.btt-btn {
+  position: fixed; right: 18px; bottom: 20px; z-index: 90;
+  width: 42px; height: 42px; border-radius: 50%;
+  background: rgba(24, 24, 27, 0.92);
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  color: #e4e4e7; font-size: 1.1rem; font-weight: 700;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0; pointer-events: none; transform: translateY(10px);
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease), background 140ms var(--ease);
+}
+.btt-btn.show { opacity: 1; pointer-events: auto; transform: translateY(0); }
+.btt-btn:hover { background: rgba(99, 102, 241, 0.28); color: #fff; }
+@media (max-width: 720px) {
+  .tabs-bar {
+    position: sticky; top: 58px; z-index: 25;
+    padding: 8px 0;
+    background: rgba(9, 9, 11, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+}
+
 /* ── Footer ───────────────────────────────────────────────────────────────── */
 footer {
   margin-top: 56px; padding: 28px 0 40px;

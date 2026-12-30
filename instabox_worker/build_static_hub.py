@@ -1170,6 +1170,31 @@ header.nav {
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ── Back-to-Top & Mobile Sticky Filter Bar ─────────────────────────────── */
+.btt-btn {
+  position: fixed; right: 18px; bottom: 20px; z-index: 90;
+  width: 42px; height: 42px; border-radius: 50%;
+  background: rgba(24, 24, 27, 0.92);
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  color: #e4e4e7; font-size: 1.1rem; font-weight: 700;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0; pointer-events: none; transform: translateY(10px);
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease), background 140ms var(--ease);
+}
+.btt-btn.show { opacity: 1; pointer-events: auto; transform: translateY(0); }
+.btt-btn:hover { background: rgba(99, 102, 241, 0.28); color: #fff; }
+@media (max-width: 720px) {
+  .tabs-bar {
+    position: sticky; top: 58px; z-index: 25;
+    padding: 8px 0;
+    background: rgba(9, 9, 11, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+}
+
 /* ── Footer ───────────────────────────────────────────────────────────────── */
 footer {
   margin-top: 56px; padding: 28px 0 40px;
@@ -1759,6 +1784,22 @@ INTERACTIVE_JS = """
   });
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+  try {
+    const qParam = (new URLSearchParams(window.location.search).get('q') || '').trim();
+    if (qParam && input) {
+      input.value = qParam;
+      apply();
+      const firstGrid = document.querySelector('.grid');
+      if (firstGrid) firstGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  } catch (e) {}
+  const btt = document.getElementById('bttBtn');
+  if (btt) {
+    window.addEventListener('scroll', () => {
+      btt.classList.toggle('show', window.scrollY > 500);
+    }, { passive: true });
+    btt.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
   }
 })();
 </script>
@@ -2633,7 +2674,7 @@ def _page_shell(
   <div id="dealModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal">
       <button id="modalClose" class="modal-close" type="button" aria-label="Close preview">✕</button>
-      <div class="modal-media"><img id="modalImg" src="" alt=""></div>
+      <div class="modal-media"><img id="modalImg" src="" alt="Selected deal preview"></div>
       <div class="modal-body">
         <div class="card-meta"><span id="modalSeries" class="anime-tag"></span><span id="modalCat" class="stat-pill" style="padding:3px 8px;font-size:0.7rem;"></span></div>
         <h3 id="modalTitle" class="modal-title"></h3>
@@ -2656,7 +2697,7 @@ def _page_shell(
       <button id="lbClose" class="modal-close" type="button" aria-label="Close lightbox">✕</button>
       <div class="lightbox-media">
         <button id="lbPrev" class="lightbox-nav lightbox-prev" type="button" aria-label="Previous artwork">‹</button>
-        <img id="lbImg" src="" alt="">
+        <img id="lbImg" src="" alt="Selected 4K artwork">
         <button id="lbNext" class="lightbox-nav lightbox-next" type="button" aria-label="Next artwork">›</button>
       </div>
       <div class="lightbox-side">
@@ -2675,8 +2716,9 @@ def _page_shell(
       </div>
     </div>
   </div>
+  <button id="bttBtn" class="btt-btn" type="button" aria-label="Back to top">↑</button>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  {INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")}
+  <script src="{nav_prefix}app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian19'}" defer></script>
 </body>
 </html>
 """
@@ -3206,6 +3248,20 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     )
     (site_dir / "robots.txt").write_text(
         f"User-agent: *\nAllow: /\nDisallow: /r/\nDisallow: /api/\nSitemap: {s_base}/sitemap.xml\n",
+        encoding="utf-8",
+    )
+
+    # Keep external app.js, sw.js & 404.html in sync on every automated InstaBox rebuild
+    _js_body = re.sub(r"</?script>", "", INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")).strip() + "\n"
+    (site_dir / "app.js").write_text(_js_body, encoding="utf-8")
+    (site_dir / "sw.js").write_text(
+        f'const CACHE_NAME = "animanoizing-{css_ver}";\n'
+        f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/manifest.json"];\n'
+        'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
+        'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'
+        'self.addEventListener("fetch",e=>{const r=e.request;if(r.method!=="GET")return;const u=new URL(r.url);if(u.origin!==self.location.origin||u.pathname.startsWith("/r/")||u.pathname.startsWith("/api/"))return;'
+        'if(u.pathname.endsWith(".css")||u.pathname.endsWith(".js")||u.pathname.endsWith(".svg")||u.pathname.endsWith("manifest.json")){e.respondWith(caches.match(r).then(h=>h||fetch(r).then(res=>{if(res&&res.ok){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;})));return;}'
+        'if(r.mode==="navigate"||(r.headers.get("Accept")||"").includes("text/html")){e.respondWith(fetch(r).then(res=>{if(res&&res.ok){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;}).catch(()=>caches.match(r).then(h=>h||caches.match("/index.html")||caches.match("/404.html"))));}});\n',
         encoding="utf-8",
     )
 

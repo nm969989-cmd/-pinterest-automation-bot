@@ -151,9 +151,13 @@ def _post_raindrop(filename, title, description, link, original_image_url, image
         col_id = getattr(config, "RAINDROP_COLLECTION_ID", "")
         if not is_raindrop_posted(filename):
             time.sleep(random.uniform(0.5, 2))
-            # Authority Anchor: Bookmark points to the Pinterest Pin/Profile, with Bridge link in notes
+            # Authority Anchor: Bookmark points to the Pinterest Pin/Profile, with Website Hub + Bridge in notes
             bookmark_url = resolve_pinterest_url(pin_url) if pin_url else (link or resolve_pinterest_url())
-            note_desc = f"🖼️ 4K Wallpaper & Art Showcase: {link}\n🎌 Series: {anime_name}" if link else f"🎌 Series: {anime_name}"
+            try:
+                from backlink_waterfall import format_waterfall_caption
+                note_desc = format_waterfall_caption("raindrop", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=False)
+            except Exception:
+                note_desc = f"🖼️ 4K Wallpaper & Art Showcase: {link}\n🎌 Series: {anime_name}" if link else f"🎌 Series: {anime_name}"
             drop_ok = post_to_raindrop(image_url=original_image_url, title=title, description=note_desc, link=bookmark_url, image_path=image_path)
             if drop_ok:
                 mark_raindrop_posted(filename, title=title, image_url=original_image_url)
@@ -349,7 +353,7 @@ def _post_nostr(filename, title, description, link, public_img_url, is_stealth, 
         if not is_nostr_posted(filename):
             try:
                 from backlink_waterfall import format_waterfall_caption
-                nostr_desc = format_waterfall_caption("general", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=is_stealth)
+                nostr_desc = format_waterfall_caption("nostr", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=is_stealth)
             except Exception:
                 nostr_desc = description or title
             ok, note_url = post_to_nostr(
@@ -386,7 +390,13 @@ def _post_tumblr(filename, title, description, link, public_img_url, is_stealth,
         profile_url = f"https://www.tumblr.com/{blog.split('.')[0]}" if blog else "https://www.tumblr.com"
         if not is_tumblr_posted(filename):
             tags = [t for t in [anime_name, "anime", "animeart", "wallpaper", "4k", "aesthetic"] if t]
-            target_link = "" if is_stealth else (link or pin_url)
+            try:
+                from backlink_waterfall import resolve_website_hub_url, format_waterfall_caption
+                hub_url = resolve_website_hub_url(anime_name)
+                _ = format_waterfall_caption("tumblr", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=is_stealth)
+            except Exception:
+                hub_url = ""
+            target_link = "" if is_stealth else (hub_url or link or pin_url)
             res = post_to_tumblr(
                 image_url=public_img_url,
                 title=title,
@@ -424,7 +434,7 @@ def _post_diigo(filename, title, description, link, public_img_url, is_stealth, 
             target_url = link or pin_url or public_img_url
             try:
                 from backlink_waterfall import format_waterfall_caption
-                diigo_desc = format_waterfall_caption("general", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=is_stealth)
+                diigo_desc = format_waterfall_caption("diigo", title, description, bridge_url=link, pin_url=pin_url, anime_name=anime_name, is_stealth=is_stealth)
             except Exception:
                 diigo_desc = description or title
             tags = [t for t in [anime_name, "anime", "wallpaper", "4k", "aesthetic"] if t]

@@ -1,0 +1,182 @@
+"""
+routes_hub.py — Flask Blueprint for Public Hub Status, Monitoring & Candidate APIs
+===================================================================================
+Isolates the Pass 16–20 routes (/api/candidates, /api/site_event, /api/platform_status)
+away from legacy redirect/bridge routes in keep_alive.py for cleaner maintainability.
+"""
+
+import threading
+import time
+from flask import Blueprint, jsonify, request
+
+hub_bp = Blueprint("hub_bp", __name__)
+
+_SITE_EVENT_RATE_LOCK = threading.Lock()
+_SITE_EVENT_RATE: dict[str, list[float]] = {}
+
+_DEFAULT_EXCLUDED = {
+    "dp_B0FPJ1YNDR",
+    "dp_B0GPNQ2D7C",
+    "dp_B0C86793PS",
+    "dp_B0FFSJPWT8",
+}
+
+
+def register_hub_routes(app, check_sync_auth_fn, notify_admin_async_fn):
+    """Attach callbacks and register hub_bp onto the main Flask app once."""
+    hub_bp._check_sync_auth = check_sync_auth_fn
+    hub_bp._notify_admin_async = notify_admin_async_fn
+    if "hub_bp" not in app.blueprints:
+        app.register_blueprint(hub_bp)
+
+
+@hub_bp.route("/api/candidates", methods=["POST"])
+def api_candidates():
+    """
+    Token-protected endpoint to stage verified low-price Amazon /dp/ deal
+    candidates for one-tap Telegram /hub approval.
+    """
+    auth_fn = getattr(hub_bp, "_check_sync_auth", None)
+    if auth_fn is None:
+        return jsonify({"ok": False, "error": "auth unavailable"}), 500
+    ok, err_resp = auth_fn(request)
+    if not ok:
+        return err_resp
+
+    payload = request.get_json(silent=True) or {}
+    code = str(payload.get("code") or "").strip()
+    target_url = str(payload.get("target_url") or "").strip()
+    if not code or not target_url:
+        return jsonify({"ok": False, "error": "code and target_url are required"}), 400
+
+    try:
+        from lowprice_catalog import EXCLUDED_LEGACY_CODES
+    except Exception:
+        EXCLUDED_LEGACY_CODES = _DEFAULT_EXCLUDED
+
+    if code in EXCLUDED_LEGACY_CODES:
+        return jsonify({"ok": False, "error": "excluded legacy code"}), 400
+
+    low_url = target_url.lower()
+    if not (("amazon.in/dp/" in low_url or "amazon.com/dp/" in low_url) and target_url.startswith(("https://", "http://"))):
+        return jsonify({"ok": False, "error": "target_url must be a direct amazon.in/dp/ or amazon.com/dp/ URL"}), 400
+
+    price_cur = str(payload.get("price_currency") or "INR").strip().upper()
+    rates_inr = {"INR": 1.0, "USD": 93.70, "EUR": 99.45, "GBP": 118.50, "CAD": 68.50, "JPY": 0.62}
+    raw_price = payload.get("last_price")
+    if raw_price not in (None, ""):
+        try:
+            p_num = float(raw_price)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "invalid last_price"}), 400
+        est_inr = p_num * rates_inr.get(price_cur, 93.70)
+        if est_inr > 2500.0:
+            return jsonify({"ok": False, "error": f"over budget ({est_inr:.0f} INR > 2500 INR)"}), 400
+
+    try:
+        from database import _get_conn, upsert_deal_candidate
+        with _get_conn() as conn:
+            exists = conn.execute("SELECT 1 FROM tracked_links WHERE code = ?", (code,)).fetchone()
+        if exists:
+            return jsonify({"ok": False, "error": "code already exists in tracked_links"}), 409
+        saved = upsert_deal_candidate(payload)
+        if not saved:
+            return jsonify({"ok": False, "error": "failed to save candidate"}), 500
+        replaces_code = str(payload.get("replaces_code") or "").strip()
+        notify_fn = getattr(hub_bp, "_notify_admin_async", None)
+        if replaces_code and notify_fn:
+            _p_label = f"₹{float(raw_price):,.0f}" if raw_price not in (None, "") else "Live Price"
+            notify_fn(
+                f"⚠️ Replacement Ready for {replaces_code}\n"
+                f"• {str(payload.get('title') or code)[:90]}\n"
+                f"• Price: {_p_label}\n"
+                f"Tap /hub → ✅ Review Deals to approve or skip."
+            )
+        return jsonify({"ok": True, "code": code, "replaces_code": replaces_code, "status": "pending"}), 201
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@hub_bp.route("/api/site_event", methods=["POST"])
+def api_site_event():
+    """
+    Privacy-friendly anonymous website event intake (called by Cloudflare Pages /api/event).
+    Stores pageview, search, zero_search, buy_click, or oos_report with zero raw IP/PII.
+    Applies an in-memory per-visitor_key cap (30 events / 60s).
+    """
+    payload = request.get_json(silent=True) or {}
+    ev = str(payload.get("event_type") or "").strip().lower()
+    if ev not in ("pageview", "search", "zero_search", "buy_click", "oos_report"):
+        return "", 204
+    vkey = str(payload.get("visitor_key") or "").strip()[:16]
+    if vkey:
+        now_t = time.monotonic()
+        with _SITE_EVENT_RATE_LOCK:
+            bucket = [t for t in _SITE_EVENT_RATE.get(vkey, []) if now_t - t < 60.0]
+            if len(bucket) >= 30:
+                return "", 204
+            bucket.append(now_t)
+            _SITE_EVENT_RATE[vkey] = bucket
+            if len(_SITE_EVENT_RATE) > 2000:
+                stale = [k for k, v in _SITE_EVENT_RATE.items() if not v or now_t - v[-1] >= 60.0]
+                for k in stale[:1000]:
+                    _SITE_EVENT_RATE.pop(k, None)
+    try:
+        from database import record_site_event
+        record_site_event(
+            event_type=ev,
+            path=str(payload.get("path") or "")[:160],
+            query=str(payload.get("query") or "")[:80],
+            code=str(payload.get("code") or "")[:64],
+            country=str(payload.get("country") or "")[:8],
+            visitor_key=vkey,
+        )
+    except Exception:
+        pass
+    return "", 204
+
+
+@hub_bp.route("/api/platform_status", methods=["GET"])
+def api_platform_status():
+    """
+    Public read-only non-sensitive platform health counts (zero tokens/secrets/PII).
+    """
+    deals_total = 0
+    deal_codes = []
+    pending_candidates = 0
+    last_click_at = ""
+    clicks_24h = {"cf": 0, "pin": 0, "tg": 0, "web": 0}
+    monitoring_24h = {}
+    try:
+        from database import _get_conn, get_clicks_24h_by_source, get_site_monitoring_stats
+        with _get_conn() as conn:
+            r_deals = conn.execute(
+                "SELECT code FROM tracked_links WHERE target_url IS NOT NULL AND target_url != ''"
+            ).fetchall()
+            deal_codes = [str(r[0]) for r in r_deals if r and r[0]]
+            deals_total = len(deal_codes)
+            try:
+                r_pend = conn.execute(
+                    "SELECT COUNT(*) FROM deal_candidates WHERE status = 'pending'"
+                ).fetchone()
+                pending_candidates = int(r_pend[0]) if r_pend else 0
+            except Exception:
+                pending_candidates = 0
+            try:
+                r_lc = conn.execute("SELECT MAX(clicked_at) FROM link_clicks").fetchone()
+                last_click_at = str(r_lc[0] or "") if r_lc else ""
+            except Exception:
+                last_click_at = ""
+        clicks_24h = get_clicks_24h_by_source()
+        monitoring_24h = get_site_monitoring_stats(24)
+    except Exception:
+        pass
+    return jsonify({
+        "ok": True,
+        "deals_total": deals_total,
+        "deal_codes": deal_codes[:200],
+        "pending_candidates": pending_candidates,
+        "last_click_at": last_click_at,
+        "clicks_24h_by_source": clicks_24h,
+        "monitoring_24h": monitoring_24h,
+    }), 200
