@@ -34,8 +34,8 @@ from circuit_breaker import is_cooling_down, trip_breaker
 logger = get_logger(__name__)
 
 # Maximum workers for parallel crossposting.
-# 14 platforms — one thread each. Bounded to avoid overwhelming the network.
-_MAX_CROSSPOST_WORKERS = 14
+# 15 platforms — one thread each. Bounded to avoid overwhelming the network.
+_MAX_CROSSPOST_WORKERS = 15
 
 
 
@@ -369,6 +369,46 @@ def _post_nostr(filename, title, description, link, public_img_url, is_stealth, 
         return False, ""
 
 
+def _post_tumblr(filename, title, description, link, public_img_url, is_stealth, config, pin_url="", anime_name=""):
+    """Post NPF photo + clickable link block to Tumblr — returns (ok, url)."""
+    if not getattr(config, "TUMBLR_ENABLED", False):
+        return None, ""
+    results = {}
+    if not _check_breaker("tumblr", results):
+        return results.get("tumblr_ok"), results.get("tumblr_url", "")
+    try:
+        from tumblr_uploader import post_to_tumblr, get_tumblr_status
+        from database import mark_tumblr_posted, is_tumblr_posted
+        st = get_tumblr_status()
+        if not st.get("configured"):
+            return None, ""
+        blog = st.get("blog", "")
+        profile_url = f"https://www.tumblr.com/{blog.split('.')[0]}" if blog else "https://www.tumblr.com"
+        if not is_tumblr_posted(filename):
+            tags = [t for t in [anime_name, "anime", "animeart", "wallpaper", "4k", "aesthetic"] if t]
+            target_link = "" if is_stealth else (link or pin_url)
+            res = post_to_tumblr(
+                image_url=public_img_url,
+                title=title,
+                link_url=target_link,
+                tags=tags,
+            )
+            if res.get("ok"):
+                post_id = res.get("post_id", "")
+                post_url = f"{profile_url}/{post_id}" if (post_id and blog) else profile_url
+                mark_tumblr_posted(filename, post_url=post_url, title=title, image_url=public_img_url)
+                return True, post_url
+            err = res.get("error", "")
+            if err:
+                _handle_platform_error("tumblr", err)
+            return False, profile_url
+        return True, profile_url
+    except Exception as e:
+        logger.warning(f"[Crosspost] Tumblr error: {e}")
+        _handle_platform_error("tumblr", e)
+        return False, ""
+
+
 def _post_diigo(filename, title, description, link, public_img_url, is_stealth, config, pin_url="", anime_name=""):
     """Post bookmark to Diigo — returns (ok, url)."""
     if not getattr(config, "DIIGO_ENABLED", False):
@@ -604,6 +644,7 @@ def dispatch_all_crossposts(pin: dict, image_path: str, pin_url: str = "") -> di
         "imgpile_ok": None,   "imgpile_url": "",
         "nostr_ok": None,     "nostr_url": "",
         "diigo_ok": None,     "diigo_url": "",
+        "tumblr_ok": None,    "tumblr_url": "",
     }
 
 
@@ -643,6 +684,8 @@ def dispatch_all_crossposts(pin: dict, image_path: str, pin_url: str = "") -> di
         platform_tasks["nostr"] = lambda: _post_nostr(filename, title, description, link, public_img_url, is_stealth, config, pin_url=resolved_pin_url, anime_name=anime_name)
     if getattr(config, "DIIGO_ENABLED", False):
         platform_tasks["diigo"] = lambda: _post_diigo(filename, title, description, link, public_img_url, is_stealth, config, pin_url=resolved_pin_url, anime_name=anime_name)
+    if getattr(config, "TUMBLR_ENABLED", False):
+        platform_tasks["tumblr"] = lambda: _post_tumblr(filename, title, description, link, public_img_url, is_stealth, config, pin_url=resolved_pin_url, anime_name=anime_name)
 
 
     timed_out = False

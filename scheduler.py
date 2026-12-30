@@ -1026,6 +1026,43 @@ class PinScheduler:
                         )
                         self._instabox_smoke_thread.start()
 
+                    # Daily InstaBox Static Anime Deals Hub Rebuild (06:15–06:25 IST, deduplicated)
+                    _ihb = getattr(self, "_instabox_hub_thread", None)
+                    try:
+                        _last_hb_try = float(get_metadata("last_static_hub_build_try_ts", "0") or 0)
+                    except ValueError:
+                        _last_hb_try = 0.0
+                    if (
+                        ist_dt.hour == 6
+                        and 15 <= ist_dt.minute < 25
+                        and get_metadata("last_static_hub_build_date", "") != _today_ib
+                        and (now_ts_loop - _last_hb_try) >= 300.0
+                        and not (_ihb and _ihb.is_alive())
+                    ):
+                        set_metadata("last_static_hub_build_try_ts", str(now_ts_loop))
+
+                        def _daily_ib_hub_build(_day=_today_ib):
+                            try:
+                                from instabox_bridge import run_build_static_hub
+                                from telegram_bot import notify_admin
+                                res = run_build_static_hub(timeout_sec=60)
+                                if res.get("ok"):
+                                    set_metadata("last_static_hub_build_date", _day)
+                                    logger.info(f"[InstaBox StaticHub] {_day} rebuild OK")
+                                elif get_metadata("last_static_hub_build_alert_date", "") != _day:
+                                    set_metadata("last_static_hub_build_alert_date", _day)
+                                    notify_admin(
+                                        f"⚠️ Static Hub rebuild failed ({_day}):\n"
+                                        f"{(res.get('stdout') or res.get('error') or '')[:800]}"
+                                    )
+                            except Exception as _he:
+                                logger.warning(f"[InstaBox StaticHub] Failed: {_he}")
+
+                        self._instabox_hub_thread = threading.Thread(
+                            target=_daily_ib_hub_build, daemon=True, name="DailyInstaBoxStaticHub"
+                        )
+                        self._instabox_hub_thread.start()
+
                     # One-time notification when Involve Asia API credentials become live (6h cooldown)
                     _ia_t = getattr(self, "_ia_thread", None)
                     try:

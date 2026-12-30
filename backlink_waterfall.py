@@ -201,7 +201,7 @@ def record_waterfall_backlinks(
     platform_keys = [
         "bluesky", "mastodon", "raindrop", "arena",
         "pixelfed", "wallhaven", "freeimage", "imghippo", "deviantart",
-        "imgbb", "imagekit", "imgpile", "nostr", "diigo",
+        "imgbb", "imagekit", "imgpile", "nostr", "diigo", "tumblr",
     ]
 
     for plat in platform_keys:
