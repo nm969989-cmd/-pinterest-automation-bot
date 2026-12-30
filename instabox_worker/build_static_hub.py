@@ -733,7 +733,18 @@ header.nav {
 }
 .card-actions {
   margin-top: auto; padding-top: 6px;
-  display: flex; gap: 8px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.card-actions .cta { flex: 1 0 100%; order: -1; width: 100%; padding: 9px 12px; font-size: 0.82rem; }
+.card-actions .btn-ghost { flex: 1 1 auto; text-align: center; padding: 7px 10px; font-size: 0.78rem; }
+.card-actions .wa-btn { flex: 0 0 auto; padding: 7px 12px; }
+.fact-pill {
+  display: inline-flex; align-items: center; width: fit-content;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  color: #c7d2fe; font-size: 0.68rem; font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .btn-ghost {
   padding: 8px 11px; border-radius: var(--radius);
@@ -2255,6 +2266,11 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "") -> str:
     )
     wa_text = urllib.parse.quote(f"{title} — {DEFAULT_SITE_BASE}/r/{code}", safe="")
     wa_btn = f'<a class="wa-btn" href="https://wa.me/?text={wa_text}" target="_blank" rel="noopener noreferrer" aria-label="Share on WhatsApp" title="Share on WhatsApp">↗</a>'
+    fact_badge = _extract_micro_badge(title)
+    fact_html = (
+        f'<span class="fact-pill">{_html.escape(fact_badge)}</span>'
+        if fact_badge and fact_badge != "Curated Pick" else ""
+    )
 
     return (
         f'<article class="card" data-code="{safe_code}" data-search="{search_blob}" data-cat="{cat}" '
@@ -2270,6 +2286,7 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "") -> str:
         f'<div class="card-body">'
         f'<div class="card-meta"><span class="anime-tag">{safe_anime}</span>{price_html}</div>'
         f'<h3 class="card-title">{safe_title}</h3>'
+        f'{fact_html}'
         f'{fk_html}'
         f'<div class="card-actions">'
         f'<button type="button" class="btn-ghost js-quick-view">Quick View</button>'
@@ -2994,7 +3011,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         p_cards = "\n".join(_render_card(x, r_base, nav_prefix="../") for x in p_items) or f'<div class="empty">No {_html.escape(page_h1)} listed yet — browse <a href="index.html" style="color:#a5b4fc;">all deals</a>.</div>'
         p_faqs = [
             (f"Are {page_h1} available with Cash on Delivery (COD) in India?", "Yes — eligible Amazon India listings support COD, UPI, and bank card offers at checkout."),
-            (f"Are these real prices on {page_h1}?", "Yes — we display live tracked prices and real strikethrough MRP savings only when MRP exceeds the current price."),
+            (f"Are these real prices on Amazon India?", "Yes — we display live tracked prices and real strikethrough MRP savings only when MRP exceeds the current price."),
             ("Do you charge any extra fee or show popup ads?", "No — this hub is 100% ad-free and clicking a deal opens the retailer directly at no extra cost."),
         ]
         budget_block = _budget_chips_html() if len(p_items) > 4 else ""

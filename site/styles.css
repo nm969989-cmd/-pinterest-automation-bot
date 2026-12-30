@@ -565,7 +565,18 @@ header.nav {
 }
 .card-actions {
   margin-top: auto; padding-top: 6px;
-  display: flex; gap: 8px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.card-actions .cta { flex: 1 0 100%; order: -1; width: 100%; padding: 9px 12px; font-size: 0.82rem; }
+.card-actions .btn-ghost { flex: 1 1 auto; text-align: center; padding: 7px 10px; font-size: 0.78rem; }
+.card-actions .wa-btn { flex: 0 0 auto; padding: 7px 12px; }
+.fact-pill {
+  display: inline-flex; align-items: center; width: fit-content;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  color: #c7d2fe; font-size: 0.68rem; font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .btn-ghost {
   padding: 8px 11px; border-radius: var(--radius);
