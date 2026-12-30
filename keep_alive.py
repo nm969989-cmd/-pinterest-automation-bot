@@ -948,6 +948,8 @@ def bridge_page(code):
         usd_to_inr = float(os.getenv("USD_TO_INR_RATE", "93.70"))
     except ValueError:
         usd_to_inr = 93.70
+    eur_to_inr = 99.45
+    eur_to_usd = 1.06
 
     default_cur = "INR" if is_india else "USD"
     if stored_price is not None:
@@ -958,6 +960,10 @@ def bridge_page(code):
             inr_est = stored_price * usd_to_inr
             price_main_html = f"~₹{inr_est:,.0f}"
             price_sub_html = f"${stored_price:,.2f} USD · Approx. live rate"
+        elif is_india and stored_cur == "EUR":
+            inr_est = stored_price * eur_to_inr
+            price_main_html = f"~₹{inr_est:,.0f}"
+            price_sub_html = f"€{stored_price:,.2f} EUR · Approx. live rate"
         else:
             sym = {"USD": "$", "EUR": "€", "GBP": "£", "CAD": "CA$", "JPY": "¥"}.get(stored_cur, f"{stored_cur} ")
             price_main_html = f"{sym}{stored_price:,.2f}"
@@ -1417,7 +1423,10 @@ def bridge_page(code):
   <footer>Animanoizing · Anime Art &amp; Merch Community</footer>
   <script>
     (function() {{
-      var rate = {usd_to_inr:.4f};
+      var rateUsdInr = {usd_to_inr:.4f};
+      var ratesToInr = {{USD: rateUsdInr, EUR: {eur_to_inr:.2f}, GBP: 118.50, CAD: 68.50, JPY: 0.62}};
+      var ratesToUsd = {{USD: 1.0, EUR: {eur_to_usd:.2f}, GBP: 1.26, CAD: 0.73, JPY: 0.0066}};
+      var syms = {{USD:'$',EUR:'€',GBP:'£',CAD:'CA$',JPY:'¥'}};
       var box = document.getElementById('priceBox');
       var mainEl = document.getElementById('priceMain');
       var subEl = document.getElementById('priceSub');
@@ -1428,17 +1437,21 @@ def bridge_page(code):
         var num = parseFloat(box.getAttribute('data-price-num') || '0');
         var stored = (box.getAttribute('data-price-cur') || 'USD').toUpperCase();
         if (!(num > 0)) return;
+        var sym = syms[stored] || (stored + ' ');
         if (stored === 'INR') {{
           mainEl.textContent = '₹' + Math.round(num).toLocaleString('en-IN');
           subEl.textContent = 'Verified India store price';
           return;
         }}
-        if (cur === 'INR' && stored === 'USD') {{
-          var inr = Math.round(num * rate);
+        if (cur === 'INR' && ratesToInr[stored]) {{
+          var inr = Math.round(num * ratesToInr[stored]);
           mainEl.textContent = '~₹' + inr.toLocaleString('en-IN');
-          subEl.textContent = '$' + num.toFixed(2) + ' USD · Approx. live rate';
+          subEl.textContent = sym + num.toFixed(2) + ' ' + stored + ' · Approx. live rate';
+        }} else if (cur === 'USD' && stored !== 'USD' && ratesToUsd[stored]) {{
+          var usd = num * ratesToUsd[stored];
+          mainEl.textContent = '~$' + usd.toFixed(2);
+          subEl.textContent = sym + num.toFixed(2) + ' ' + stored + ' · Approx. live rate';
         }} else {{
-          var sym = {{USD:'$',EUR:'€',GBP:'£',CAD:'CA$',JPY:'¥'}}[stored] || (stored + ' ');
           mainEl.textContent = sym + num.toFixed(2);
           subEl.textContent = 'Last verified ' + stored + ' price';
         }}
@@ -1452,7 +1465,12 @@ def bridge_page(code):
       }});
       try {{
         var saved = localStorage.getItem('anim_cur');
-        if (saved === 'INR' || saved === 'USD') applyCur(saved);
+        if (saved === 'INR' || saved === 'USD') {{
+          applyCur(saved);
+        }} else {{
+          var tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+          if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta') applyCur('INR');
+        }}
       }} catch(e) {{}}
     }})();
   </script>
