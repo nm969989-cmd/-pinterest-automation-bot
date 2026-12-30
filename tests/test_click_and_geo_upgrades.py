@@ -210,6 +210,43 @@ class TestBridgeObsidianAndTrackedLinks(unittest.TestCase):
             self.assertEqual(item["drop_pct"], 22.5)
             self.assertTrue(item["is_lowest_30d"])
 
+    def test_api_public_gallery_filters_telegram_dedupes_and_sets_headers(self):
+        def _fake_exec(sql):
+            res = MagicMock()
+            if "FROM imagekit_posts" in sql:
+                res.fetchall.return_value = [
+                    ("Gojo Art", "", "https://ik.imagekit.io/demo/gojo.jpg", "https://ik.imagekit.io/demo/gojo.jpg", "2026-12-30T10:00:00Z"),
+                    ("Bad TG", "", "https://api.telegram.org/file/bot123/secret.jpg", "https://api.telegram.org/file/bot123/secret.jpg", "2026-12-30T11:00:00Z"),
+                ]
+            elif "FROM imgbb_posts" in sql:
+                res.fetchall.return_value = [
+                    ("Gojo Art", "", "https://ik.imagekit.io/demo/gojo.jpg", "https://ibb.co/gojo123", "2026-12-30T09:00:00Z"),
+                ]
+            elif "FROM tracked_links" in sql:
+                res.fetchall.return_value = [
+                    ("Gojo Figure", "Jujutsu Kaisen", "https://ik.imagekit.io/demo/gojo.jpg", "dp_GOJO123456", "2026-12-30T08:00:00Z"),
+                ]
+            else:
+                res.fetchall.return_value = []
+            return res
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__.return_value.execute.side_effect = _fake_exec
+        with patch("database._get_conn", return_value=mock_conn):
+            resp = self.client.get("/api/public_gallery?limit=10&offset=0")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
+            self.assertIn("max-age=300", resp.headers.get("Cache-Control", ""))
+            data = resp.get_json()
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["total"], 1)
+            item = data["items"][0]
+            self.assertEqual(item["anime_name"], "Jujutsu Kaisen")
+            self.assertIn("/r/dp_GOJO123456", item["merch_url"])
+            labels = {s["label"] for s in item["sources"]}
+            self.assertEqual(labels, {"ImageKit CDN", "ImgBB CDN", "Product Page"})
+            self.assertNotIn("api.telegram.org", str(data))
+
 
 if __name__ == "__main__":
     unittest.main()

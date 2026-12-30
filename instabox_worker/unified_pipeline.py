@@ -1,0 +1,229 @@
+"""
+unified_pipeline.py — Atomic Render + InstaBox + Static Hub Sync Pipeline
+=========================================================================
+Runs in sequence with graceful per-step error isolation:
+  1. Probe Render /health, /api/tracked_links, and /api/public_gallery (counts)
+  2. Run thumbnail_sweep.py (if present) and anilist_sync.py (if present)
+  3. Run build_static_hub.py combining Low-Price Deals + 4K Art Gallery into site/
+  4. Print compact summary + [SUMMARY] ok=... deals=... gallery=... broken_thumbs=...
+  5. Optional auto-commit/push site/ ONLY when GITHUB_SYNC_TOKEN is set (never logged)
+"""
+
+import datetime
+import os
+import subprocess
+import sys
+from pathlib import Path
+import requests
+
+DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
+WORKER_DIR = Path(__file__).resolve().parent
+REPO_ROOT = WORKER_DIR.parent
+
+
+def _get_base_url() -> str:
+    return (
+        os.environ.get("RENDER_BASE_URL")
+        or os.environ.get("APP_BASE_URL")
+        or DEFAULT_BASE
+    ).strip().rstrip("/")
+
+
+def _step_probe_render(base_url: str, sync_token: str) -> dict:
+    info = {
+        "health_ok": False,
+        "deals_total": 0,
+        "gallery_total": 0,
+    }
+    try:
+        r = requests.get(f"{base_url}/health", timeout=15)
+        info["health_ok"] = bool(r.ok and (r.json() or {}).get("status") == "ok")
+        print(f"[{'OK' if info['health_ok'] else 'WARN'}] /health HTTP {r.status_code}")
+    except Exception as e:
+        print(f"[WARN] /health check failed: {e}")
+
+    if sync_token:
+        try:
+            r = requests.get(
+                f"{base_url}/api/tracked_links?limit=1&offset=0",
+                headers={
+                    "Authorization": f"Bearer {sync_token}",
+                    "X-Sync-Token": sync_token,
+                    "Accept": "application/json",
+                },
+                timeout=15,
+            )
+            if r.ok:
+                data = r.json() if isinstance(r.json(), dict) else {}
+                info["deals_total"] = int(data.get("total") or 0)
+                print(f"[OK] /api/tracked_links total={info['deals_total']}")
+            else:
+                print(f"[WARN] /api/tracked_links HTTP {r.status_code}")
+        except Exception as e:
+            print(f"[WARN] /api/tracked_links check failed: {e}")
+    else:
+        print("[WARN] SYNC_API_TOKEN unset — skipping authenticated tracked_links count")
+
+    try:
+        r = requests.get(f"{base_url}/api/public_gallery?limit=1&offset=0", timeout=15)
+        if r.ok:
+            data = r.json()
+            if isinstance(data, dict):
+                info["gallery_total"] = int(data.get("total") or 0)
+            print(f"[OK] /api/public_gallery total={info['gallery_total']}")
+        else:
+            print(f"[WARN] /api/public_gallery HTTP {r.status_code}")
+    except Exception as e:
+        print(f"[WARN] /api/public_gallery check failed: {e}")
+
+    return info
+
+
+def _step_thumbnail_sweep(base_url: str) -> int:
+    try:
+        try:
+            from thumbnail_sweep import run_thumbnail_sweep
+        except ImportError:
+            from instabox_worker.thumbnail_sweep import run_thumbnail_sweep
+        res = run_thumbnail_sweep(base_url)
+        broken = res.get("broken") or []
+        return len(broken)
+    except Exception as e:
+        print(f"[WARN] thumbnail_sweep skipped: {e}")
+        return 0
+
+
+def _step_anilist_sync() -> int:
+    try:
+        try:
+            from anilist_sync import save_trending_cache
+        except ImportError:
+            from instabox_worker.anilist_sync import save_trending_cache
+        res = save_trending_cache()
+        return len(res.get("titles") or [])
+    except Exception as e:
+        print(f"[WARN] anilist_sync skipped: {e}")
+        return 0
+
+
+def _step_build_hub(base_url: str) -> dict:
+    try:
+        try:
+            from build_static_hub import build_static_hub
+        except ImportError:
+            from instabox_worker.build_static_hub import build_static_hub
+        return build_static_hub(render_base=base_url) or {}
+    except Exception as e:
+        print(f"[WARN] build_static_hub failed: {e}")
+        return {"ok": False, "error": str(e)}
+
+
+def _step_optional_git_push() -> bool:
+    token = (os.environ.get("GITHUB_SYNC_TOKEN") or "").strip()
+    if not token:
+        return False
+
+    repo_url = (os.environ.get("GITHUB_SYNC_REPO") or "").strip()
+    try:
+        # Stage only site/
+        subprocess.run(
+            ["git", "add", "site/"],
+            cwd=str(REPO_ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        diff_res = subprocess.run(
+            ["git", "diff", "--cached", "--quiet", "--", "site/"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            timeout=15,
+        )
+        if diff_res.returncode == 0:
+            print("[OK] site/ unchanged — no commit needed")
+            return True
+
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        subprocess.run(
+            ["git", "commit", "-m", f"Auto-sync static hub ({stamp})"],
+            cwd=str(REPO_ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
+        # Resolve push target without ever printing/logging the token
+        if not repo_url:
+            rem = subprocess.run(
+                ["git", "remote", "get-url", "origin"],
+                cwd=str(REPO_ROOT),
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            origin_url = (rem.stdout or "").strip()
+            if origin_url.startswith("https://"):
+                repo_url = origin_url
+        if repo_url.startswith("https://"):
+            bare = repo_url[len("https://"):]
+            if "@" in bare:
+                bare = bare.split("@", 1)[1]
+            auth_url = f"https://x-access-token:{token}@{bare}"
+            push_res = subprocess.run(
+                ["git", "push", auth_url, "HEAD:master"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            if push_res.returncode == 0:
+                print("[OK] Pushed updated site/ to remote")
+                return True
+            print(f"[WARN] git push failed (exit {push_res.returncode})")
+            return False
+        print("[WARN] GITHUB_SYNC_TOKEN set but no HTTPS remote URL available")
+        return False
+    except Exception as e:
+        err_safe = str(e).replace(token, "***")
+        print(f"[WARN] Optional git sync skipped: {err_safe}")
+        return False
+
+
+def run_unified_pipeline() -> dict:
+    base_url = _get_base_url()
+    sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+    synced_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    print(f"[INFO] Starting unified pipeline against {base_url} at {synced_at}")
+    probe = _step_probe_render(base_url, sync_token)
+    broken_thumbs = _step_thumbnail_sweep(base_url)
+    trending_count = _step_anilist_sync()
+    hub_res = _step_build_hub(base_url)
+    pushed = _step_optional_git_push()
+
+    deals_count = int(hub_res.get("items") or probe.get("deals_total") or 0)
+    gallery_count = int(hub_res.get("gallery") or probe.get("gallery_total") or 0)
+    ok = bool(probe.get("health_ok")) and bool(hub_res.get("ok", True))
+
+    print(
+        f"[SUMMARY] ok={ok} deals={deals_count} gallery={gallery_count} "
+        f"broken_thumbs={broken_thumbs} trending={trending_count} "
+        f"pushed={pushed} synced_at={synced_at}"
+    )
+    return {
+        "ok": ok,
+        "deals": deals_count,
+        "gallery": gallery_count,
+        "broken_thumbs": broken_thumbs,
+        "trending": trending_count,
+        "pushed": pushed,
+        "synced_at": synced_at,
+    }
+
+
+if __name__ == "__main__":
+    result = run_unified_pipeline()
+    sys.exit(0 if result.get("ok") else 1)

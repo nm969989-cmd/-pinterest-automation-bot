@@ -793,11 +793,202 @@ header.nav {
   font-size: 0.82rem; color: var(--muted);
 }
 
+/* ── 4K Anime Gallery & Collected Images ─────────────────────────────────── */
+.gallery-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin: 12px 0 18px;
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 1120px) { .gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; } }
+@media (max-width: 720px) { .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+.gallery-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  transition: transform 180ms var(--ease), border-color 180ms var(--ease);
+}
+.gallery-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(139, 92, 246, 0.55);
+}
+.gallery-tile img {
+  width: 100%; height: 100%;
+  object-fit: cover; display: block;
+  transition: transform 260ms var(--ease);
+}
+.gallery-tile:hover img { transform: scale(1.04); }
+.gallery-badge {
+  position: absolute; top: 10px; left: 10px; z-index: 2;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(9, 9, 11, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+  color: #e4e4e7; font-size: 0.68rem; font-weight: 700;
+  letter-spacing: 0.03em; text-transform: uppercase;
+  max-width: calc(100% - 54px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gallery-saved-dot {
+  position: absolute; top: 10px; right: 10px; z-index: 2;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: rgba(244, 63, 94, 0.92);
+  border: 1px solid rgba(251, 113, 133, 0.8);
+  color: #fff; font-size: 0.82rem; line-height: 1;
+  display: none; align-items: center; justify-content: center;
+}
+.gallery-tile.is-saved .gallery-saved-dot { display: inline-flex; }
+.gallery-overlay {
+  position: absolute; inset: auto 0 0 0; z-index: 2;
+  padding: 28px 12px 12px;
+  background: linear-gradient(180deg, transparent 0%, rgba(9, 9, 11, 0.88) 72%, rgba(9, 9, 11, 0.96) 100%);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.gallery-series {
+  font-size: 0.68rem; font-weight: 700; color: #a5b4fc;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.gallery-title {
+  font-size: 0.84rem; font-weight: 600; color: var(--text); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ── Lightbox Viewer ─────────────────────────────────────────────────────── */
+.lightbox-backdrop {
+  position: fixed; inset: 0; z-index: 120;
+  display: none; align-items: center; justify-content: center;
+  padding: 18px;
+  background: rgba(9, 9, 11, 0.88);
+  backdrop-filter: blur(12px);
+}
+.lightbox-backdrop.open { display: flex; }
+.lightbox {
+  position: relative;
+  width: 100%; max-width: 1040px; max-height: 92vh;
+  display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.85fr);
+  background: var(--elevated);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  animation: modalIn 200ms var(--ease);
+}
+@media (max-width: 820px) {
+  .lightbox { grid-template-columns: 1fr; max-height: 94vh; overflow-y: auto; }
+}
+.lightbox-media {
+  position: relative;
+  background: #070709;
+  min-height: 280px;
+  max-height: 82vh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+.lightbox-media img {
+  max-width: 100%; max-height: 78vh;
+  width: auto; height: auto;
+  object-fit: contain; border-radius: 10px;
+  display: block;
+}
+.lightbox-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
+  width: 38px; height: 38px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(9, 9, 11, 0.72);
+  color: var(--text); font-size: 1.25rem; line-height: 1;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(6px);
+  transition: background 140ms var(--ease), transform 140ms var(--ease);
+}
+.lightbox-nav:hover { background: rgba(24, 24, 27, 0.94); }
+.lightbox-prev { left: 12px; }
+.lightbox-next { right: 12px; }
+.lightbox-side {
+  padding: 22px; display: flex; flex-direction: column; gap: 12px;
+  overflow-y: auto; max-height: 92vh;
+  border-left: 1px solid var(--border);
+}
+@media (max-width: 820px) {
+  .lightbox-side { border-left: none; border-top: 1px solid var(--border); }
+}
+.lightbox-side .card-meta { padding-right: 40px; }
+.lightbox-actions {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.lb-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 9px 11px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); font-size: 0.8rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap; text-align: center;
+  transition: all 140ms var(--ease);
+}
+.lb-btn:hover { background: var(--hover); border-color: var(--border-bright); }
+.lb-btn.saved {
+  background: rgba(244, 63, 94, 0.2);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fda4af;
+}
+.lb-sources {
+  margin-top: 4px; padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.lb-sources-title {
+  font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--subtle); margin-bottom: 8px;
+}
+.source-pill-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.source-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 10px; border-radius: 999px;
+  background: var(--obsidian); border: 1px solid var(--border-solid);
+  color: #c7d2fe; font-size: 0.74rem; font-weight: 600;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.source-pill:hover {
+  border-color: rgba(99, 102, 241, 0.55);
+  background: rgba(99, 102, 241, 0.12);
+}
+
+/* ── Toast Notification ─────────────────────────────────────────────────── */
+.toast {
+  position: fixed; bottom: 24px; left: 50%; z-index: 200;
+  transform: translate(-50%, 16px);
+  padding: 10px 18px; border-radius: 999px;
+  background: rgba(24, 24, 27, 0.96);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6ee7b7; font-size: 0.84rem; font-weight: 600;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  opacity: 0; pointer-events: none;
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
 /* ── Footer ───────────────────────────────────────────────────────────────── */
 footer {
   margin-top: 56px; padding: 28px 0 40px;
   border-top: 1px solid var(--border);
   color: var(--subtle); font-size: 0.82rem; text-align: center;
+}
+.sync-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin: 10px auto 6px; padding: 5px 12px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--muted); font-size: 0.72rem; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sync-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--emerald);
 }
 footer p { margin: 6px 0; }
 footer a { color: var(--muted); margin: 0 8px; }
@@ -1015,7 +1206,183 @@ INTERACTIVE_JS = """
   });
   if (mClose) mClose.addEventListener('click', closeModal);
   if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+  // 4K Art Gallery: Saved Art, Series Filter & Zero-Dependency Lightbox
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+  function showToast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+
+  function loadSavedArt() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('anim_saved_art') || '[]');
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch (e) { return new Set(); }
+  }
+  function saveSavedArt(set) {
+    try { localStorage.setItem('anim_saved_art', JSON.stringify(Array.from(set))); } catch (e) {}
+  }
+  const savedArtSet = loadSavedArt();
+  const artTiles = Array.from(document.querySelectorAll('.gallery-tile[data-art-id]'));
+  const gSeriesBtns = Array.from(document.querySelectorAll('.chip[data-gseries]'));
+  const gSavedBtn = document.getElementById('gallerySavedToggle');
+  let activeGSeries = 'all';
+  let onlySavedArt = false;
+
+  function syncSavedArtUi() {
+    artTiles.forEach(t => {
+      const id = t.getAttribute('data-art-id') || '';
+      t.classList.toggle('is-saved', savedArtSet.has(id));
+    });
+    const sc = document.getElementById('savedArtCount');
+    if (sc) sc.textContent = String(savedArtSet.size);
+  }
+  function applyGalleryFilter() {
+    let shown = 0;
+    artTiles.forEach(t => {
+      const id = t.getAttribute('data-art-id') || '';
+      const ser = (t.getAttribute('data-art-series') || '').toLowerCase();
+      const okSeries = activeGSeries === 'all' || ser === activeGSeries;
+      const okSaved = !onlySavedArt || savedArtSet.has(id);
+      const ok = okSeries && okSaved;
+      t.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    const gc = document.getElementById('galleryMatchCount');
+    if (gc) gc.textContent = shown + ' artwork' + (shown === 1 ? '' : 's');
+  }
+  gSeriesBtns.forEach(b => b.addEventListener('click', () => {
+    gSeriesBtns.forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    activeGSeries = (b.getAttribute('data-gseries') || 'all').toLowerCase();
+    applyGalleryFilter();
+  }));
+  if (gSavedBtn) gSavedBtn.addEventListener('click', () => {
+    onlySavedArt = !onlySavedArt;
+    gSavedBtn.classList.toggle('active', onlySavedArt);
+    applyGalleryFilter();
+  });
+  syncSavedArtUi();
+
+  const lbBg = document.getElementById('artLightbox');
+  const lbClose = document.getElementById('lbClose');
+  const lbPrev = document.getElementById('lbPrev');
+  const lbNext = document.getElementById('lbNext');
+  const lbImg = document.getElementById('lbImg');
+  const lbSeries = document.getElementById('lbSeries');
+  const lbTitle = document.getElementById('lbTitle');
+  const lbDownload = document.getElementById('lbDownload');
+  const lbCopy = document.getElementById('lbCopy');
+  const lbSave = document.getElementById('lbSave');
+  const lbMerch = document.getElementById('lbMerch');
+  const lbSources = document.getElementById('lbSources');
+  let activeArtIdx = -1;
+
+  function visibleArtTiles() {
+    return artTiles.filter(t => t.style.display !== 'none');
+  }
+  function renderLightboxAt(idx) {
+    const list = visibleArtTiles();
+    if (!list.length || !lbBg) return;
+    activeArtIdx = ((idx % list.length) + list.length) % list.length;
+    const t = list[activeArtIdx];
+    const id = t.getAttribute('data-art-id') || '';
+    const imgUrl = t.getAttribute('data-art-img') || '';
+    const title = t.getAttribute('data-art-title') || '4K Anime Artwork';
+    const series = t.getAttribute('data-art-series') || 'Anime';
+    const merch = t.getAttribute('data-art-merch') || '';
+    let sources = [];
+    try { sources = JSON.parse(t.getAttribute('data-art-sources') || '[]'); } catch (e) { sources = []; }
+    if (lbImg) { lbImg.src = imgUrl; lbImg.alt = title; }
+    if (lbSeries) lbSeries.textContent = series;
+    if (lbTitle) lbTitle.textContent = title;
+    if (lbDownload) lbDownload.href = imgUrl || '#';
+    if (lbCopy) lbCopy.setAttribute('data-copy-url', imgUrl);
+    if (lbSave) {
+      lbSave.setAttribute('data-art-id', id);
+      const isSaved = savedArtSet.has(id);
+      lbSave.classList.toggle('saved', isSaved);
+      lbSave.textContent = isSaved ? '♥ Saved' : '♡ Save';
+    }
+    if (lbMerch) {
+      lbMerch.href = merch || '#';
+      lbMerch.style.display = merch ? 'block' : 'none';
+    }
+    if (lbSources) {
+      lbSources.innerHTML = '';
+      if (Array.isArray(sources) && sources.length) {
+        sources.forEach(s => {
+          if (!s || !s.url) return;
+          const a = document.createElement('a');
+          a.className = 'source-pill';
+          a.href = s.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = (s.label || 'Source') + ' ↗';
+          lbSources.appendChild(a);
+        });
+      } else {
+        const span = document.createElement('span');
+        span.style.color = 'var(--subtle)';
+        span.style.fontSize = '0.78rem';
+        span.textContent = 'Direct verified artwork link';
+        lbSources.appendChild(span);
+      }
+    }
+    lbBg.classList.add('open');
+  }
+  function closeLightbox() {
+    if (lbBg) lbBg.classList.remove('open');
+    activeArtIdx = -1;
+  }
+  artTiles.forEach(t => {
+    t.addEventListener('click', () => {
+      const list = visibleArtTiles();
+      const idx = list.indexOf(t);
+      renderLightboxAt(idx >= 0 ? idx : 0);
+    });
+  });
+  if (lbPrev) lbPrev.addEventListener('click', e => { e.stopPropagation(); renderLightboxAt(activeArtIdx - 1); });
+  if (lbNext) lbNext.addEventListener('click', e => { e.stopPropagation(); renderLightboxAt(activeArtIdx + 1); });
+  if (lbClose) lbClose.addEventListener('click', closeLightbox);
+  if (lbBg) lbBg.addEventListener('click', e => { if (e.target === lbBg) closeLightbox(); });
+  if (lbSave) lbSave.addEventListener('click', () => {
+    const id = lbSave.getAttribute('data-art-id') || '';
+    if (!id) return;
+    if (savedArtSet.has(id)) savedArtSet.delete(id);
+    else savedArtSet.add(id);
+    saveSavedArt(savedArtSet);
+    const isSaved = savedArtSet.has(id);
+    lbSave.classList.toggle('saved', isSaved);
+    lbSave.textContent = isSaved ? '♥ Saved' : '♡ Save';
+    syncSavedArtUi();
+    if (onlySavedArt) applyGalleryFilter();
+  });
+  if (lbCopy) lbCopy.addEventListener('click', () => {
+    const url = lbCopy.getAttribute('data-copy-url') || '';
+    if (!url) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => showToast('Image link copied!')).catch(() => showToast('Copy failed'));
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('Image link copied!'); } catch (e) { showToast('Copy failed'); }
+      document.body.removeChild(ta);
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeModal(); closeLightbox(); }
+    if (lbBg && lbBg.classList.contains('open')) {
+      if (e.key === 'ArrowLeft') renderLightboxAt(activeArtIdx - 1);
+      if (e.key === 'ArrowRight') renderLightboxAt(activeArtIdx + 1);
+    }
+  });
 })();
 </script>
 """
@@ -1198,6 +1565,165 @@ def _effective_inr_price(item: dict) -> float:
     return num * USD_TO_INR_RATE
 
 
+def _is_safe_public_img(url: str) -> bool:
+    u = (url or "").strip()
+    if not u.startswith(("http://", "https://")):
+        return False
+    low = u.lower()
+    return not any(bad in low for bad in ("api.telegram.org", "localhost", "127.0.0.1"))
+
+
+def _clean_gallery_sources(sources) -> list[dict]:
+    out: list[dict] = []
+    seen: set[str] = set()
+    if not isinstance(sources, list):
+        return out
+    for s in sources:
+        if not isinstance(s, dict):
+            continue
+        url = str(s.get("url") or "").strip()
+        if not _is_safe_public_img(url) or url in seen:
+            continue
+        seen.add(url)
+        label = str(s.get("label") or "Source").strip()[:40]
+        out.append({"label": label, "url": url})
+    return out
+
+
+def _fetch_public_gallery(render_base: str, fallback_items: list[dict], site_dir: Path, limit: int = 48) -> list[dict]:
+    """Fetch public 4K gallery items from Render, falling back to snapshot or tracked_links."""
+    url = f"{render_base}/api/public_gallery?limit={max(1, min(limit, 60))}"
+    raw_list: list[dict] = []
+    try:
+        r = requests.get(url, headers={"Accept": "application/json"}, timeout=15)
+        if r.ok:
+            body = r.json()
+            if isinstance(body, dict) and isinstance(body.get("items"), list):
+                raw_list = body["items"]
+    except Exception:
+        raw_list = []
+
+    if not raw_list:
+        snap = site_dir / "gallery_snapshot.json"
+        if snap.exists():
+            try:
+                data = json.loads(snap.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("items"), list):
+                    raw_list = data["items"]
+                elif isinstance(data, list):
+                    raw_list = data
+            except Exception:
+                raw_list = []
+
+    out: list[dict] = []
+    seen_urls: set[str] = set()
+    for row in raw_list:
+        if not isinstance(row, dict):
+            continue
+        img_url = str(row.get("image_url") or "").strip()
+        if not _is_safe_public_img(img_url):
+            continue
+        norm = img_url.rstrip("/")
+        if norm in seen_urls:
+            continue
+        seen_urls.add(norm)
+        title = str(row.get("title") or "4K Anime Artwork").strip()[:140]
+        anime = _infer_series_name(str(row.get("anime_name") or ""), title)
+        art_id = str(row.get("id") or hashlib.sha1(norm.encode("utf-8")).hexdigest()[:12])
+        merch = str(row.get("merch_url") or "").strip()
+        if merch and not _is_safe_public_img(merch):
+            merch = ""
+        sources = _clean_gallery_sources(row.get("sources"))
+        out.append({
+            "id": art_id,
+            "title": title,
+            "anime_name": anime,
+            "image_url": img_url,
+            "sources": sources,
+            "merch_url": merch,
+            "posted_at": str(row.get("posted_at") or "").strip(),
+        })
+        if len(out) >= limit:
+            return out
+
+    # Final fallback: unique artwork URLs from tracked_links / catalog items
+    if not out:
+        for item in fallback_items:
+            if not isinstance(item, dict):
+                continue
+            img_url = str(item.get("image_url") or "").strip()
+            if not _is_safe_public_img(img_url):
+                continue
+            norm = img_url.rstrip("/")
+            if norm in seen_urls:
+                continue
+            seen_urls.add(norm)
+            title = str(item.get("title") or "Anime Artwork").strip()[:140]
+            anime = _infer_series_name(str(item.get("anime_name") or item.get("anime") or ""), title)
+            code = str(item.get("code") or "").strip()
+            merch_url = f"{render_base}/r/{urllib.parse.quote(code, safe='')}" if code else ""
+            out.append({
+                "id": hashlib.sha1(norm.encode("utf-8")).hexdigest()[:12],
+                "title": title,
+                "anime_name": anime,
+                "image_url": img_url,
+                "sources": [{"label": "Product Page", "url": merch_url}] if merch_url else [],
+                "merch_url": merch_url,
+                "posted_at": "",
+            })
+            if len(out) >= limit:
+                break
+    return out
+
+
+def _render_gallery_tile(art: dict, eager: bool = False) -> str:
+    art_id = _html.escape(str(art.get("id") or ""), quote=True)
+    title = _html.escape(str(art.get("title") or "4K Anime Artwork"), quote=True)
+    series = _html.escape(str(art.get("anime_name") or "Anime"), quote=True)
+    img = _html.escape(str(art.get("image_url") or ""), quote=True)
+    merch = _html.escape(str(art.get("merch_url") or ""), quote=True)
+    sources = art.get("sources") if isinstance(art.get("sources"), list) else []
+    badge_label = _html.escape(str(sources[0].get("label") or "4K Art") if sources else "4K Art", quote=True)
+    sources_json = _html.escape(json.dumps(sources, ensure_ascii=False), quote=True)
+    loading_attr = "eager" if eager else "lazy"
+    return (
+        f'<button type="button" class="gallery-tile" data-art-id="{art_id}" '
+        f'data-art-title="{title}" data-art-series="{series}" '
+        f'data-art-img="{img}" data-art-merch="{merch}" data-art-sources="{sources_json}">'
+        f'<img src="{img}" alt="{title}" loading="{loading_attr}" decoding="async">'
+        f'<span class="gallery-badge">{badge_label}</span>'
+        f'<span class="gallery-saved-dot" aria-hidden="true">♥</span>'
+        f'<span class="gallery-overlay">'
+        f'<span class="gallery-series">{series}</span>'
+        f'<span class="gallery-title">{title}</span>'
+        f'</span></button>'
+    )
+
+
+def _build_gallery_jsonld(site_base: str, gallery_items: list[dict]) -> str:
+    objs = []
+    for art in gallery_items[:24]:
+        img = str(art.get("image_url") or "").strip()
+        if not img:
+            continue
+        objs.append({
+            "@type": "ImageObject",
+            "name": str(art.get("title") or "4K Anime Artwork")[:120],
+            "contentUrl": img,
+            "thumbnailUrl": img,
+            "caption": f"{art.get('anime_name') or 'Anime'} — {art.get('title') or 'Artwork'}"[:140],
+        })
+    graph = {
+        "@context": "https://schema.org",
+        "@type": "ImageGallery",
+        "name": "Animanoizing 4K Anime Gallery & Collected Images",
+        "url": f"{site_base}/gallery/",
+        "image": objs,
+    }
+    raw_json = json.dumps(graph, ensure_ascii=False).replace("</", "<\\/")
+    return f'<script type="application/ld+json">{raw_json}</script>'
+
+
 def _is_amazon_cutout(img_url: str) -> bool:
     """Amazon product photos typically have pure #FFFFFF backgrounds."""
     return "m.media-amazon.com" in (img_url or "").lower()
@@ -1317,7 +1843,7 @@ def _render_spotlight(item: dict, render_base: str) -> str:
     safe_href = _html.escape(href, quote=True)
     media_cls = "spotlight-media thumb-studio" if is_studio else "spotlight-media"
     if has_img:
-        media_inner = f'<img src="{_html.escape(img, quote=True)}" alt="{safe_title}" loading="eager">'
+        media_inner = f'<img src="{_html.escape(img, quote=True)}" alt="{safe_title}" loading="eager" fetchpriority="high">'
     else:
         media_inner = _monogram_html(anime, cat, hidden=False)
 
@@ -1332,7 +1858,7 @@ def _render_spotlight(item: dict, render_base: str) -> str:
     )
 
 
-def _build_jsonld(site_base: str, render_base: str, visible_items: list[dict]) -> str:
+def _build_jsonld(site_base: str, render_base: str, visible_items: list[dict], primary_image: str = "") -> str:
     item_elements = []
     for idx, x in enumerate(visible_items[:12], 1):
         code = str(x.get("code") or "").strip()
@@ -1363,25 +1889,35 @@ def _build_jsonld(site_base: str, render_base: str, visible_items: list[dict]) -
                 },
             }
         item_elements.append(prod)
+    graph_nodes = [
+        {
+            "@type": "WebSite",
+            "name": "Animanoizing Deals",
+            "url": f"{site_base}/",
+            "potentialAction": {
+                "@type": "SearchAction",
+                "target": f"{site_base}/deals/?q={{search_term_string}}",
+                "query-input": "required name=search_term_string",
+            },
+        },
+        {
+            "@type": "ItemList",
+            "name": "Verified Anime Deals",
+            "itemListElement": item_elements,
+        },
+    ]
+    if primary_image and _is_safe_public_img(primary_image):
+        graph_nodes.append({
+            "@type": "WebPage",
+            "url": f"{site_base}/",
+            "primaryImageOfPage": {
+                "@type": "ImageObject",
+                "contentUrl": primary_image,
+            },
+        })
     graph = {
         "@context": "https://schema.org",
-        "@graph": [
-            {
-                "@type": "WebSite",
-                "name": "Animanoizing Deals",
-                "url": f"{site_base}/",
-                "potentialAction": {
-                    "@type": "SearchAction",
-                    "target": f"{site_base}/deals/?q={{search_term_string}}",
-                    "query-input": "required name=search_term_string",
-                },
-            },
-            {
-                "@type": "ItemList",
-                "name": "Verified Anime Deals",
-                "itemListElement": item_elements,
-            },
-        ],
+        "@graph": graph_nodes,
     }
     raw_json = json.dumps(graph, ensure_ascii=False).replace("</", "<\\/")
     return f'<script type="application/ld+json">{raw_json}</script>'
@@ -1398,6 +1934,8 @@ def _page_shell(
     og_image: str = "",
     updated_label: str = "",
     jsonld_html: str = "",
+    deals_count: int = 0,
+    gallery_count: int = 0,
 ) -> str:
     safe_title = _html.escape(title, quote=True)
     safe_desc = _html.escape(description, quote=True)
@@ -1411,10 +1949,15 @@ def _page_shell(
         f'<a href="{nav_prefix}index.html"{_cls("home")}>Home</a>'
         f'<a href="{nav_prefix}deals/index.html"{_cls("deals")}>All Deals</a>'
         f'<a href="{nav_prefix}drops/index.html"{_cls("drops")}>Price Drops</a>'
+        f'<a href="{nav_prefix}gallery/index.html"{_cls("gallery")}>Gallery</a>'
         f'<a href="{nav_prefix}deals/shonen.html"{_cls("shonen")}>Shonen</a>'
         f'<a href="{nav_prefix}deals/isekai.html"{_cls("isekai")}>Isekai</a>'
         f'<a href="{nav_prefix}deals/fantasy.html"{_cls("fantasy")}>Fantasy</a>'
         f'<a href="{nav_prefix}privacy/index.html">Privacy</a>'
+    )
+    sync_badge_html = (
+        f'<div class="sync-badge"><span class="sync-dot"></span>'
+        f'Synced via Render + InstaBox · {deals_count} Verified Deals · {gallery_count} Collected Artworks</div>'
     )
 
     return f"""<!DOCTYPE html>
@@ -1461,6 +2004,7 @@ def _page_shell(
     <div class="wrap">
       <p>Verified anime figures, posters &amp; streetwear · India (Amazon IN, EarnKaro, GrabCash) &amp; Global (Amazon US, AliExpress, Displate).</p>
       <p>As an affiliate partner we may earn from qualifying purchases at no extra cost to you. Last updated: {_html.escape(updated_label)}.</p>
+      {sync_badge_html}
       <div class="seo-strip">
         <a href="{nav_prefix}deals/hoodies.html">Anime Hoodies Under ₹999</a>
         <a href="{nav_prefix}deals/dresses.html">Anime Dresses &amp; Tees</a>
@@ -1468,11 +2012,13 @@ def _page_shell(
         <a href="{nav_prefix}deals/wall-stickers.html">Anime Wall Stickers</a>
         <a href="{nav_prefix}deals/wall-paint.html">Wall Paint &amp; Canvas</a>
         <a href="{nav_prefix}deals/under-999.html">All Under ₹999</a>
+        <a href="{nav_prefix}gallery/index.html">4K Anime Gallery</a>
       </div>
       <p>
         <a href="{nav_prefix}index.html">Home</a>
         <a href="{nav_prefix}deals/index.html">All Deals</a>
         <a href="{nav_prefix}drops/index.html">Price Drops</a>
+        <a href="{nav_prefix}gallery/index.html">Gallery</a>
         <a href="{nav_prefix}sitemap.xml">Sitemap</a>
         <a href="{nav_prefix}privacy/index.html">Privacy</a>
       </p>
@@ -1491,6 +2037,31 @@ def _page_shell(
       </div>
     </div>
   </div>
+  <div id="artLightbox" class="lightbox-backdrop" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+    <div class="lightbox">
+      <button id="lbClose" class="modal-close" type="button" aria-label="Close lightbox">✕</button>
+      <div class="lightbox-media">
+        <button id="lbPrev" class="lightbox-nav lightbox-prev" type="button" aria-label="Previous artwork">‹</button>
+        <img id="lbImg" src="" alt="">
+        <button id="lbNext" class="lightbox-nav lightbox-next" type="button" aria-label="Next artwork">›</button>
+      </div>
+      <div class="lightbox-side">
+        <div class="card-meta"><span id="lbSeries" class="anime-tag"></span><span class="stat-pill" style="padding:3px 8px;font-size:0.68rem;">4K Art</span></div>
+        <h3 id="lbTitle" class="modal-title"></h3>
+        <div class="lightbox-actions">
+          <a id="lbDownload" class="lb-btn" href="#" target="_blank" rel="noopener noreferrer" download>⬇ Download 4K</a>
+          <button id="lbCopy" class="lb-btn" type="button">🔗 Copy Image Link</button>
+        </div>
+        <button id="lbSave" class="lb-btn" type="button" style="width:100%;">♡ Save</button>
+        <a id="lbMerch" class="cta" href="#" rel="sponsored noopener" target="_blank" style="display:none;padding:10px 14px;">🛍️ Shop Matching Merch →</a>
+        <div class="lb-sources">
+          <div class="lb-sources-title">Collected Links &amp; Sources</div>
+          <div id="lbSources" class="source-pill-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   {INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")}
 </body>
 </html>
@@ -1606,8 +2177,13 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     updated_label = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     today_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 
+    gallery_items = _fetch_public_gallery(r_base, items, site_dir, limit=48)
+    deals_cnt = len(items)
+    gallery_cnt = len(gallery_items)
+
     (site_dir / "deals").mkdir(parents=True, exist_ok=True)
     (site_dir / "drops").mkdir(parents=True, exist_ok=True)
+    (site_dir / "gallery").mkdir(parents=True, exist_ok=True)
 
     (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
@@ -1675,6 +2251,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
       </div>
       <div class="grid">{home_drop_cards}</div>
     </section>"""
+    home_gallery_tiles = "\n".join(_render_gallery_tile(art, eager=False) for art in gallery_items[:8])
     home_body += f"""
     <section>
       <div class="section-head">
@@ -1682,7 +2259,17 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         <a href="deals/index.html">Full catalog ({len(items)}) →</a>
       </div>
       <div class="grid">{home_cards}</div>
-    </section>
+    </section>"""
+    if gallery_items:
+        home_body += f"""
+    <section>
+      <div class="section-head">
+        <h2>🖼️ 4K Anime Gallery &amp; Collected Images</h2>
+        <a href="gallery/index.html">Open Full Gallery →</a>
+      </div>
+      <div class="gallery-grid">{home_gallery_tiles}</div>
+    </section>"""
+    home_body += f"""
     <section>
       <div class="section-head">
         <h2>Browse by Genre</h2>
@@ -1702,7 +2289,9 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             "home",
             og_image=sample_og,
             updated_label=updated_label,
-            jsonld_html=_build_jsonld(s_base, r_base, home_items),
+            jsonld_html=_build_jsonld(s_base, r_base, home_items, primary_image=sample_og),
+            deals_count=deals_cnt,
+            gallery_count=gallery_cnt,
         ),
         encoding="utf-8",
     )
@@ -1733,6 +2322,8 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             og_image=sample_og,
             updated_label=updated_label,
             jsonld_html=_build_jsonld(s_base, r_base, items),
+            deals_count=deals_cnt,
+            gallery_count=gallery_cnt,
         ),
         encoding="utf-8",
     )
@@ -1756,11 +2347,56 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             og_image=sample_og,
             updated_label=updated_label,
             jsonld_html=_build_jsonld(s_base, r_base, drops),
+            deals_count=deals_cnt,
+            gallery_count=gallery_cnt,
         ),
         encoding="utf-8",
     )
 
-    sitemap_urls = [f"{s_base}/", f"{s_base}/deals/", f"{s_base}/drops/"]
+    # Dedicated 4K Anime Gallery page
+    gallery_series = sorted({str(a.get("anime_name") or "Anime").strip() for a in gallery_items if a.get("anime_name")})
+    g_series_chips = ['<button type="button" class="chip active" data-gseries="all">All Series</button>']
+    for s_name in gallery_series[:14]:
+        g_series_chips.append(
+            f'<button type="button" class="chip" data-gseries="{_html.escape(s_name.lower(), quote=True)}">{_html.escape(s_name)}</button>'
+        )
+    full_gallery_tiles = "\n".join(_render_gallery_tile(art, eager=(idx < 4)) for idx, art in enumerate(gallery_items)) or (
+        '<div class="empty">Fresh 4K anime artworks are syncing — check back shortly!</div>'
+    )
+    gallery_og = next((str(a.get("image_url")) for a in gallery_items if a.get("image_url")), sample_og)
+    gallery_body = f"""
+    <section class="hero-simple">
+      <span class="hero-badge">🖼️ Verified Public CDN Sources · Click to Zoom</span>
+      <h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">4K Anime Gallery &amp; <span>Collected Images</span></h1>
+      <p class="hero-sub">High-resolution anime artworks collected across ImageKit, ImgBB, Wallhaven, Bluesky, Mastodon &amp; more. Click any tile to download, copy link, save, or explore sources.</p>
+      <div class="gallery-toolbar">
+        <div id="gallerySeriesChips" class="chips-scroll" style="margin-top:0;">{"".join(g_series_chips)}</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <button id="gallerySavedToggle" type="button" class="budget-chip">♥ Saved Art (<span id="savedArtCount">0</span>)</button>
+          <span id="galleryMatchCount" class="match-badge">{len(gallery_items)} artworks</span>
+        </div>
+      </div>
+    </section>
+    <div class="gallery-grid">{full_gallery_tiles}</div>"""
+    (site_dir / "gallery" / "index.html").write_text(
+        _page_shell(
+            "4K Anime Gallery & Collected Images | Animanoizing",
+            "Browse curated 4K anime artworks with clean public CDN links, keyboard lightbox viewer, and matching merch.",
+            f"{s_base}/gallery/",
+            gallery_body,
+            f"../styles.css?v={css_ver}",
+            "../",
+            "gallery",
+            og_image=gallery_og,
+            updated_label=updated_label,
+            jsonld_html=_build_gallery_jsonld(s_base, gallery_items),
+            deals_count=deals_cnt,
+            gallery_count=gallery_cnt,
+        ),
+        encoding="utf-8",
+    )
+
+    sitemap_urls = [f"{s_base}/", f"{s_base}/deals/", f"{s_base}/drops/", f"{s_base}/gallery/"]
 
     # Dedicated low-price category + budget SEO landing pages
     extra_pages = [
@@ -1794,6 +2430,8 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
                 og_image=sample_og,
                 updated_label=updated_label,
                 jsonld_html=_build_jsonld(s_base, r_base, p_items),
+                deals_count=deals_cnt,
+                gallery_count=gallery_cnt,
             ),
             encoding="utf-8",
         )
@@ -1823,6 +2461,8 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
                 og_image=sample_og,
                 updated_label=updated_label,
                 jsonld_html=_build_jsonld(s_base, r_base, g_items),
+                deals_count=deals_cnt,
+                gallery_count=gallery_cnt,
             ),
             encoding="utf-8",
         )
@@ -1844,10 +2484,10 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    pages_count = 3 + len(extra_pages) + len(GENRES)
-    print(f"[OK] Built static hub in {site_dir}: items={len(items)} home={len(home_items)} collector={len(collector_items)} filtered={len(raw_items) - len(items)} drops={len(drops)} pages={pages_count} trending={len(trending)}")
-    print(f"[SUMMARY] ok=True items={len(items)} home={len(home_items)} drops={len(drops)} pages={pages_count}")
-    return {"ok": True, "items": len(items), "home_items": len(home_items), "drops": len(drops), "pages": pages_count}
+    pages_count = 4 + len(extra_pages) + len(GENRES)
+    print(f"[OK] Built static hub in {site_dir}: items={len(items)} home={len(home_items)} collector={len(collector_items)} gallery={gallery_cnt} filtered={len(raw_items) - len(items)} drops={len(drops)} pages={pages_count} trending={len(trending)}")
+    print(f"[SUMMARY] ok=True items={len(items)} home={len(home_items)} gallery={gallery_cnt} drops={len(drops)} pages={pages_count}")
+    return {"ok": True, "items": len(items), "home_items": len(home_items), "gallery": gallery_cnt, "drops": len(drops), "pages": pages_count}
 
 
 if __name__ == "__main__":

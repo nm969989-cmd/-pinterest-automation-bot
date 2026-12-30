@@ -34,6 +34,9 @@ def _build_hub_keyboard():
             InlineKeyboardButton("🌐 Build Pages Hub", callback_data="hub:build_hub"),
         ],
         [
+            InlineKeyboardButton("⚡ Full Sync", callback_data="hub:full_sync"),
+        ],
+        [
             InlineKeyboardButton("📊 Revenue", callback_data="hub:revenue"),
             InlineKeyboardButton("📈 Digest", callback_data="hub:digest"),
         ],
@@ -208,6 +211,12 @@ def make_hub_callback_handler(is_admin_fn):
             res = await asyncio.to_thread(run_build_static_hub, 60)
             out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
             await query.message.reply_text(f"🌐 Static Hub Build:\n{out}")
+        elif action == "full_sync":
+            from instabox_bridge import run_unified_pipeline
+            await query.message.reply_text("⚡ Running unified sync pipeline (Render → InstaBox → Static Hub)...")
+            res = await asyncio.to_thread(run_unified_pipeline, 150)
+            out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
+            await query.message.reply_text(f"⚡ Full Sync Complete:\n{out}")
         elif action == "in_deals":
             from instabox_bridge import run_in_fashion_finder
             res = await asyncio.to_thread(run_in_fashion_finder, 45)

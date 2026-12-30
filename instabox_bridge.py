@@ -380,6 +380,11 @@ def run_anilist_sync(timeout_sec: int = 30) -> dict:
     return _exec_worker_script("anilist_sync.py", timeout_sec=timeout_sec)
 
 
+def run_unified_pipeline(timeout_sec: int = 150) -> dict:
+    """Run atomic Render -> InstaBox -> static hub unified sync pipeline."""
+    return _exec_worker_script("unified_pipeline.py", timeout_sec=timeout_sec)
+
+
 def run_thumbnail_sweep(timeout_sec: int = 90) -> dict:
     """Weekly headless Chromium sweep flagging broken (naturalWidth=0) thumbnails."""
     return _exec_worker_script("thumbnail_sweep.py", timeout_sec=timeout_sec)

@@ -2108,6 +2108,139 @@ def deals_genre_page(genre):
     return _render_deals_page(genre)
 
 
+@app.route('/api/public_gallery', methods=['GET'])
+def api_public_gallery():
+    """
+    Public read-only aggregated gallery of permanent anime artwork URLs across
+    all connected syndication tables and tracked_links.
+    Never returns tokens, IPs, or local filesystem paths.
+    """
+    import hashlib
+    from flask import request, jsonify
+
+    try:
+        limit = max(1, min(60, int(request.args.get("limit", "36"))))
+    except ValueError:
+        limit = 36
+    try:
+        offset = max(0, int(request.args.get("offset", "0")))
+    except ValueError:
+        offset = 0
+
+    base = (
+        os.environ.get("APP_BASE_URL")
+        or "https://pinterest-automation-bot.onrender.com"
+    ).strip().rstrip("/")
+
+    def _is_permanent_url(u: str) -> bool:
+        if not u or not isinstance(u, str):
+            return False
+        s = u.strip()
+        if not s.startswith(("http://", "https://")):
+            return False
+        low = s.lower()
+        return not any(bad in low for bad in ("api.telegram.org", "localhost", "127.0.0.1"))
+
+    def _norm_img_key(u: str) -> str:
+        s = (u or "").strip().split("?", 1)[0].rstrip("/").lower()
+        return s
+
+    table_specs = [
+        ("imagekit_posts",  "ImageKit CDN", "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imagekit_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("imgbb_posts",     "ImgBB CDN",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM imgbb_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("freeimage_posts", "Freeimage",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM freeimage_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("wallhaven_posts", "Wallhaven",    "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM wallhaven_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("bluesky_posts",   "Bluesky",      "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM bluesky_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("mastodon_posts",  "Mastodon",     "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM mastodon_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("deviantart_posts","DeviantArt",   "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM deviantart_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("pixelfed_posts",  "Pixelfed",     "SELECT title, '' AS anime_name, image_url, post_url, posted_at FROM pixelfed_posts WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("pin_queue",       "",             "SELECT title, anime_name, image_url, '' AS post_url, '' AS posted_at FROM pin_queue WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 120"),
+        ("tracked_links",   "Product Page", "SELECT title, anime_name, image_url, code AS post_url, created_at AS posted_at FROM tracked_links WHERE image_url IS NOT NULL AND image_url != '' ORDER BY id DESC LIMIT 150"),
+    ]
+
+    by_key: dict[str, dict] = {}
+    merch_by_key: dict[str, str] = {}
+
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            for tbl, label, sql in table_specs:
+                try:
+                    rows = conn.execute(sql).fetchall()
+                except Exception:
+                    continue
+                for r in rows:
+                    title = str(r[0] or "Anime Artwork").strip()
+                    anime = str(r[1] or "Anime").strip() or "Anime"
+                    img_url = str(r[2] or "").strip()
+                    src_raw = str(r[3] or "").strip()
+                    posted_at = str(r[4] or "").strip()
+
+                    if not _is_permanent_url(img_url):
+                        continue
+                    key = _norm_img_key(img_url)
+                    if not key:
+                        continue
+
+                    if tbl == "tracked_links" and src_raw:
+                        m_url = f"{base}/r/{src_raw}" if base else f"/r/{src_raw}"
+                        merch_by_key[key] = m_url
+                        src_url = m_url
+                    else:
+                        src_url = src_raw if _is_permanent_url(src_raw) else ""
+
+                    entry = by_key.get(key)
+                    if entry is None:
+                        entry = {
+                            "id": hashlib.sha1(key.encode("utf-8")).hexdigest()[:12],
+                            "title": title,
+                            "anime_name": anime,
+                            "image_url": img_url,
+                            "sources": [],
+                            "merch_url": "",
+                            "posted_at": posted_at,
+                        }
+                        by_key[key] = entry
+                    else:
+                        if entry["anime_name"] in ("", "Anime") and anime not in ("", "Anime"):
+                            entry["anime_name"] = anime
+                        if entry["title"] in ("", "Anime Artwork", "Anime") and title:
+                            entry["title"] = title
+                        if not entry["posted_at"] and posted_at:
+                            entry["posted_at"] = posted_at
+
+                    if label and src_url:
+                        if not any(s["label"] == label for s in entry["sources"]):
+                            entry["sources"].append({"label": label, "url": src_url})
+
+            for key, entry in by_key.items():
+                if key in merch_by_key:
+                    entry["merch_url"] = merch_by_key[key]
+    except Exception as e:
+        logger.debug(f"[KeepAlive] /api/public_gallery error: {e}")
+        return jsonify({"ok": False, "error": "gallery unavailable"}), 500
+
+    all_items = sorted(
+        by_key.values(),
+        key=lambda x: x.get("posted_at") or "",
+        reverse=True,
+    )
+    total = len(all_items)
+    page_items = all_items[offset:offset + limit]
+    next_offset = (offset + limit) if (offset + limit) < total else 0
+
+    resp = jsonify({
+        "ok": True,
+        "total": total,
+        "offset": offset,
+        "next_offset": next_offset,
+        "items": page_items,
+    })
+    resp.headers["Cache-Control"] = "public, max-age=300"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp, 200
+
+
 @app.route('/api/tracked_links', methods=['GET'])
 def api_tracked_links():
     """
