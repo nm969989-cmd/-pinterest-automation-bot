@@ -37,20 +37,6 @@ LEGACY_IMAGE_BACKFILL = {
 LOW_PRICE_ITEMS = [
     # ── Hoodies ───────────────────────────────────────────────────────────────
     {
-        "code": "dp_B0C86793PS",
-        "asin": "B0C86793PS",
-        "target_url": f"https://www.amazon.in/dp/B0C86793PS?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
-        "anime_name": "One Piece",
-        "title": "DUDEME One Piece Luffy Gear 5 Unisex 100% Cotton Anime Hoodie",
-        "category": "hoodies",
-        "image_url": "https://www.dudeme.in/cdn/shop/files/12_2e7299bf-6daa-4daf-9210-5fa7e316e3ad.jpg?v=1686990822",
-        "last_price": 999.0,
-        "prev_price": 2000.0,
-        "drop_pct": 50.0,
-        "is_price_drop": 1,
-        "price_currency": "INR",
-    },
-    {
         "code": "dp_B0G3PDDZ7P",
         "asin": "B0G3PDDZ7P",
         "target_url": f"https://www.amazon.in/dp/B0G3PDDZ7P?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
@@ -206,20 +192,6 @@ LOW_PRICE_ITEMS = [
         "is_price_drop": 0,
         "price_currency": "INR",
     },
-    {
-        "code": "dp_B0GPNQ2D7C",
-        "asin": "B0GPNQ2D7C",
-        "target_url": f"https://www.amazon.in/dp/B0GPNQ2D7C?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
-        "anime_name": "Naruto",
-        "title": "Naruto Rotating Alloy Keychain (Black Inner Star Edition)",
-        "category": "keychains",
-        "image_url": "https://m.media-amazon.com/images/I/41hOQCbs5JL._AC_UY1100_.jpg",
-        "last_price": None,
-        "prev_price": None,
-        "drop_pct": 0.0,
-        "is_price_drop": 0,
-        "price_currency": "INR",
-    },
     # ── Wall Stickers & Vinyl Decals ──────────────────────────────────────────
     {
         "code": "dp_B0HJNLV2ZB",
@@ -317,6 +289,18 @@ def seed_lowprice_catalog_and_backfill(conn) -> int:
     Never overwrites a newer non-empty live image or live scraped price.
     """
     changed = 0
+
+    # 0. Repair known delisted 404 hoodie ASIN B0C86793PS -> live Tanjiro hoodie B0G3PDDZ7P
+    conn.execute(
+        "UPDATE tracked_links SET target_url = ?, anime_name = ?, title = ?, image_url = ? "
+        "WHERE code = 'dp_B0C86793PS'",
+        (
+            f"https://www.amazon.in/dp/B0G3PDDZ7P?tag={TAG_IN}&linkCode=ogi&th=1&psc=1",
+            "Demon Slayer",
+            "Free Authority Official Demon Slayer Tanjiro Printed Charcoal Hoodie",
+            "https://m.media-amazon.com/images/I/41c0tJyHX3L._SY445_SX342_QL70_ML2_.jpg",
+        ),
+    )
 
     # 1. Backfill blank image_url for existing ASIN codes
     for code, img_url in LEGACY_IMAGE_BACKFILL.items():
