@@ -361,6 +361,14 @@ def _format_traffic_summary_with_demand() -> tuple[str, str]:
     ]
     if st.get("oos_reports", 0) > 0:
         lines.append(f"• ⚠️ Edge OOS/Missing Code Pings: <b>{st['oos_reports']}</b>")
+    top_oos = st.get("top_oos_codes") or []
+    if top_oos:
+        non_test_oos = st.get("oos_non_test_reports")
+        if non_test_oos is None:
+            non_test_oos = sum(int(c or 0) for _, c in top_oos)
+        lines.append(f"• Non-Test OOS Alerts (<code>dp_*</code>): <b>{int(non_test_oos)}</b>")
+        oos_txt = ", ".join(f"<code>{_html.escape(str(code))}</code> ({int(cnt)})" for code, cnt in top_oos[:10])
+        lines.append(f"<b>Top OOS Codes:</b> {oos_txt}")
     tq = st.get("top_queries") or []
     if tq:
         lines.append("\n<b>Top Searches:</b> " + ", ".join(f"<code>{_html.escape(q)}</code> ({c})" for q, c in tq))

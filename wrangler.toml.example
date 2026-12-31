@@ -1,0 +1,33 @@
+# Copy to wrangler.toml when you are ready to bind optional Cloudflare KV, D1, or R2 resources.
+# Leave bindings unset until created — all Pages Functions degrade gracefully with zero errors.
+
+name = "animanoizing"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "site"
+
+# ---------------------------------------------------------------------------
+# Optional: Workers KV for instant /r/<code> redirect overrides (no redeploy)
+# Create with: npx wrangler kv namespace create DEAL_ROUTES
+# ---------------------------------------------------------------------------
+# [[kv_namespaces]]
+# binding = "DEAL_ROUTES"
+# id = "REPLACE_WITH_KV_NAMESPACE_ID"
+# preview_id = "REPLACE_WITH_KV_PREVIEW_NAMESPACE_ID"
+
+# ---------------------------------------------------------------------------
+# Optional: D1 SQLite database for durable edge click & site event logging
+# Create with: npx wrangler d1 create animanoizing-events
+# Migrate with: npx wrangler d1 execute animanoizing-events --remote --file=migrations/0001_events.sql
+# ---------------------------------------------------------------------------
+# [[d1_databases]]
+# binding = "EVENTS_DB"
+# database_name = "animanoizing-events"
+# database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# ---------------------------------------------------------------------------
+# Optional: R2 bucket for mirroring pure gallery wallpapers (zero Amazon cutouts)
+# Create with: npx wrangler r2 bucket create animanoizing-wallpapers
+# ---------------------------------------------------------------------------
+# [[r2_buckets]]
+# binding = "WALLPAPERS_R2"
+# bucket_name = "animanoizing-wallpapers"

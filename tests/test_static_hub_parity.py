@@ -10,10 +10,10 @@ Verifies:
   6. Per-page og:image + matching twitter:image across fandom hubs & gallery.
   7. Clean extensionless URLs (zero .html in canonical, og:url, sitemap.xml).
   8. Verbatim Amazon disclosure above first affiliate buy link on deal pages.
-  9. site/404.html loads app.js?v=obsidian24 and does not emit oos_report.
+  9. site/404.html loads app.js?v=obsidian25 and does not emit oos_report.
  10. deals/collector is noindex,follow and absent from sitemap.xml.
  11. deals/combos and deals/festival-deals exist and are in sitemap.xml.
- 12. All HTML pages use obsidian24 asset versions.
+ 12. All HTML pages use obsidian25 asset versions and link apple-touch-icon.png.
  13. dp_B0G3PDDZ7P Spotlight price matches catalog and grid (1250).
 """
 
@@ -44,8 +44,29 @@ class TestStaticHubParity(unittest.TestCase):
         self.assertEqual(truncated, [])
 
     def test_required_static_files_and_headers(self):
-        for rel in ("index.html", "404.html", "sw.js", "app.js", "styles.css", "manifest.json", "icon.svg", "robots.txt", "_headers"):
+        import json
+
+        for rel in (
+            "index.html",
+            "404.html",
+            "sw.js",
+            "app.js",
+            "styles.css",
+            "manifest.json",
+            "icon.svg",
+            "icon-192.png",
+            "icon-512.png",
+            "apple-touch-icon.png",
+            "robots.txt",
+            "_headers",
+        ):
             self.assertTrue((SITE / rel).is_file(), f"Missing site/{rel}")
+
+        manifest = json.loads((SITE / "manifest.json").read_text(encoding="utf-8"))
+        icon_srcs = {(ic.get("src"), ic.get("sizes"), ic.get("type"), ic.get("purpose")) for ic in manifest.get("icons", [])}
+        self.assertIn(("/icon-192.png", "192x192", "image/png", "any"), icon_srcs)
+        self.assertIn(("/icon-512.png", "512x512", "image/png", "any"), icon_srcs)
+        self.assertIn(("/icon-512.png", "512x512", "image/png", "maskable"), icon_srcs)
 
         robots = (SITE / "robots.txt").read_text(encoding="utf-8")
         self.assertIn("Disallow: /r/", robots)
@@ -125,7 +146,7 @@ class TestStaticHubParity(unittest.TestCase):
 
     def test_404_loads_app_js_and_skips_oos_report(self):
         txt = (SITE / "404.html").read_text(encoding="utf-8")
-        self.assertIn("app.js?v=obsidian24", txt)
+        self.assertIn("app.js?v=obsidian25", txt)
         self.assertNotIn("oos_report", txt)
 
     def test_collector_noindex_and_excluded_from_sitemap(self):
@@ -155,16 +176,17 @@ class TestStaticHubParity(unittest.TestCase):
             self.assertTrue(exists, f"Missing deals/{slug} page")
             self.assertIn(f"/deals/{slug}", sitemap, f"Missing /deals/{slug} in sitemap.xml")
 
-    def test_all_pages_use_obsidian24_assets(self):
+    def test_all_pages_use_obsidian25_assets(self):
         html_files = sorted(SITE.rglob("*.html"))
         self.assertGreaterEqual(len(html_files), 25)
         for path in html_files:
             rel = path.relative_to(SITE).as_posix()
             txt = path.read_text(encoding="utf-8")
-            self.assertIn("styles.css?v=obsidian24", txt, f"Missing styles.css?v=obsidian24 in {rel}")
-            self.assertIn("app.js?v=obsidian24", txt, f"Missing app.js?v=obsidian24 in {rel}")
-            stale_css = re.findall(r"styles\.css\?v=(?!obsidian24[\"'\s&])[^\s\"'>]+", txt)
-            stale_js = re.findall(r"app\.js\?v=(?!obsidian24[\"'\s&])[^\s\"'>]+", txt)
+            self.assertIn("styles.css?v=obsidian25", txt, f"Missing styles.css?v=obsidian25 in {rel}")
+            self.assertIn("app.js?v=obsidian25", txt, f"Missing app.js?v=obsidian25 in {rel}")
+            self.assertIn('rel="apple-touch-icon" href="/apple-touch-icon.png"', txt, f"Missing apple-touch-icon in {rel}")
+            stale_css = re.findall(r"styles\.css\?v=(?!obsidian25[\"'\s&])[^\s\"'>]+", txt)
+            stale_js = re.findall(r"app\.js\?v=(?!obsidian25[\"'\s&])[^\s\"'>]+", txt)
             self.assertEqual(stale_css, [], f"Stale CSS version in {rel}: {stale_css}")
             self.assertEqual(stale_js, [], f"Stale JS version in {rel}: {stale_js}")
 

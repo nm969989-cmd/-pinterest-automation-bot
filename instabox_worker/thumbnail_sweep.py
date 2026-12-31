@@ -274,23 +274,258 @@ def find_replacement_candidates(
     return staged
 
 
+_GENERIC_PIN_TITLES = {
+    "",
+    "anime",
+    "anime product",
+    "anime merch",
+    "anime merchandise",
+    "anime art",
+}
+_DP_CODE_RE = re.compile(r"^dp_([A-Z0-9]{10})$")
+_STUB_POSTER_SUFFIX_RE = re.compile(r"[-—|]\s*epic anime poster\s*$", re.IGNORECASE)
+
+
+def _needs_pin_enrichment(row: dict) -> bool:
+    code = str(row.get("code") or "").strip()
+    if not _DP_CODE_RE.fullmatch(code):
+        return False
+    title = str(row.get("title") or "").strip()
+    t_low = title.lower()
+    raw_price = row.get("last_price")
+    img_url = str(row.get("image_url") or "").strip()
+    missing_price = raw_price in (None, "", 0, "0")
+    missing_img = not img_url.startswith("https://")
+    generic_title = (t_low in _GENERIC_PIN_TITLES) or bool(_STUB_POSTER_SUFFIX_RE.search(title))
+    return generic_title or missing_price or missing_img
+
+
+def enrich_generic_pin_links(
+    browser,
+    base: str,
+    token: str,
+    limit: int = 5,
+    candidates: list[dict] | None = None,
+) -> int:
+    """
+    Inspect tracked_links (or provided candidate list) for Pinterest-created dp_*
+    items with generic titles / missing price / missing image_url, visit
+    amazon.in/dp/<ASIN> politely (stops immediately on CAPTCHA), extract real
+    title, INR price (<=2500), optional MRP (> live price), and m.media-amazon.com
+    image URL, and POST valid updates to Render's /api/sync_deals endpoint.
+    """
+    base_url = (base or _get_base_url()).strip().rstrip("/")
+    sync_token = (token or "").strip()
+    max_n = max(1, min(15, int(limit or 5)))
+    tag_in = (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
+
+    rows: list[dict] = []
+    if candidates is not None:
+        rows = [r for r in candidates if isinstance(r, dict)]
+    else:
+        if not sync_token:
+            print("[DRY_RUN] SYNC_API_TOKEN unset — skipping authenticated /api/tracked_links fetch for pin enrichment")
+            return 0
+        links_url = (os.environ.get("RENDER_LINKS_URL") or f"{base_url}/api/tracked_links").strip()
+        try:
+            r = requests.get(
+                f"{links_url}?limit=100&offset=0",
+                headers={
+                    "Authorization": f"Bearer {sync_token}",
+                    "X-Sync-Token": sync_token,
+                    "Accept": "application/json",
+                },
+                timeout=15,
+            )
+            if not r.ok:
+                print(f"[WARN] pin enrichment tracked_links fetch HTTP {r.status_code}")
+                return 0
+            body = r.json()
+            rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
+        except Exception as exc:
+            print(f"[WARN] pin enrichment tracked_links fetch failed: {exc}")
+            return 0
+
+    targets = [row for row in rows if _needs_pin_enrichment(row)][:max_n]
+    if not targets:
+        return 0
+
+    enriched = 0
+    updates: list[dict] = []
+    ctx = browser.new_context(
+        viewport={"width": 1280, "height": 800},
+        user_agent=(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+    )
+    try:
+        page = ctx.new_page()
+        page.route(
+            "**/*",
+            lambda rt: rt.abort() if rt.request.resource_type in ("media", "font") else rt.continue_(),
+        )
+        for row in targets:
+            code = str(row.get("code") or "").strip()
+            m = _DP_CODE_RE.fullmatch(code)
+            if not m:
+                continue
+            asin = m.group(1)
+            amz_url = f"https://www.amazon.in/dp/{asin}?tag={tag_in}&linkCode=ogi&th=1&psc=1"
+            try:
+                resp = page.goto(amz_url, wait_until="domcontentloaded", timeout=15000)
+                status = resp.status if resp else 0
+                if status >= 400:
+                    continue
+                body_low = (page.inner_text("body") or "")[:6000].lower()
+                title_low = (page.title() or "").lower()
+                combined = f"{title_low}\n{body_low}"
+                if any(marker in combined for marker in CAPTCHA_MARKERS):
+                    print(f"[WARN] CAPTCHA encountered on {code} — stopping pin enrichment early.")
+                    break
+                if any(marker in combined for marker in DEAD_ASIN_MARKERS) or any(marker in combined for marker in OOS_ASIN_MARKERS):
+                    print(f"[PIN_ENRICH_SKIP] {code} unavailable/404")
+                    continue
+
+                data = page.evaluate(
+                    """() => {
+                        const titleEl = document.querySelector('#productTitle');
+                        const rawTitle = titleEl ? (titleEl.textContent || '').trim() : '';
+                        const priceSelectors = [
+                            '#corePriceDisplay_desktop_feature_div .priceToPay .a-offscreen',
+                            '#corePrice_feature_div .a-price .a-offscreen',
+                            '.a-price.apexPriceToPay .a-offscreen',
+                            '#corePriceDisplay_desktop_feature_div .a-price-whole',
+                            '.a-price .a-offscreen',
+                        ];
+                        let rawPrice = '';
+                        for (const sel of priceSelectors) {
+                            const el = document.querySelector(sel);
+                            if (el && (el.textContent || '').trim()) {
+                                rawPrice = (el.textContent || '').trim();
+                                break;
+                            }
+                        }
+                        const mrpSelectors = [
+                            '#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen',
+                            '.a-price.a-text-price .a-offscreen',
+                        ];
+                        let rawMrp = '';
+                        for (const sel of mrpSelectors) {
+                            const el = document.querySelector(sel);
+                            if (el && (el.textContent || '').trim()) {
+                                rawMrp = (el.textContent || '').trim();
+                                break;
+                            }
+                        }
+                        const imgEl = document.querySelector('#landingImage') || document.querySelector('#imgTagWrapperId img');
+                        let img = '';
+                        if (imgEl) {
+                            img = (imgEl.getAttribute('data-old-hires') || imgEl.getAttribute('src') || '').trim();
+                        }
+                        return { title: rawTitle, priceText: rawPrice, mrpText: rawMrp, img };
+                    }"""
+                ) or {}
+
+                real_title = re.sub(r"\s+", " ", str(data.get("title") or "")).strip()[:160]
+                p_clean = re.sub(r"[^0-9.]", "", str(data.get("priceText") or ""))
+                m_clean = re.sub(r"[^0-9.]", "", str(data.get("mrpText") or ""))
+                live_price = float(p_clean) if p_clean else None
+                mrp_price = float(m_clean) if m_clean else None
+                img_url = str(data.get("img") or "").strip()
+
+                if not real_title or live_price is None or live_price < 49.0 or live_price > 2500.0:
+                    print(f"[PIN_ENRICH_SKIP] {code} missing/out-of-range price={live_price}")
+                    continue
+                valid_mrp = round(mrp_price, 2) if (mrp_price is not None and mrp_price > live_price) else None
+                valid_img = img_url if img_url.startswith("https://m.media-amazon.com/") else ""
+
+                item_payload = {
+                    "code": code,
+                    "target_url": amz_url,
+                    "in_stock": True,
+                    "anime": str(row.get("anime") or row.get("anime_name") or "Anime").strip()[:80],
+                    "title": real_title,
+                    "matched_title": real_title,
+                    "refresh_title": True,
+                    "price": round(live_price, 2),
+                    "prev_price": valid_mrp,
+                    "price_currency": "INR",
+                }
+                if valid_img:
+                    item_payload["image_url"] = valid_img
+                    item_payload["replacement_image_url"] = valid_img
+
+                if sync_token:
+                    updates.append(item_payload)
+                else:
+                    enriched += 1
+                    print(f"[DRY_RUN] Would enrich {code}: INR {live_price:.0f} (MRP {valid_mrp}) img={bool(valid_img)}")
+            except Exception as exc:
+                print(f"[WARN] pin enrichment failed for {code}: {exc}")
+    finally:
+        ctx.close()
+
+    if updates and sync_token:
+        sync_url = (os.environ.get("RENDER_SYNC_URL") or f"{base_url}/api/sync_deals").strip()
+        try:
+            sr = requests.post(
+                sync_url,
+                headers={
+                    "Authorization": f"Bearer {sync_token}",
+                    "X-Sync-Token": sync_token,
+                    "Content-Type": "application/json",
+                },
+                json={"deals": updates},
+                timeout=20,
+            )
+            if sr.ok:
+                enriched = len(updates)
+                print(f"[PIN_ENRICHED] Synced {enriched} generic dp_* pin link(s) to Render")
+            else:
+                print(f"[WARN] pin enrichment sync HTTP {sr.status_code}")
+        except Exception as exc:
+            print(f"[WARN] pin enrichment sync POST failed: {exc}")
+
+    return enriched
+
+
 def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
     base = (base_url or _get_base_url()).rstrip("/")
     codes = _collect_codes(base, limit)
     if not codes:
         print("[WARN] No live /p/<code> links found in /feed.xml or /deals")
-        return {"ok": True, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "replacements_staged": 0, "queued": 0}
+        return {
+            "ok": True,
+            "checked": 0,
+            "broken": [],
+            "dead_asins": [],
+            "oos_asins": [],
+            "replacements_staged": 0,
+            "pin_enriched": 0,
+            "queued": 0,
+        }
 
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as e:
         print(f"[FAIL] Playwright unavailable: {e}")
-        return {"ok": False, "checked": 0, "broken": [], "dead_asins": [], "oos_asins": [], "replacements_staged": 0, "queued": 0}
+        return {
+            "ok": False,
+            "checked": 0,
+            "broken": [],
+            "dead_asins": [],
+            "oos_asins": [],
+            "replacements_staged": 0,
+            "pin_enriched": 0,
+            "queued": 0,
+        }
 
     broken: list[str] = []
     dead_asins: list[dict] = []
     oos_asins: list[dict] = []
     replacements_staged = 0
+    pin_enriched = 0
     checked = 0
     with sync_playwright() as p:
         exec_path = os.environ.get("CHROMIUM_EXECUTABLE_PATH", "").strip()
@@ -329,6 +564,7 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
                     print(f"[WARN] {code} check failed: {exc}")
             dead_asins, oos_asins = _check_amazon_404_asins(browser, base, limit=12)
             _tok = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+            pin_enriched = enrich_generic_pin_links(browser, base, _tok, limit=5)
             if (dead_asins or oos_asins) and _tok:
                 replacements_staged = find_replacement_candidates(
                     browser, dead_asins + oos_asins, base, _tok, max_items=3
@@ -360,7 +596,7 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
     print(
         f"[SUMMARY] ok=True checked={checked} broken={len(broken)} "
         f"dead_asins={len(dead_asins)} oos_asins={len(oos_asins)} "
-        f"replacements_staged={replacements_staged} queued={queued}"
+        f"replacements_staged={replacements_staged} pin_enriched={pin_enriched} queued={queued}"
     )
     return {
         "ok": True,
@@ -369,6 +605,7 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
         "dead_asins": dead_asins,
         "oos_asins": oos_asins,
         "replacements_staged": replacements_staged,
+        "pin_enriched": pin_enriched,
         "queued": queued,
     }
 

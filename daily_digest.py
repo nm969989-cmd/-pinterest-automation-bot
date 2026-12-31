@@ -319,7 +319,8 @@ def build_daily_digest_message(date_str: str = None) -> str:
     try:
         from database import get_site_monitoring_stats
         mon = get_site_monitoring_stats(24)
-        if mon.get("pageviews", 0) > 0 or mon.get("searches", 0) > 0 or mon.get("buy_clicks", 0) > 0:
+        top_oos = mon.get("top_oos_codes") or []
+        if mon.get("pageviews", 0) > 0 or mon.get("searches", 0) > 0 or mon.get("buy_clicks", 0) > 0 or top_oos:
             funnel_lines.append(
                 f"  • 🌐 Website (24h): <b>{mon.get('pageviews', 0)}</b> views · "
                 f"<b>{mon.get('unique_visitors', 0)}</b> visitors · "
@@ -329,6 +330,12 @@ def build_daily_digest_message(date_str: str = None) -> str:
             if mon.get("zero_result_queries"):
                 ztxt = ", ".join(f"{_html.escape(q)} ({c})" for q, c in mon["zero_result_queries"][:3])
                 funnel_lines.append(f"  • 🔍 0-Result Searches: <i>{ztxt}</i>")
+            if top_oos:
+                non_test_oos = mon.get("oos_non_test_reports")
+                if non_test_oos is None:
+                    non_test_oos = sum(int(c or 0) for _, c in top_oos)
+                otxt = ", ".join(f"<code>{_html.escape(str(code))}</code> ({int(cnt)})" for code, cnt in top_oos[:5])
+                funnel_lines.append(f"  • ⚠️ Top OOS Codes ({int(non_test_oos)} non-test): {otxt}")
     except Exception:
         pass
     if today_countries_str:

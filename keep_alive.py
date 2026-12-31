@@ -670,6 +670,48 @@ def _build_ad_slot_html(cfg, base: str = "", code: str = "") -> str:
     return "\n".join(parts)
 
 
+def _resolve_stub_deal_hub_link(anime_name: str, title: str) -> tuple[str, str]:
+    """Return a clean category/fandom deals page URL and label on animanoizing.pages.dev."""
+    a_low = (anime_name or "").strip().lower()
+    fandom_map = (
+        (("naruto", "shippuden", "boruto"), "naruto", "Naruto Deals"),
+        (("jujutsu", "jjk", "gojo", "sukuna"), "jujutsu-kaisen", "Jujutsu Kaisen Deals"),
+        (("one piece", "luffy", "zoro"), "one-piece", "One Piece Deals"),
+        (("demon slayer", "kimetsu", "tanjiro", "nezuko"), "demon-slayer", "Demon Slayer Deals"),
+        (("attack on titan", "aot", "levi", "eren"), "attack-on-titan", "Attack on Titan Deals"),
+    )
+    for keys, slug, label in fandom_map:
+        if any(k in a_low for k in keys):
+            return f"https://animanoizing.pages.dev/deals/{slug}", label
+    cat_slug = _infer_merch_category(title)
+    cat_labels = {
+        "hoodies": "Anime Hoodies",
+        "dresses": "Anime Apparel",
+        "keychains": "Anime Keychains",
+        "wall-stickers": "Wall Stickers",
+        "wall-paint": "Wall Art & Posters",
+        "desk-setup": "Desk Setup Deals",
+    }
+    if cat_slug in cat_labels:
+        return f"https://animanoizing.pages.dev/deals/{cat_slug}", cat_labels[cat_slug]
+    return "https://animanoizing.pages.dev/deals/under-999", "Deals Under ₹999"
+
+
+def _is_unenriched_bridge_stub(code: str, title: str, stored_price, image_url: str) -> bool:
+    """Detect generic/stub Pinterest-created dp_* entries needing a clean fallback card."""
+    if stored_price is not None:
+        return False
+    t_low = (title or "").strip().lower()
+    if t_low in ("", "anime", "anime product", "anime merchandise", "anime merch", "anime art"):
+        return True
+    import re as _re
+    if _re.search(r"[-—|]\s*epic anime poster\s*$", t_low):
+        return True
+    if str(code or "").startswith("dp_") and not (image_url or "").strip():
+        return True
+    return False
+
+
 @app.route('/p/<code>')
 def bridge_page(code):
     """
@@ -981,6 +1023,11 @@ def bridge_page(code):
     except Exception:
         rich_price_meta = ""
 
+    is_unenriched_stub = _is_unenriched_bridge_stub(code, title, stored_price, image_url)
+    fallback_hub_url, fallback_hub_label = _resolve_stub_deal_hub_link(anime_name, title)
+    safe_fallback_hub_url = _html.escape(fallback_hub_url, quote=True)
+    safe_fallback_hub_label = _html.escape(fallback_hub_label, quote=True)
+
     # Clickable artwork preview with Obsidian studio pedestal for Amazon white-bg cutouts
     is_amazon_img = "m.media-amazon.com" in (image_url or "").lower()
     stage_cls = "art-stage studio" if is_amazon_img else "art-stage dark"
@@ -992,6 +1039,17 @@ def bridge_page(code):
             <img src="{safe_img_url}" alt="{safe_title}" loading="lazy" />
           </div>
           <span class="preview-caption">Click image to open product / preview ↗</span>
+        </a>
+        """
+    elif is_unenriched_stub:
+        preview_img_html = f"""
+        <a class="art-preview-link" href="{safe_amazon_cta}" rel="sponsored noopener" target="_blank">
+          <div class="art-stage dark art-monogram">
+            <span class="verified-pill">AMAZON INDIA</span>
+            <span class="mono-series">{safe_anime}</span>
+            <span class="mono-sub">Live price &amp; photos on Amazon India</span>
+          </div>
+          <span class="preview-caption">Tap to open live product photos &amp; price ↗</span>
         </a>
         """
     else:
@@ -1073,6 +1131,15 @@ def bridge_page(code):
             f'<span class="price-sub" id="priceSub">{price_sub_html}</span>'
             f'{callout_html}'
             f'</div>'
+        )
+    elif is_unenriched_stub:
+        price_block_html = (
+            '<div class="price-box price-empty">'
+            '<span class="price-main">Live price &amp; photos on Amazon India</span>'
+            '<span class="price-sub">Verified Amazon product link · Stock, UPI &amp; COD options update live</span>'
+            f'<a href="{safe_fallback_hub_url}" style="width:100%;margin-top:8px;font-size:0.8rem;font-weight:600;color:#a5b4fc;text-decoration:none;">'
+            f'Or browse verified {safe_fallback_hub_label} →</a>'
+            '</div>'
         )
     else:
         price_block_html = (

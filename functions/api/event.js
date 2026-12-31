@@ -1,8 +1,10 @@
 // Cloudflare Pages Function: privacy-friendly edge event relay (/api/event -> Render site_events)
+// Optional D1 (env.EVENTS_DB) async buffer so events survive Render cold starts.
 // Zero cookies, zero raw IP stored — only a daily rotating SHA-256 12-char hash prefix + country code.
 
 const RENDER_EVENT_URL = "https://pinterest-automation-bot.onrender.com/api/site_event";
 const ALLOWED_EVENTS = new Set(["pageview", "search", "zero_search", "buy_click", "oos_report"]);
+const ALLOWED_SRC_RE = /^[a-z]{2,8}$/;
 const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|facebookexternalhit|twitterbot|whatsapp|telegrambot|uptimerobot/i;
 
 async function makeVisitorKey(ip) {
@@ -95,6 +97,32 @@ export async function onRequestPost(context) {
 
   if (typeof context.waitUntil === "function") {
     context.waitUntil(forward);
+  }
+
+  // Optional durable D1 buffer (zero errors when env.EVENTS_DB is not bound yet)
+  const db = context.env && context.env.EVENTS_DB;
+  if (db && typeof db.prepare === "function") {
+    const merchant = String((body && body.merchant) || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "")
+      .slice(0, 32);
+    const rawSrc = String((body && body.src) || "").trim().toLowerCase();
+    const src = ALLOWED_SRC_RE.test(rawSrc) ? rawSrc : "web";
+    const ts = new Date().toISOString();
+    const d1Task = Promise.resolve()
+      .then(() =>
+        db
+          .prepare(
+            "INSERT INTO edge_events (ts, event_type, path, query, code, merchant, src, country, visitor_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          )
+          .bind(ts, eventType, path, query, code, merchant, src, country, visitorKey)
+          .run()
+      )
+      .catch(() => {});
+    if (typeof context.waitUntil === "function") {
+      context.waitUntil(d1Task);
+    }
   }
 
   return new Response(null, { status: 204, headers });

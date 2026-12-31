@@ -1813,7 +1813,7 @@ CF_HEADERS = """/*
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
-  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://m.media-amazon.com https://res.cloudinary.com https://ik.imagekit.io https://i.ibb.co https://freeimage.host https://static.wixstatic.com https://figuya-media.com https://hachimonjiya.com; connect-src 'self'; form-action 'self' https://wa.me;
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://m.media-amazon.com https://res.cloudinary.com https://ik.imagekit.io https://i.ibb.co https://freeimage.host https://static.wixstatic.com https://figuya-media.com https://hachimonjiya.com; connect-src 'self' https://cloudflareinsights.com; form-action 'self' https://wa.me;
 /
   Cache-Control: public, max-age=300
 /deals/*
@@ -2639,6 +2639,12 @@ def _page_shell(
         f'<div class="channel-actions">{chan_btns}</div>'
         '</section>'
     ) if chan_btns else ""
+    cf_token = os.getenv("CF_WEB_ANALYTICS_TOKEN", "").strip()
+    cf_beacon_tag = (
+        f'  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=\'{{"token":"{cf_token}"}}\'></script>\n'
+        if cf_token and re.fullmatch(r"[A-Za-z0-9-]+", cf_token)
+        else ""
+    )
     transparent_gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
     return f"""<!DOCTYPE html>
@@ -2654,6 +2660,7 @@ def _page_shell(
   <link rel="canonical" href="{safe_canon}">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta property="og:type" content="website">
   <meta property="og:title" content="{safe_title}">
   <meta property="og:description" content="{safe_desc}">
@@ -2768,8 +2775,8 @@ def _page_shell(
   </div>
   <button id="bttBtn" class="btt-btn" type="button" aria-label="Back to top">↑</button>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian24'}" defer></script>
-</body>
+  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian25'}" defer></script>
+{cf_beacon_tag}</body>
 </html>
 """
 
@@ -2972,7 +2979,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     if ".disclosure-bar" not in _existing_css:
         (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
-    css_ver = "obsidian24"
+    css_ver = "obsidian25"
 
     sample_og = next((str(x.get("image_url")) for x in home_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(home_items[0], r_base, nav_prefix="") if home_items else ""
@@ -3306,19 +3313,19 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian24 assets if already newer on disk
+    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian25 assets if already newer on disk
     _existing_js = (site_dir / "app.js").read_text(encoding="utf-8") if (site_dir / "app.js").is_file() else ""
     if "js-combo-total" not in _existing_js:
         _js_body = re.sub(r"</?script>", "", INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")).strip() + "\n"
         (site_dir / "app.js").write_text(_js_body, encoding="utf-8")
     (site_dir / "sw.js").write_text(
-        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v22)\n'
-        f'const CACHE_NAME = "animanoizing-v24";\n'
-        f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/manifest.json"];\n'
+        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v25)\n'
+        f'const CACHE_NAME = "animanoizing-v25";\n'
+        f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/icon-192.png","/apple-touch-icon.png","/manifest.json"];\n'
         'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
         'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'
         'self.addEventListener("fetch",e=>{const r=e.request;if(r.method!=="GET")return;const u=new URL(r.url);if(u.origin!==self.location.origin||u.pathname.startsWith("/r/")||u.pathname.startsWith("/api/"))return;'
-        'if(u.pathname.endsWith(".css")||u.pathname.endsWith(".js")||u.pathname.endsWith(".svg")||u.pathname.endsWith("manifest.json")){e.respondWith(caches.match(r).then(h=>h||fetch(r).then(res=>{if(res&&res.ok){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;})));return;}'
+        'if(u.pathname.endsWith(".css")||u.pathname.endsWith(".js")||u.pathname.endsWith(".svg")||u.pathname.endsWith(".png")||u.pathname.endsWith("manifest.json")){e.respondWith(caches.match(r).then(h=>h||fetch(r).then(res=>{if(res&&res.ok){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;})));return;}'
         'if(r.mode==="navigate"||(r.headers.get("Accept")||"").includes("text/html")){e.respondWith(fetch(r).then(res=>{if(res&&res.ok){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;}).catch(()=>caches.match(r).then(h=>h||caches.match("/index.html")||caches.match("/404.html"))));}});\n',
         encoding="utf-8",
     )

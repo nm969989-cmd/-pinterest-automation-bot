@@ -88,7 +88,7 @@ def _step_probe_render(base_url: str, sync_token: str) -> dict:
     return info
 
 
-def _step_thumbnail_sweep(base_url: str) -> tuple[int, int, int, int]:
+def _step_thumbnail_sweep(base_url: str) -> tuple[int, int, int, int, int]:
     try:
         try:
             from thumbnail_sweep import run_thumbnail_sweep
@@ -99,10 +99,11 @@ def _step_thumbnail_sweep(base_url: str) -> tuple[int, int, int, int]:
         dead_asins = res.get("dead_asins") or []
         oos_asins = res.get("oos_asins") or []
         replacements_staged = int(res.get("replacements_staged") or 0)
-        return len(broken), len(dead_asins), len(oos_asins), replacements_staged
+        pin_enriched = int(res.get("pin_enriched") or 0)
+        return len(broken), len(dead_asins), len(oos_asins), replacements_staged, pin_enriched
     except Exception as e:
         print(f"[WARN] thumbnail_sweep skipped: {e}")
-        return 0, 0, 0, 0
+        return 0, 0, 0, 0, 0
 
 
 def _step_audit_over_budget(base_url: str, sync_token: str) -> int:
@@ -387,7 +388,7 @@ def run_unified_pipeline() -> dict:
 
     print(f"[INFO] Starting unified pipeline against {base_url} at {synced_at}")
     probe = _step_probe_render(base_url, sync_token)
-    broken_thumbs, dead_asins, oos_asins, replacements_staged = _step_thumbnail_sweep(base_url)
+    broken_thumbs, dead_asins, oos_asins, replacements_staged, pin_enriched = _step_thumbnail_sweep(base_url)
     over_budget = _step_audit_over_budget(base_url, sync_token)
     discovered = _step_discover_in_fashion(base_url, sync_token)
     trending_count = _step_anilist_sync()
@@ -406,7 +407,8 @@ def run_unified_pipeline() -> dict:
     print(
         f"[SUMMARY] ok={ok} deals={deals_count} gallery={gallery_count} "
         f"broken_thumbs={broken_thumbs} dead_asins={dead_asins} oos_asins={oos_asins} "
-        f"replacements_staged={replacements_staged} over_budget={over_budget} discovered={discovered} trending={trending_count} "
+        f"replacements_staged={replacements_staged} pin_enriched={pin_enriched} "
+        f"over_budget={over_budget} discovered={discovered} trending={trending_count} "
         f"pushed={pushed} backup_ok={backup_ok} anomalies={anomalies} "
         f"redirect_ok={redirect_ok} edge_ok={edge_ok} synced_at={synced_at}"
     )
@@ -418,6 +420,7 @@ def run_unified_pipeline() -> dict:
         "dead_asins": dead_asins,
         "oos_asins": oos_asins,
         "replacements_staged": replacements_staged,
+        "pin_enriched": pin_enriched,
         "over_budget": over_budget,
         "discovered": discovered,
         "trending": trending_count,

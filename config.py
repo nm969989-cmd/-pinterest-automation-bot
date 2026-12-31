@@ -240,6 +240,19 @@ WEEKLY_REPORT_ENABLED = os.getenv("WEEKLY_REPORT_ENABLED", "true").lower() in ("
 WEEKLY_REPORT_TIME    = os.getenv("WEEKLY_REPORT_TIME", "09:00").strip()
 WEEKLY_REPORT_DAY     = int(os.getenv("WEEKLY_REPORT_DAY", "6"))  # 6 = Sunday
 
+# Optional Cloudflare KV Edge Route Overrides & Web Analytics (empty defaults — never fabricate)
+CF_ACCOUNT_ID          = os.getenv("CF_ACCOUNT_ID", "").strip()
+CF_KV_NAMESPACE_ID     = os.getenv("CF_KV_NAMESPACE_ID", "").strip()
+CF_API_TOKEN           = os.getenv("CF_API_TOKEN", "").strip()
+CF_WEB_ANALYTICS_TOKEN = os.getenv("CF_WEB_ANALYTICS_TOKEN", "").strip()
+
+# Optional Cloudflare R2 Wallpaper Mirror env vars (used by instabox_worker/r2_wallpaper_sync.py):
+#   R2_ACCOUNT_ID        — Cloudflare account ID
+#   R2_ACCESS_KEY_ID     — R2 S3-compatible access key ID
+#   R2_SECRET_ACCESS_KEY — R2 S3-compatible secret access key
+#   R2_BUCKET            — Target R2 bucket name
+#   R2_PUBLIC_BASE       — Public HTTPS base URL (e.g. custom domain or r2.dev URL)
+
 # Ghost Pin Reviver
 GHOST_REVIVER_ENABLED      = os.getenv("GHOST_REVIVER_ENABLED", "true").lower() in ("true", "1", "yes")
 GHOST_REVIVER_MIN_AGE_DAYS = int(os.getenv("GHOST_REVIVER_MIN_AGE_DAYS", "7"))

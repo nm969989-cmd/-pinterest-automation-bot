@@ -3021,8 +3021,10 @@ def get_site_monitoring_stats(hours: int = 24) -> dict:
         "zero_searches": 0,
         "buy_clicks": 0,
         "oos_reports": 0,
+        "oos_non_test_reports": 0,
         "top_queries": [],
         "zero_result_queries": [],
+        "top_oos_codes": [],
     }
     try:
         win = f"-{h} hours"
@@ -3068,6 +3070,23 @@ def get_site_monitoring_stats(hours: int = 24) -> dict:
                 (win,),
             ).fetchall()
             out["zero_result_queries"] = [[str(r[0]), int(r[1] or 0)] for r in zq]
+            oos_rows = conn.execute(
+                "SELECT code, COUNT(*) AS cnt FROM site_events "
+                "WHERE event_type = 'oos_report' AND code != '' "
+                "AND UPPER(code) NOT LIKE '%TEST%' AND code LIKE 'dp_%' "
+                "AND created_at >= datetime('now', ?) "
+                "GROUP BY code ORDER BY cnt DESC LIMIT 10",
+                (win,),
+            ).fetchall()
+            out["top_oos_codes"] = [[str(r[0]), int(r[1] or 0)] for r in oos_rows]
+            oos_nt = conn.execute(
+                "SELECT COUNT(*) FROM site_events "
+                "WHERE event_type = 'oos_report' AND code != '' "
+                "AND UPPER(code) NOT LIKE '%TEST%' AND code LIKE 'dp_%' "
+                "AND created_at >= datetime('now', ?)",
+                (win,),
+            ).fetchone()
+            out["oos_non_test_reports"] = int(oos_nt[0]) if oos_nt and oos_nt[0] else 0
     except Exception:
         pass
     return out

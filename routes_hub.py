@@ -5,8 +5,11 @@ Isolates the Pass 16–20 routes (/api/candidates, /api/site_event, /api/platfor
 away from legacy redirect/bridge routes in keep_alive.py for cleaner maintainability.
 """
 
+import datetime
+import re
 import threading
 import time
+import urllib.parse
 from flask import Blueprint, jsonify, request
 
 hub_bp = Blueprint("hub_bp", __name__)
@@ -14,12 +17,98 @@ hub_bp = Blueprint("hub_bp", __name__)
 _SITE_EVENT_RATE_LOCK = threading.Lock()
 _SITE_EVENT_RATE: dict[str, list[float]] = {}
 
+_KV_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{2,64}$")
+_TRUSTED_KV_HOSTS = (
+    "amazon.in", "amazon.com", "amazon.co.uk", "amazon.de", "amazon.ca", "amazon.co.jp", "amazon.fr",
+    "amzn.to", "amzn.in",
+    "flipkart.com", "fktr.in", "fkrt.it",
+    "ajio.com", "grbcsh.in",
+    "myntra.com", "thesouledstore.com", "bewakoof.com",
+    "displate.com", "aliexpress.com", "shopee.com.my", "shopee.sg", "shopee.ph", "shopee.co.id",
+    "animanoizing.pages.dev",
+)
+
 _DEFAULT_EXCLUDED = {
     "dp_B0FPJ1YNDR",
     "dp_B0GPNQ2D7C",
     "dp_B0C86793PS",
     "dp_B0FFSJPWT8",
 }
+
+
+def _is_trusted_kv_url(target_url: str) -> bool:
+    """Allow only HTTPS URLs pointing at trusted retail/partner hostnames."""
+    raw = str(target_url or "").strip()
+    if not raw or any(ch.isspace() for ch in raw):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(raw)
+    except Exception:
+        return False
+    if parts.scheme.lower() != "https":
+        return False
+    host = (parts.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    return any(host == h or host.endswith("." + h) for h in _TRUSTED_KV_HOSTS)
+
+
+def push_kv_route_override(code: str, target_url: str, merchant: str = "amazon_in") -> dict:
+    """
+    Push an instant edge route override to Cloudflare KV REST API when
+    CF_ACCOUNT_ID, CF_KV_NAMESPACE_ID, and CF_API_TOKEN are all configured.
+    Never logs credentials; fails closed for untrusted/non-HTTPS target URLs.
+    """
+    import os
+    import requests
+
+    clean_code = str(code or "").strip()
+    if not _KV_CODE_RE.fullmatch(clean_code) or ".." in clean_code:
+        return {"ok": False, "skipped": False, "reason": "invalid_code"}
+
+    clean_url = str(target_url or "").strip()
+    if not _is_trusted_kv_url(clean_url):
+        return {"ok": False, "skipped": False, "reason": "untrusted_target_url"}
+
+    clean_merchant = str(merchant or "amazon_in").strip().lower()[:32] or "amazon_in"
+    try:
+        import config as _cfg
+        cfg_acct = getattr(_cfg, "CF_ACCOUNT_ID", "")
+        cfg_ns = getattr(_cfg, "CF_KV_NAMESPACE_ID", "")
+        cfg_tok = getattr(_cfg, "CF_API_TOKEN", "")
+    except Exception:
+        cfg_acct = cfg_ns = cfg_tok = ""
+
+    account_id = (os.getenv("CF_ACCOUNT_ID") or cfg_acct or "").strip()
+    namespace_id = (os.getenv("CF_KV_NAMESPACE_ID") or cfg_ns or "").strip()
+    api_token = (os.getenv("CF_API_TOKEN") or cfg_tok or "").strip()
+    if not (account_id and namespace_id and api_token):
+        return {"ok": False, "skipped": True, "reason": "kv_not_configured"}
+
+    updated_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    kv_url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{urllib.parse.quote(account_id, safe='')}/storage/kv/namespaces/"
+        f"{urllib.parse.quote(namespace_id, safe='')}/values/"
+        f"{urllib.parse.quote(clean_code, safe='')}"
+    )
+    payload = {"url": clean_url, "m": clean_merchant, "updated_at": updated_at}
+    try:
+        resp = requests.put(
+            kv_url,
+            headers={
+                "Authorization": f"Bearer {api_token}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=10,
+        )
+        if 200 <= resp.status_code < 300:
+            return {"ok": True, "code": clean_code, "merchant": clean_merchant, "updated_at": updated_at}
+        return {"ok": False, "skipped": False, "reason": f"cf_http_{resp.status_code}"}
+    except Exception as exc:
+        safe_err = str(exc).replace(api_token, "***")
+        return {"ok": False, "skipped": False, "reason": "request_failed", "error": safe_err[:160]}
 
 
 def register_hub_routes(app, check_sync_auth_fn, notify_admin_async_fn):
@@ -183,6 +272,10 @@ def api_platform_status():
         monitoring_24h = get_site_monitoring_stats(24)
     except Exception:
         pass
+    if isinstance(monitoring_24h, dict):
+        monitoring_24h.setdefault("top_oos_codes", [])
+    else:
+        monitoring_24h = {"top_oos_codes": []}
     return jsonify({
         "ok": True,
         "deals_total": deals_total,
@@ -192,3 +285,33 @@ def api_platform_status():
         "clicks_24h_by_source": clicks_24h,
         "monitoring_24h": monitoring_24h,
     }), 200
+
+
+@hub_bp.route("/api/kv_override", methods=["POST"])
+def api_kv_override():
+    """
+    Token-protected endpoint to push an instant edge route override to
+    Cloudflare KV (when CF_ACCOUNT_ID, CF_KV_NAMESPACE_ID, CF_API_TOKEN are set).
+    """
+    auth_fn = getattr(hub_bp, "_check_sync_auth", None)
+    if auth_fn is None:
+        return jsonify({"ok": False, "error": "auth unavailable"}), 500
+    ok, err_resp = auth_fn(request)
+    if not ok:
+        return err_resp
+
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "invalid JSON body"}), 400
+    code = str(payload.get("code") or "").strip()
+    target_url = str(payload.get("target_url") or payload.get("url") or "").strip()
+    merchant = str(payload.get("merchant") or payload.get("m") or "amazon_in").strip().lower()
+    if not code or not target_url:
+        return jsonify({"ok": False, "error": "code and target_url are required"}), 400
+
+    res = push_kv_route_override(code, target_url, merchant=merchant)
+    if res.get("ok") or res.get("skipped"):
+        return jsonify(res), 200
+    if res.get("reason") in ("invalid_code", "untrusted_target_url"):
+        return jsonify(res), 400
+    return jsonify(res), 502
