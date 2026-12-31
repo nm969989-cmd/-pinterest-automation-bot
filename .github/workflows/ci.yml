@@ -32,6 +32,7 @@ jobs:
           python -W error -m py_compile \
             config.py \
             database.py \
+            automation_loops.py \
             routes_hub.py \
             keep_alive.py \
             lowprice_catalog.py \
@@ -56,7 +57,7 @@ jobs:
 
       - name: Run stdlib unit test suites
         run: |
-          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades -v
+          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation -v
 
       - name: Verify catalog and edge route parity
         run: |

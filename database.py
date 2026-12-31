@@ -253,6 +253,54 @@ def init_db():
             ON site_events (event_type, created_at)
         """)
 
+        # ── Pass 27: Autonomous 4-Platform Automation Tables ────────────────
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS enrich_queue (
+                code       TEXT PRIMARY KEY,
+                reason     TEXT DEFAULT 'pin_click',
+                hits       INTEGER DEFAULT 1,
+                status     TEXT DEFAULT 'pending',
+                queued_at  TEXT,
+                updated_at TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_enrich_queue_priority
+            ON enrich_queue (status, hits DESC, updated_at ASC)
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS drop_broadcast_log (
+                code      TEXT PRIMARY KEY,
+                drop_pct  REAL DEFAULT 0,
+                price     REAL DEFAULT 0,
+                posted_at TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_drop_broadcast_posted_at
+            ON drop_broadcast_log (posted_at)
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS swap_audit_log (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                replaces_code TEXT,
+                new_code      TEXT,
+                old_url       TEXT,
+                old_title     TEXT,
+                old_price     REAL,
+                new_url       TEXT,
+                new_title     TEXT,
+                new_price     REAL,
+                kv_pushed     INTEGER DEFAULT 0,
+                reverted      INTEGER DEFAULT 0,
+                created_at    TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_swap_audit_replaces
+            ON swap_audit_log (replaces_code, id DESC)
+        """)
+
         # ── Stock Uploads Tracking Table ─────────────────────────────────────
         conn.execute("""
             CREATE TABLE IF NOT EXISTS stock_uploads (
@@ -4375,6 +4423,407 @@ def heal_pending_queue() -> int:
         logger.error(f"[Database] heal_pending_queue failed: {e}")
 
     return healed_count
+
+
+# ── Pass 27: Autonomous 4-Platform Automation Helpers ───────────────────────
+
+_VALID_SITE_EVENT_TYPES = ("pageview", "search", "zero_search", "buy_click", "oos_report")
+
+
+def _utc_now_str() -> str:
+    """Return naive UTC ISO timestamp ('YYYY-MM-DD HH:MM:SS')."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).isoformat(
+        sep=" ", timespec="seconds"
+    )
+
+
+def _normalize_utc_ts(raw_ts) -> str:
+    """Normalize ISO-8601/SQLite timestamp string to naive UTC 'YYYY-MM-DD HH:MM:SS'."""
+    s = str(raw_ts or "").strip()
+    if not s:
+        return _utc_now_str()
+    try:
+        iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+        dt = datetime.datetime.fromisoformat(iso)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        return dt.isoformat(sep=" ", timespec="seconds")
+    except Exception:
+        cleaned = s.replace("T", " ").rstrip("Z")
+        return cleaned[:19] if len(cleaned) >= 19 else _utc_now_str()
+
+
+def is_unenriched_dp_row(code: str, link_data: dict | None) -> bool:
+    """Return True when a dp_* tracked link row is still an unenriched stub."""
+    c = str(code or "").strip()
+    if not c.startswith("dp_"):
+        return False
+    if not isinstance(link_data, dict):
+        return True
+    title_low = str(link_data.get("title") or "").strip().lower()
+    image_url = str(link_data.get("image_url") or "").strip()
+    raw_price = link_data.get("last_price")
+    try:
+        has_price = raw_price is not None and float(raw_price) > 0
+    except (TypeError, ValueError):
+        has_price = False
+    if title_low in ("", "anime product", "anime merchandise"):
+        return True
+    if title_low.endswith("- epic anime poster") and not has_price:
+        return True
+    if not has_price and not image_url:
+        return True
+    return False
+
+
+def enqueue_pin_enrich(code: str, reason: str = "pin_click") -> bool:
+    """Upsert a code into enrich_queue, incrementing hits and marking status='pending'."""
+    c = str(code or "").strip()
+    if not c:
+        return False
+    r = str(reason or "pin_click").strip()[:64] or "pin_click"
+    now = _utc_now_str()
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO enrich_queue (code, reason, hits, status, queued_at, updated_at)
+                VALUES (?, ?, 1, 'pending', ?, ?)
+                ON CONFLICT(code) DO UPDATE SET
+                    reason = excluded.reason,
+                    hits = enrich_queue.hits + 1,
+                    status = 'pending',
+                    updated_at = excluded.updated_at
+                """,
+                (c, r, now, now),
+            )
+            conn.commit()
+        return True
+    except Exception as e:
+        logger.error(f"[Database] enqueue_pin_enrich failed for {c}: {e}")
+        return False
+
+
+def list_pending_enrich_codes(limit: int = 10) -> list[dict]:
+    """Return pending enrich_queue rows ordered by hits DESC, updated_at ASC."""
+    lim = max(1, min(200, int(limit or 10)))
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT code, reason, hits, queued_at, updated_at
+                FROM enrich_queue
+                WHERE status = 'pending'
+                ORDER BY hits DESC, updated_at ASC
+                LIMIT ?
+                """,
+                (lim,),
+            ).fetchall()
+        return [
+            {
+                "code": r[0],
+                "reason": r[1],
+                "hits": int(r[2] or 0),
+                "queued_at": r[3],
+                "updated_at": r[4],
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        logger.error(f"[Database] list_pending_enrich_codes failed: {e}")
+        return []
+
+
+def mark_enrich_codes_done(codes: list[str]) -> int:
+    """Mark matching enrich_queue codes as status='done'; return updated row count."""
+    clean = list({str(c or "").strip() for c in (codes or []) if str(c or "").strip()})
+    if not clean:
+        return 0
+    now = _utc_now_str()
+    placeholders = ",".join("?" for _ in clean)
+    try:
+        with _get_conn() as conn:
+            cur = conn.execute(
+                f"""
+                UPDATE enrich_queue
+                SET status = 'done', updated_at = ?
+                WHERE code IN ({placeholders})
+                """,
+                [now] + clean,
+            )
+            conn.commit()
+            return int(cur.rowcount or 0)
+    except Exception as e:
+        logger.error(f"[Database] mark_enrich_codes_done failed: {e}")
+        return 0
+
+
+def count_drop_broadcasts_today_ist() -> int:
+    """Count drop_broadcast_log rows posted on today's IST date."""
+    try:
+        with _get_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM drop_broadcast_log
+                WHERE date(posted_at, '+5 hours', '+30 minutes')
+                    = date('now', '+5 hours', '+30 minutes')
+                """
+            ).fetchone()
+            return int(row[0]) if row and row[0] else 0
+    except Exception as e:
+        logger.error(f"[Database] count_drop_broadcasts_today_ist failed: {e}")
+        return 0
+
+
+def list_eligible_price_drops(
+    min_drop_pct: float = 20.0,
+    dedup_hours: int = 72,
+    limit: int = 3,
+) -> list[dict]:
+    """List verified dp_* price drops not broadcast within dedup_hours."""
+    min_pct = max(0.0, float(min_drop_pct))
+    dedup_win = f"-{max(0, int(dedup_hours))} hours"
+    lim = max(1, min(50, int(limit or 3)))
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    tl.code,
+                    tl.title,
+                    tl.anime_name,
+                    tl.target_url,
+                    tl.image_url,
+                    tl.last_price,
+                    tl.prev_price,
+                    ((tl.prev_price - tl.last_price) * 100.0 / tl.prev_price) AS calc_drop_pct
+                FROM tracked_links tl
+                WHERE tl.code LIKE 'dp_%'
+                  AND tl.last_price IS NOT NULL
+                  AND tl.last_price > 0
+                  AND tl.prev_price IS NOT NULL
+                  AND tl.prev_price > tl.last_price
+                  AND ((tl.prev_price - tl.last_price) * 100.0 / tl.prev_price) >= ?
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM drop_broadcast_log dbl
+                      WHERE dbl.code = tl.code
+                        AND dbl.posted_at >= datetime('now', ?)
+                  )
+                ORDER BY calc_drop_pct DESC
+                LIMIT ?
+                """,
+                (min_pct, dedup_win, lim),
+            ).fetchall()
+        return [
+            {
+                "code": r[0],
+                "title": r[1] or "",
+                "anime_name": r[2] or "",
+                "target_url": r[3] or "",
+                "image_url": r[4] or "",
+                "last_price": float(r[5]),
+                "prev_price": float(r[6]),
+                "drop_pct": round(float(r[7]), 1),
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        logger.error(f"[Database] list_eligible_price_drops failed: {e}")
+        return []
+
+
+def mark_drop_broadcasted(code: str, drop_pct: float, price: float) -> bool:
+    """Upsert a code into drop_broadcast_log with the current UTC timestamp."""
+    c = str(code or "").strip()
+    if not c:
+        return False
+    now = _utc_now_str()
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO drop_broadcast_log (code, drop_pct, price, posted_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(code) DO UPDATE SET
+                    drop_pct = excluded.drop_pct,
+                    price = excluded.price,
+                    posted_at = excluded.posted_at
+                """,
+                (c, float(drop_pct or 0.0), float(price or 0.0), now),
+            )
+            conn.commit()
+        return True
+    except Exception as e:
+        logger.error(f"[Database] mark_drop_broadcasted failed for {c}: {e}")
+        return False
+
+
+def record_swap_audit(
+    replaces_code: str,
+    new_code: str,
+    old_url: str,
+    old_title: str,
+    old_price: float | None,
+    new_url: str,
+    new_title: str,
+    new_price: float | None,
+    kv_pushed: int = 0,
+) -> int:
+    """Insert a swap_audit_log entry and return its new row id."""
+    now = _utc_now_str()
+    with _get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO swap_audit_log (
+                replaces_code, new_code, old_url, old_title, old_price,
+                new_url, new_title, new_price, kv_pushed, reverted, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+            """,
+            (
+                str(replaces_code or "").strip(),
+                str(new_code or "").strip(),
+                str(old_url or ""),
+                str(old_title or ""),
+                float(old_price) if old_price is not None else None,
+                str(new_url or ""),
+                str(new_title or ""),
+                float(new_price) if new_price is not None else None,
+                1 if kv_pushed else 0,
+                now,
+            ),
+        )
+        conn.commit()
+        return int(cur.lastrowid or 0)
+
+
+def get_swap_audit(audit_id: int) -> dict | None:
+    """Fetch a single swap_audit_log row as a dict, or None if not found."""
+    try:
+        with _get_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, replaces_code, new_code, old_url, old_title, old_price,
+                       new_url, new_title, new_price, kv_pushed, reverted, created_at
+                FROM swap_audit_log
+                WHERE id = ?
+                """,
+                (int(audit_id),),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": int(row[0]),
+            "replaces_code": row[1],
+            "new_code": row[2],
+            "old_url": row[3],
+            "old_title": row[4],
+            "old_price": row[5],
+            "new_url": row[6],
+            "new_title": row[7],
+            "new_price": row[8],
+            "kv_pushed": int(row[9] or 0),
+            "reverted": int(row[10] or 0),
+            "created_at": row[11],
+        }
+    except Exception as e:
+        logger.error(f"[Database] get_swap_audit failed for {audit_id}: {e}")
+        return None
+
+
+def revert_swap_audit(audit_id: int) -> dict:
+    """Restore old_url/old_title/old_price in tracked_links and mark audit reverted."""
+    try:
+        aid = int(audit_id)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "invalid_audit_id"}
+    now = _utc_now_str()
+    try:
+        with _get_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT replaces_code, old_url, old_title, old_price, reverted
+                FROM swap_audit_log
+                WHERE id = ?
+                """,
+                (aid,),
+            ).fetchone()
+            if not row:
+                return {"ok": False, "error": "audit_not_found"}
+            replaces_code, old_url, old_title, old_price, reverted = row
+            if int(reverted or 0) != 0:
+                return {"ok": False, "error": "already_reverted"}
+            if not replaces_code or not old_url:
+                return {"ok": False, "error": "missing_restore_target"}
+            conn.execute(
+                """
+                UPDATE tracked_links
+                SET target_url = ?, title = ?, last_price = ?, last_checked_at = ?
+                WHERE code = ?
+                """,
+                (old_url, old_title or "", old_price, now, replaces_code),
+            )
+            conn.execute(
+                "UPDATE swap_audit_log SET reverted = 1 WHERE id = ?",
+                (aid,),
+            )
+            conn.commit()
+        return {
+            "ok": True,
+            "replaces_code": replaces_code,
+            "restored_url": old_url,
+            "restored_title": old_title or "",
+        }
+    except Exception as e:
+        logger.error(f"[Database] revert_swap_audit failed for {audit_id}: {e}")
+        return {"ok": False, "error": str(e)}
+
+
+def import_d1_edge_events(rows: list[dict]) -> int:
+    """Idempotently insert D1 edge_events rows into site_events; return inserted count."""
+    if not rows:
+        return 0
+    inserted = 0
+    try:
+        with _get_conn() as conn:
+            for item in rows:
+                if not isinstance(item, dict):
+                    continue
+                ev = str(item.get("event_type") or "").strip().lower()
+                if ev not in _VALID_SITE_EVENT_TYPES:
+                    continue
+                path = str(item.get("path") or "")[:160]
+                query = str(item.get("query") or "")[:120]
+                code = str(item.get("code") or "")[:64]
+                country = str(item.get("country") or "").upper()[:8]
+                visitor_key = str(item.get("visitor_key") or "")[:64]
+                created_at = _normalize_utc_ts(item.get("ts") or item.get("created_at"))
+                exists = conn.execute(
+                    """
+                    SELECT 1 FROM site_events
+                    WHERE event_type = ? AND path = ? AND query = ?
+                      AND code = ? AND country = ? AND visitor_key = ?
+                      AND created_at = ?
+                    LIMIT 1
+                    """,
+                    (ev, path, query, code, country, visitor_key, created_at),
+                ).fetchone()
+                if exists:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO site_events (event_type, path, query, code, country, visitor_key, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (ev, path, query, code, country, visitor_key, created_at),
+                )
+                inserted += 1
+            conn.commit()
+    except Exception as e:
+        logger.error(f"[Database] import_d1_edge_events failed: {e}")
+    return inserted
 
 
 # Initialize on import

@@ -300,6 +300,41 @@ def _needs_pin_enrichment(row: dict) -> bool:
     return generic_title or missing_price or missing_img
 
 
+def _fetch_enrich_queue_codes(base_url: str, sync_token: str, limit: int = 10) -> list[str]:
+    """Fetch prioritized clicked-pin dp_* codes from Render GET /api/enrich_queue."""
+    if not sync_token:
+        return []
+    safe_limit = max(1, min(30, int(limit or 10)))
+    queue_url = (os.environ.get("RENDER_ENRICH_QUEUE_URL") or f"{base_url}/api/enrich_queue").strip()
+    try:
+        r = requests.get(
+            f"{queue_url}?limit={safe_limit}",
+            headers={
+                "Authorization": f"Bearer {sync_token}",
+                "X-Sync-Token": sync_token,
+                "Accept": "application/json",
+            },
+            timeout=12,
+        )
+        if not r.ok:
+            return []
+        body = r.json() if r.content else {}
+        raw_items = body.get("codes") or body.get("items") or [] if isinstance(body, dict) else []
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in raw_items:
+            code = str(item.get("code") if isinstance(item, dict) else item or "").strip()
+            if code and _DP_CODE_RE.fullmatch(code) and code not in seen:
+                seen.add(code)
+                out.append(code)
+        if out:
+            print(f"[ENRICH_QUEUE] Prioritizing {len(out)} clicked pin code(s) from /api/enrich_queue")
+        return out
+    except Exception as exc:
+        print(f"[WARN] /api/enrich_queue fetch failed (falling back to tracked_links): {exc}")
+        return []
+
+
 def enrich_generic_pin_links(
     browser,
     base: str,
@@ -309,11 +344,12 @@ def enrich_generic_pin_links(
     stats_out: dict | None = None,
 ) -> int:
     """
-    Inspect tracked_links (or provided candidate list) for Pinterest-created dp_*
-    items with generic titles / missing price / missing image_url, visit
-    amazon.in/dp/<ASIN> politely (stops immediately on CAPTCHA), extract real
-    title, INR price (<=2500), optional MRP (> live price), and m.media-amazon.com
-    image URL, and POST valid updates to Render's /api/sync_deals endpoint.
+    Inspect prioritized GET /api/enrich_queue codes ahead of tracked_links
+    (or provided candidate list) for Pinterest-created dp_* items with generic
+    titles / missing price / missing image_url, visit amazon.in/dp/<ASIN>
+    politely (stops immediately on CAPTCHA), extract real title, INR price
+    (<=2500), optional MRP (> live price), and m.media-amazon.com image URL,
+    and POST valid updates to Render's /api/sync_deals endpoint.
     """
     base_url = (base or _get_base_url()).strip().rstrip("/")
     sync_token = (token or "").strip()
@@ -333,6 +369,8 @@ def enrich_generic_pin_links(
         if not sync_token:
             print("[DRY_RUN] SYNC_API_TOKEN unset — skipping authenticated /api/tracked_links fetch for pin enrichment")
             return 0
+        priority_codes = _fetch_enrich_queue_codes(base_url, sync_token, limit=max_n)
+        tracked_rows: list[dict] = []
         links_url = (os.environ.get("RENDER_LINKS_URL") or f"{base_url}/api/tracked_links").strip()
         try:
             r = requests.get(
@@ -344,14 +382,40 @@ def enrich_generic_pin_links(
                 },
                 timeout=15,
             )
-            if not r.ok:
+            if r.ok:
+                body = r.json()
+                tracked_rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
+            else:
                 print(f"[WARN] pin enrichment tracked_links fetch HTTP {r.status_code}")
-                return 0
-            body = r.json()
-            rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
         except Exception as exc:
             print(f"[WARN] pin enrichment tracked_links fetch failed: {exc}")
+
+        if not priority_codes and not tracked_rows:
             return 0
+
+        by_code = {
+            str(tr.get("code") or "").strip(): tr
+            for tr in tracked_rows
+            if isinstance(tr, dict) and tr.get("code")
+        }
+        seen_codes: set[str] = set()
+        for pc in priority_codes:
+            if pc in seen_codes:
+                continue
+            seen_codes.add(pc)
+            existing = by_code.get(pc)
+            if existing is not None:
+                rows.append(existing)
+            else:
+                rows.append({"code": pc, "title": "", "last_price": None, "image_url": ""})
+        for tr in tracked_rows:
+            if not isinstance(tr, dict):
+                continue
+            tc = str(tr.get("code") or "").strip()
+            if not tc or tc in seen_codes:
+                continue
+            seen_codes.add(tc)
+            rows.append(tr)
 
     targets = [row for row in rows if _needs_pin_enrichment(row)][:max_n]
     if not targets:

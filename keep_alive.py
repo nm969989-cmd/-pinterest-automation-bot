@@ -392,6 +392,12 @@ def redirect_link(code):
                 merchant=effective_merchant, country=country, click_source=click_source,
             )
             try:
+                from database import is_unenriched_dp_row, enqueue_pin_enrich
+                if is_unenriched_dp_row(code, link_data):
+                    enqueue_pin_enrich(code, reason=click_source)
+            except Exception:
+                pass
+            try:
                 from database import get_metadata
                 hook_variant = get_metadata(f"hook_var_{code}", "")
                 if hook_variant:

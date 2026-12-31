@@ -245,6 +245,12 @@ CF_ACCOUNT_ID          = os.getenv("CF_ACCOUNT_ID", "").strip()
 CF_KV_NAMESPACE_ID     = os.getenv("CF_KV_NAMESPACE_ID", "").strip()
 CF_API_TOKEN           = os.getenv("CF_API_TOKEN", "").strip()
 CF_WEB_ANALYTICS_TOKEN = os.getenv("CF_WEB_ANALYTICS_TOKEN", "").strip()
+CF_D1_DATABASE_ID      = os.getenv("CF_D1_DATABASE_ID", "").strip()
+
+# Pass 27 Autonomous 4-Platform Closed-Loop Automation
+AUTO_4PLATFORM_ENABLED       = os.getenv("AUTO_4PLATFORM_ENABLED", "true").lower() in ("true", "1", "yes")
+AUTO_OOS_SWAP_ENABLED        = os.getenv("AUTO_OOS_SWAP_ENABLED", "true").lower() in ("true", "1", "yes")
+TELEGRAM_PUBLIC_CHANNEL_ID   = os.getenv("TELEGRAM_PUBLIC_CHANNEL_ID", "").strip()
 
 # Optional Cloudflare R2 Wallpaper Mirror env vars (used by instabox_worker/r2_wallpaper_sync.py):
 #   R2_ACCOUNT_ID        — Cloudflare account ID

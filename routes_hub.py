@@ -171,11 +171,58 @@ def api_candidates():
             exists = conn.execute("SELECT 1 FROM tracked_links WHERE code = ?", (code,)).fetchone()
         if exists:
             return jsonify({"ok": False, "error": "code already exists in tracked_links"}), 409
+        replaces_code = str(payload.get("replaces_code") or "").strip()
+        notify_fn = getattr(hub_bp, "_notify_admin_async", None)
+
+        auto_swap_on = True
+        import os as _os
+        _env_auto = _os.getenv("AUTO_OOS_SWAP_ENABLED")
+        if _env_auto is not None:
+            auto_swap_on = _env_auto.strip().lower() in ("true", "1", "yes")
+        else:
+            try:
+                import config as _cfg
+                auto_swap_on = bool(getattr(_cfg, "AUTO_OOS_SWAP_ENABLED", True))
+            except Exception:
+                auto_swap_on = True
+
+        if replaces_code and auto_swap_on:
+            try:
+                from automation_loops import auto_approve_safe_replacement
+                swap_res = auto_approve_safe_replacement(
+                    payload, push_kv_fn=push_kv_route_override
+                )
+            except Exception:
+                swap_res = {"ok": False, "auto_swapped": False, "reason": "auto_swap_error"}
+
+            if swap_res.get("auto_swapped"):
+                audit_id = swap_res.get("audit_id")
+                kv_ok = bool(swap_res.get("kv_pushed"))
+                old_t = str(swap_res.get("old_title") or replaces_code)[:60]
+                old_p = swap_res.get("old_price")
+                old_p_lbl = f"₹{float(old_p):,.0f}" if old_p not in (None, "") else "N/A"
+                new_t = str(swap_res.get("new_title") or code)[:60]
+                new_p = swap_res.get("new_price")
+                new_p_lbl = f"₹{float(new_p):,.0f}" if new_p not in (None, "") else "N/A"
+                if notify_fn:
+                    notify_fn(
+                        f"🔄 Auto-Swapped OOS {replaces_code} (Audit #{audit_id})\n"
+                        f"• Old: {old_t} ({old_p_lbl})\n"
+                        f"• New: {new_t} ({new_p_lbl})\n"
+                        f"• CF KV: {'pushed' if kv_ok else 'skipped'}\n"
+                        f"Revert anytime via /hub (Audit #{audit_id})."
+                    )
+                return jsonify({
+                    "ok": True,
+                    "auto_swapped": True,
+                    "audit_id": audit_id,
+                    "replaces_code": replaces_code,
+                    "kv_pushed": kv_ok,
+                }), 200
+
         saved = upsert_deal_candidate(payload)
         if not saved:
             return jsonify({"ok": False, "error": "failed to save candidate"}), 500
-        replaces_code = str(payload.get("replaces_code") or "").strip()
-        notify_fn = getattr(hub_bp, "_notify_admin_async", None)
         if replaces_code and notify_fn:
             _p_label = f"₹{float(raw_price):,.0f}" if raw_price not in (None, "") else "Live Price"
             notify_fn(
@@ -299,12 +346,26 @@ def api_platform_status():
     def _env_set(key: str) -> bool:
         return bool((os.getenv(key) or "").strip())
 
+    def _cfg_bool(key: str, default: bool = True) -> bool:
+        raw = os.getenv(key)
+        if raw is not None:
+            return raw.strip().lower() in ("true", "1", "yes")
+        try:
+            import config as _cfg
+            return bool(getattr(_cfg, key, default))
+        except Exception:
+            return default
+
     setup_ready_flags = {
         "github_sync_token": _env_set("GITHUB_SYNC_TOKEN"),
         "telegram_public_channel": _env_set("TELEGRAM_PUBLIC_CHANNEL_URL"),
+        "telegram_channel_id_set": _env_set("TELEGRAM_PUBLIC_CHANNEL_ID"),
         "whatsapp_channel": _env_set("WHATSAPP_CHANNEL_URL"),
         "cf_kv_ready": bool(_env_set("CF_ACCOUNT_ID") and _env_set("CF_KV_NAMESPACE_ID") and _env_set("CF_API_TOKEN")),
+        "cf_d1_ready": bool(_env_set("CF_ACCOUNT_ID") and _env_set("CF_D1_DATABASE_ID") and _env_set("CF_API_TOKEN")),
         "cf_web_analytics": _env_set("CF_WEB_ANALYTICS_TOKEN"),
+        "auto_4platform_enabled": _cfg_bool("AUTO_4PLATFORM_ENABLED", True),
+        "auto_oos_swap_enabled": _cfg_bool("AUTO_OOS_SWAP_ENABLED", True),
         "cuelinks": bool(_env_set("CUELINKS_URL") or cl_eff),
         "extrape": bool(_env_set("EXTRAPE_URL") or ep_eff),
         "displate": _env_set("DISPLATE_AFFILIATE_TAG"),
@@ -354,3 +415,30 @@ def api_kv_override():
     if res.get("reason") in ("invalid_code", "untrusted_target_url"):
         return jsonify(res), 400
     return jsonify(res), 502
+
+
+@hub_bp.route("/api/enrich_queue", methods=["GET"])
+def api_enrich_queue():
+    """
+    Token-protected endpoint returning click-prioritized unenriched dp_* codes
+    so InstaBox enriches clicked Pinterest stubs first.
+    """
+    auth_fn = getattr(hub_bp, "_check_sync_auth", None)
+    if auth_fn is None:
+        return jsonify({"ok": False, "error": "auth unavailable"}), 500
+    ok, err_resp = auth_fn(request)
+    if not ok:
+        return err_resp
+
+    raw_limit = request.args.get("limit", "10")
+    try:
+        limit = max(1, min(50, int(raw_limit)))
+    except (TypeError, ValueError):
+        limit = 10
+
+    try:
+        from database import list_pending_enrich_codes
+        codes = list_pending_enrich_codes(limit=limit) or []
+        return jsonify({"ok": True, "codes": codes}), 200
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500

@@ -137,8 +137,40 @@ def fetch_gallery_manifest(base_url: str, limit: int = 60) -> dict:
     return {"eligible": eligible, "skipped": skipped, "fetched": len(rows)}
 
 
-def sync_wallpapers_to_r2(base_url: str = "", limit: int = 60, upload: bool = False) -> dict:
-    """Run dry-run manifest inspection or optional R2 upload."""
+def _probe_wallpaper_health(url: str, timeout_sec: float = 8.0) -> tuple[bool, str]:
+    """
+    Probe a pure gallery wallpaper URL (HEAD, falling back to ranged GET).
+    Returns (is_broken, reason) where status >= 400, timeout, or request error
+    marks the image as broken/slow and eligible for R2 mirroring.
+    """
+    try:
+        resp = requests.head(url, timeout=timeout_sec, allow_redirects=True)
+        status = int(resp.status_code)
+        if status in (403, 405, 501):
+            with requests.get(
+                url,
+                headers={"Range": "bytes=0-1023"},
+                timeout=timeout_sec,
+                stream=True,
+                allow_redirects=True,
+            ) as g_resp:
+                status = int(g_resp.status_code)
+        if status >= 400:
+            return True, f"http_{status}"
+        return False, "ok"
+    except requests.Timeout:
+        return True, "timeout"
+    except requests.RequestException:
+        return True, "request_error"
+
+
+def sync_wallpapers_to_r2(
+    base_url: str = "",
+    limit: int = 60,
+    upload: bool = False,
+    only_broken: bool = False,
+) -> dict:
+    """Run dry-run manifest inspection or optional R2 upload (optionally only broken/slow URLs)."""
     base = _get_base_url(base_url)
     r2_cfg = _read_r2_config()
     r2_ready = _is_r2_configured(r2_cfg)
@@ -152,6 +184,19 @@ def sync_wallpapers_to_r2(base_url: str = "", limit: int = 60, upload: bool = Fa
     manifest = fetch_gallery_manifest(base, limit=limit)
     eligible = manifest["eligible"]
     skipped = manifest["skipped"]
+
+    skipped_healthy = 0
+    broken_reasons: dict[str, int] = {}
+    if only_broken and eligible:
+        broken_entries: list[dict] = []
+        for entry in eligible:
+            is_broken, reason = _probe_wallpaper_health(entry["url"])
+            if is_broken:
+                broken_entries.append({**entry, "probe_reason": reason})
+                broken_reasons[reason] = broken_reasons.get(reason, 0) + 1
+            else:
+                skipped_healthy += 1
+        eligible = broken_entries
 
     skip_counts: dict[str, int] = {}
     for s in skipped:
@@ -168,15 +213,18 @@ def sync_wallpapers_to_r2(base_url: str = "", limit: int = 60, upload: bool = Fa
             print("[INFO] boto3 unavailable — falling back to dry-run manifest.")
         sample_keys = [e["key"] for e in eligible[:5]]
         print(
-            f"[SUMMARY] ok=True mode={mode_note} fetched={manifest['fetched']} "
-            f"eligible={len(eligible)} skipped_policy={len(skipped)} "
-            f"r2_configured={r2_ready} boto3_available={boto3_ready} sample_keys={sample_keys}"
+            f"[SUMMARY] ok=True mode={mode_note} only_broken={only_broken} fetched={manifest['fetched']} "
+            f"eligible={len(eligible)} skipped_healthy={skipped_healthy} skipped_policy={len(skipped)} "
+            f"uploaded=0 r2_configured={r2_ready} boto3_available={boto3_ready} sample_keys={sample_keys}"
         )
         return {
             "ok": True,
             "mode": mode_note,
+            "only_broken": only_broken,
             "fetched": manifest["fetched"],
             "eligible": len(eligible),
+            "skipped_healthy": skipped_healthy,
+            "broken_reasons": broken_reasons,
             "skipped_policy": len(skipped),
             "skip_counts": skip_counts,
             "uploaded": 0,
@@ -271,15 +319,18 @@ def sync_wallpapers_to_r2(base_url: str = "", limit: int = 60, upload: bool = Fa
 
     ok = failed == 0 or uploaded > 0 or skipped_existing > 0
     print(
-        f"[SUMMARY] ok={ok} mode=upload fetched={manifest['fetched']} "
-        f"eligible={len(eligible)} uploaded={uploaded} skipped_existing={skipped_existing} "
-        f"skipped_policy={len(skipped)} failed={failed}"
+        f"[SUMMARY] ok={ok} mode=upload only_broken={only_broken} fetched={manifest['fetched']} "
+        f"eligible={len(eligible)} skipped_healthy={skipped_healthy} uploaded={uploaded} "
+        f"skipped_existing={skipped_existing} skipped_policy={len(skipped)} failed={failed}"
     )
     return {
         "ok": ok,
         "mode": "upload",
+        "only_broken": only_broken,
         "fetched": manifest["fetched"],
         "eligible": len(eligible),
+        "skipped_healthy": skipped_healthy,
+        "broken_reasons": broken_reasons,
         "skipped_policy": len(skipped),
         "skip_counts": skip_counts,
         "uploaded": uploaded,
@@ -295,11 +346,21 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Inspect manifest only without uploading (default).")
     mode.add_argument("--upload", action="store_true", help="Upload eligible wallpapers when all R2_* vars are set.")
+    parser.add_argument(
+        "--only-broken",
+        action="store_true",
+        help="Probe each eligible gallery URL and mirror only failing/slow (status >= 400 or timeout) images.",
+    )
     parser.add_argument("--limit", type=int, default=60, help="Max public gallery items to fetch (1-100).")
     parser.add_argument("--base-url", default="", help="Optional Render base URL override.")
     args = parser.parse_args(argv)
     try:
-        res = sync_wallpapers_to_r2(base_url=args.base_url, limit=args.limit, upload=bool(args.upload))
+        res = sync_wallpapers_to_r2(
+            base_url=args.base_url,
+            limit=args.limit,
+            upload=bool(args.upload),
+            only_broken=bool(args.only_broken),
+        )
         return 0 if res.get("ok") else 1
     except Exception as exc:
         print(f"[FAIL] r2_wallpaper_sync failed: {exc}")

@@ -691,6 +691,214 @@ class PinScheduler:
         _safe("Ghost reviver", _reviver)
         _safe("Site events 30d prune", _prune_events)
 
+    def _run_4platform_automation(self, now: datetime.datetime, iso_week: str, auto_ib: bool):
+        """
+        Pass 27: Autonomous 4-Platform Closed-Loop IST Automation Timeline.
+        Gated by config.AUTO_4PLATFORM_ENABLED. Every job is persisted via
+        bot_metadata slot keys so Render restarts never double-fire.
+        """
+        if not getattr(config, "AUTO_4PLATFORM_ENABLED", True):
+            return
+
+        from database import get_metadata, set_metadata
+
+        ist_dt = now + datetime.timedelta(hours=5, minutes=30)
+        today_ib = ist_dt.strftime("%Y-%m-%d")
+        hour_key = f"{today_ib}-{ist_dt.hour:02d}"
+        ib_ready = bool(
+            auto_ib
+            and os.environ.get("INSTABOX_API_KEY")
+            and os.environ.get("SYNC_API_TOKEN")
+        )
+
+        # 1. Hourly: D1 edge events -> Render SQLite drain (d1_drain_YYYY-MM-DD-HH)
+        d1_slot = f"d1_drain_{hour_key}"
+        _d1t = getattr(self, "_d1_drain_thread", None)
+        if get_metadata("last_d1_drain_slot", "") != d1_slot and not (_d1t and _d1t.is_alive()):
+            set_metadata("last_d1_drain_slot", d1_slot)
+
+            def _d1_drain_job(_slot=d1_slot):
+                try:
+                    from automation_loops import drain_d1_events_to_sqlite
+                    res = drain_d1_events_to_sqlite()
+                    if not res.get("skipped"):
+                        logger.info(
+                            f"[D1Drain] {_slot}: ok={res.get('ok')} imported={res.get('imported', 0)}"
+                        )
+                except Exception as _de:
+                    logger.debug(f"[D1Drain] {_slot} skipped: {_de}")
+
+            self._d1_drain_thread = threading.Thread(
+                target=_d1_drain_job, daemon=True, name="HourlyD1Drain"
+            )
+            self._d1_drain_thread.start()
+
+        # 2. Every 6h (00, 06, 12, 18 IST): clicked-pin auto-enrich (pin_enrich_YYYY-MM-DD-HH)
+        # Wakes InstaBox ONLY when enrich_queue is non-empty!
+        if ist_dt.hour in (0, 6, 12, 18) and ist_dt.minute < 15:
+            pe_slot = f"pin_enrich_{hour_key}"
+            _pet = getattr(self, "_pin_enrich_thread", None)
+            if get_metadata("last_pin_enrich_slot", "") != pe_slot and not (_pet and _pet.is_alive()):
+                set_metadata("last_pin_enrich_slot", pe_slot)
+
+                def _pin_enrich_job(_slot=pe_slot, _ib_ok=ib_ready):
+                    try:
+                        from database import list_pending_enrich_codes, mark_enrich_codes_done
+                        pending = list_pending_enrich_codes(limit=10)
+                        if not pending:
+                            logger.debug(f"[PinEnrich] {_slot}: enrich_queue empty, skipping InstaBox wake")
+                            return
+                        if not _ib_ok:
+                            logger.debug(f"[PinEnrich] {_slot}: {len(pending)} pending but InstaBox not configured")
+                            return
+                        from instabox_bridge import run_pin_enrich
+                        res = run_pin_enrich(limit=10, timeout_sec=90)
+                        stdout = str(res.get("stdout") or "")
+                        m_cnt = re.search(r"pin_enriched=(\d+)", stdout)
+                        enriched = int(m_cnt.group(1)) if m_cnt else 0
+                        captcha_hit = ("captcha_stopped=True" in stdout) or ("CAPTCHA" in stdout.upper())
+                        logger.info(
+                            f"[PinEnrich] {_slot}: ok={res.get('ok')} enriched={enriched} captcha={captcha_hit}"
+                        )
+                        if enriched > 0:
+                            if not captcha_hit:
+                                try:
+                                    mark_enrich_codes_done([str(r.get("code") or "") for r in pending if r.get("code")])
+                                except Exception:
+                                    pass
+                            try:
+                                from telegram_bot import notify_admin
+                                notify_admin(f"🔎 Auto-enriched {enriched} clicked pin link(s) from enrich_queue.")
+                            except Exception:
+                                pass
+                    except Exception as _pe_err:
+                        logger.warning(f"[PinEnrich] {_slot} failed: {_pe_err}")
+
+                self._pin_enrich_thread = threading.Thread(
+                    target=_pin_enrich_job, daemon=True, name="PinAutoEnrich"
+                )
+                self._pin_enrich_thread.start()
+
+        # 3. Daily 03:00 IST patrol (ib_patrol_YYYY-MM-DD, staggered at 03:30-03:49 IST to avoid 03:00 scan / 03:20 anomaly)
+        if ib_ready and ist_dt.hour == 3 and 30 <= ist_dt.minute < 50:
+            patrol_slot = f"ib_patrol_{today_ib}"
+            _ipt = getattr(self, "_ib_patrol_thread", None)
+            _it = getattr(self, "_instabox_thread", None)
+            _ian = getattr(self, "_instabox_anomaly_thread", None)
+            if (
+                get_metadata("last_ib_patrol_slot", "") != patrol_slot
+                and not (_ipt and _ipt.is_alive())
+                and not (_it and _it.is_alive())
+                and not (_ian and _ian.is_alive())
+            ):
+                set_metadata("last_ib_patrol_slot", patrol_slot)
+
+                def _ib_patrol_job(_slot=patrol_slot, _day=today_ib):
+                    try:
+                        from instabox_bridge import run_unified_pipeline
+                        res = run_unified_pipeline(timeout_sec=150)
+                        logger.info(f"[InstaBox Patrol] {_slot}: ok={res.get('ok')} exit={res.get('exit_code')}")
+                        if res.get("ok"):
+                            set_metadata("last_static_hub_build_date", _day)
+                    except Exception as _ip_err:
+                        logger.warning(f"[InstaBox Patrol] {_slot} failed: {_ip_err}")
+
+                self._ib_patrol_thread = threading.Thread(
+                    target=_ib_patrol_job, daemon=True, name="DailyInstaBoxPatrol"
+                )
+                self._ib_patrol_thread.start()
+
+        # 4. Daily 08:00 IST: silent-when-green 4-platform watchdog (watchdog_YYYY-MM-DD)
+        if ist_dt.hour == 8 and ist_dt.minute < 20:
+            wd_slot = f"watchdog_{today_ib}"
+            _wdt = getattr(self, "_watchdog_thread", None)
+            if get_metadata("last_watchdog_slot", "") != wd_slot and not (_wdt and _wdt.is_alive()):
+                set_metadata("last_watchdog_slot", wd_slot)
+
+                def _watchdog_job(_slot=wd_slot):
+                    try:
+                        from automation_loops import run_4platform_watchdog
+                        report = run_4platform_watchdog(auto_notify=True)
+                        logger.info(f"[Watchdog] {_slot}: status={report.get('status')}")
+                    except Exception as _wd_err:
+                        logger.warning(f"[Watchdog] {_slot} failed: {_wd_err}")
+
+                self._watchdog_thread = threading.Thread(
+                    target=_watchdog_job, daemon=True, name="Daily4PlatformWatchdog"
+                )
+                self._watchdog_thread.start()
+
+        # 5. Daily 09:00 IST: >=20% real price-drop channel broadcast (drop_bcast_YYYY-MM-DD)
+        if ist_dt.hour == 9 and ist_dt.minute < 20:
+            db_slot = f"drop_bcast_{today_ib}"
+            _dbt = getattr(self, "_drop_bcast_thread", None)
+            if get_metadata("last_drop_bcast_slot", "") != db_slot and not (_dbt and _dbt.is_alive()):
+                set_metadata("last_drop_bcast_slot", db_slot)
+
+                def _drop_bcast_job(_slot=db_slot):
+                    try:
+                        from automation_loops import broadcast_daily_price_drops
+                        res = broadcast_daily_price_drops()
+                        logger.info(
+                            f"[DropBroadcast] {_slot}: ok={res.get('ok')} posted={res.get('posted', 0)} skipped={res.get('skipped', False)}"
+                        )
+                    except Exception as _db_err:
+                        logger.warning(f"[DropBroadcast] {_slot} failed: {_db_err}")
+
+                self._drop_bcast_thread = threading.Thread(
+                    target=_drop_bcast_job, daemon=True, name="DailyDropBroadcast"
+                )
+                self._drop_bcast_thread.start()
+
+        # 6. Weekly Sunday 05:00 IST: zero-result search demand harvester (demand_harvester_YYYY-Www)
+        if ib_ready and ist_dt.weekday() == 6 and ist_dt.hour == 5 and ist_dt.minute < 20:
+            dh_slot = f"demand_harvester_{iso_week}"
+            _dht = getattr(self, "_demand_harvester_thread", None)
+            if get_metadata("last_demand_harvester_slot", "") != dh_slot and not (_dht and _dht.is_alive()):
+                set_metadata("last_demand_harvester_slot", dh_slot)
+
+                def _demand_harvester_job(_slot=dh_slot):
+                    try:
+                        from database import get_site_monitoring_stats
+                        from instabox_bridge import run_demand_finder
+                        st = get_site_monitoring_stats(168) or {}
+                        zqs = st.get("zero_result_queries") or []
+                        targets = [
+                            str(row[0]).strip()
+                            for row in zqs
+                            if isinstance(row, (list, tuple)) and len(row) >= 2 and str(row[0]).strip() and int(row[1] or 0) >= 2
+                        ][:2]
+                        if not targets:
+                            logger.debug(f"[DemandHarvester] {_slot}: no zero_result_queries with count >= 2")
+                            return
+                        total_staged = 0
+                        for q in targets:
+                            try:
+                                res = run_demand_finder(q, timeout_sec=90)
+                                out = str(res.get("stdout") or "")
+                                m_st = re.search(r"staged=(\d+)", out)
+                                if m_st:
+                                    total_staged += int(m_st.group(1))
+                            except Exception as _qe:
+                                logger.warning(f"[DemandHarvester] Query '{q}' failed: {_qe}")
+                        logger.info(f"[DemandHarvester] {_slot}: queries={len(targets)} staged={total_staged}")
+                        if total_staged > 0:
+                            try:
+                                from telegram_bot import notify_admin
+                                notify_admin(
+                                    f"🔍 Weekly Demand Harvester staged {total_staged} deal candidate(s) "
+                                    f"for: {', '.join(targets)}. Review in /hub → ✅ Review Deals."
+                                )
+                            except Exception:
+                                pass
+                    except Exception as _dh_err:
+                        logger.warning(f"[DemandHarvester] {_slot} failed: {_dh_err}")
+
+                self._demand_harvester_thread = threading.Thread(
+                    target=_demand_harvester_job, daemon=True, name="WeeklyDemandHarvester"
+                )
+                self._demand_harvester_thread.start()
+
     def _worker_loop(self):
         """Supervisor: an unexpected exception must not kill the posting thread."""
         while self.is_running:
@@ -1171,6 +1379,11 @@ class PinScheduler:
                             target=_weekly_ib_digest, daemon=True, name="WeeklyInstaBoxDigest"
                         )
                         self._instabox_digest_thread.start()
+
+                # Pass 27: 4-Platform Closed-Loop IST Automation Timeline
+                # Gated by config.AUTO_4PLATFORM_ENABLED; every job is guarded by
+                # a bot_metadata slot key so restarts never double-fire.
+                self._run_4platform_automation(now, _iso_week, _auto_ib)
             except Exception as _wk_e:
                 logger.debug(f"[Scheduler] Weekly maintenance check skipped: {_wk_e}")
 

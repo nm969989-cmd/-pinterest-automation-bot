@@ -11,6 +11,7 @@ Runs in sequence with graceful per-step error isolation:
 
 import datetime
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -381,6 +382,51 @@ def ping_gsc_sitemap(site_base: str = "") -> str:
     return sm_url
 
 
+def _step_r2_wallpaper_mirror() -> int:
+    """Optionally mirror broken/slow pure gallery wallpapers to R2 when all 5 R2_* vars exist."""
+    r2_keys = (
+        "R2_ACCOUNT_ID",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "R2_BUCKET",
+        "R2_PUBLIC_BASE",
+    )
+    if not all((os.environ.get(k) or "").strip() for k in r2_keys):
+        print("[INFO] R2_* env vars incomplete — skipping R2 wallpaper mirror")
+        return 0
+    script = WORKER_DIR / "r2_wallpaper_sync.py"
+    if not script.exists():
+        print("[WARN] r2_wallpaper_sync.py not found — skipping R2 mirror")
+        return 0
+    secrets = [(os.environ.get(k) or "").strip() for k in ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ACCOUNT_ID")]
+    secrets = [s for s in secrets if s]
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(script), "--only-broken", "--upload"],
+            cwd=str(WORKER_DIR),
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        out = proc.stdout or ""
+        m = re.search(r"uploaded=(\d+)", out)
+        mirrored = int(m.group(1)) if m else 0
+        if proc.returncode == 0:
+            print(f"[OK] r2_wallpaper_mirror r2_mirrored={mirrored}")
+        else:
+            err_safe = (proc.stderr or out)[-200:]
+            for s in secrets:
+                err_safe = err_safe.replace(s, "***")
+            print(f"[WARN] r2_wallpaper_mirror exited {proc.returncode}: {err_safe}")
+        return mirrored
+    except Exception as e:
+        err_safe = str(e)
+        for s in secrets:
+            err_safe = err_safe.replace(s, "***")
+        print(f"[WARN] r2_wallpaper_mirror skipped: {err_safe}")
+        return 0
+
+
 def run_unified_pipeline() -> dict:
     base_url = _get_base_url()
     sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
@@ -392,6 +438,7 @@ def run_unified_pipeline() -> dict:
     over_budget = _step_audit_over_budget(base_url, sync_token)
     discovered = _step_discover_in_fashion(base_url, sync_token)
     trending_count = _step_anilist_sync()
+    r2_mirrored = _step_r2_wallpaper_mirror()
     hub_res = _step_build_hub(base_url)
     pushed = _step_optional_git_push()
     backup_ok = _step_backup_sync(base_url, sync_token)
@@ -409,7 +456,7 @@ def run_unified_pipeline() -> dict:
         f"broken_thumbs={broken_thumbs} dead_asins={dead_asins} oos_asins={oos_asins} "
         f"replacements_staged={replacements_staged} pin_enriched={pin_enriched} "
         f"over_budget={over_budget} discovered={discovered} trending={trending_count} "
-        f"pushed={pushed} backup_ok={backup_ok} anomalies={anomalies} "
+        f"r2_mirrored={r2_mirrored} pushed={pushed} backup_ok={backup_ok} anomalies={anomalies} "
         f"redirect_ok={redirect_ok} edge_ok={edge_ok} synced_at={synced_at}"
     )
     return {
@@ -424,6 +471,7 @@ def run_unified_pipeline() -> dict:
         "over_budget": over_budget,
         "discovered": discovered,
         "trending": trending_count,
+        "r2_mirrored": r2_mirrored,
         "pushed": pushed,
         "backup_ok": backup_ok,
         "anomalies": anomalies,

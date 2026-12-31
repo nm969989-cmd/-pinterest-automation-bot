@@ -38,6 +38,7 @@ def _build_hub_keyboard():
             InlineKeyboardButton("📊 Top Series", callback_data="hub:top_series"),
         ],
         [
+            InlineKeyboardButton("💓 Pulse", callback_data="hub:pulse"),
             InlineKeyboardButton("🧭 Setup Status", callback_data="hub:setup_status"),
         ],
         [
@@ -254,6 +255,63 @@ def make_hub_callback_handler(is_admin_fn):
             if total_c == 0:
                 lines.append("\n<i>No non-bot affiliate clicks recorded in this window yet.</i>")
             await query.message.reply_text("\n".join(lines), parse_mode="HTML", disable_web_page_preview=True)
+        elif action == "pulse":
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            from automation_loops import format_watchdog_message, run_4platform_watchdog
+            await query.message.reply_text("💓 Checking all 4 platforms...")
+            report = await asyncio.to_thread(run_4platform_watchdog, False)
+            txt = format_watchdog_message(report)
+            fix_kb = InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔎 Enrich Pins", callback_data="hub:enrich_pins"),
+                InlineKeyboardButton("✅ Review Deals", callback_data="hub:review_deals"),
+                InlineKeyboardButton("🧭 Setup Status", callback_data="hub:setup_status"),
+            ]])
+            try:
+                await query.message.reply_text(
+                    txt, parse_mode="HTML", reply_markup=fix_kb, disable_web_page_preview=True
+                )
+            except Exception:
+                await query.message.reply_text(
+                    txt, reply_markup=fix_kb, disable_web_page_preview=True
+                )
+        elif action.startswith("revert_swap:"):  # callback_data="hub:revert_swap:<audit_id>"
+            raw_aid = action[12:].strip()
+            try:
+                aid = int(raw_aid)
+            except ValueError:
+                await query.message.reply_text(f"❌ Invalid swap audit ID: <code>{_html.escape(raw_aid)}</code>", parse_mode="HTML")
+                return
+            from database import revert_swap_audit
+            res = await asyncio.to_thread(revert_swap_audit, aid)
+            if not res.get("ok"):
+                await query.message.reply_text(
+                    f"❌ Could not revert swap #{aid}: {_html.escape(str(res.get('error') or 'unknown'))}",
+                    parse_mode="HTML",
+                )
+                return
+            replaces_c = str(res.get("replaces_code") or "")
+            restored_url = str(res.get("restored_url") or "")
+            restored_title = str(res.get("restored_title") or "")
+            kv_note = "skipped"
+            if replaces_c and restored_url:
+                try:
+                    from routes_hub import push_kv_route_override
+                    kv_res = await asyncio.to_thread(push_kv_route_override, replaces_c, restored_url, "amazon_in")
+                    if kv_res.get("ok"):
+                        kv_note = "CF KV rolled back"
+                    elif kv_res.get("skipped"):
+                        kv_note = f"CF KV skipped ({kv_res.get('reason', 'unconfigured')})"
+                    else:
+                        kv_note = f"CF KV error ({kv_res.get('reason', 'failed')})"
+                except Exception as exc:
+                    kv_note = f"CF KV error ({str(exc)[:60]})"
+            title_line = f"\n• Restored: {_html.escape(restored_title[:90])}" if restored_title else ""
+            await query.message.reply_text(
+                f"↩️ Reverted swap <b>#{aid}</b> for <code>{_html.escape(replaces_c)}</code>{title_line}\n"
+                f"• Edge: {_html.escape(kv_note)}",
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            )
         elif action == "setup_status":
             txt = await asyncio.to_thread(_format_setup_status)
             await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
@@ -311,20 +369,41 @@ def make_hub_callback_handler(is_admin_fn):
             await _send_next_candidate_card(query.message)
         elif action.startswith("cand_ok:"):
             cand_code = action[8:].strip()
-            from database import decide_deal_candidate
+            from database import decide_deal_candidate, get_deal_candidate
             res = await asyncio.to_thread(decide_deal_candidate, cand_code, "approved")
             if res.get("ok"):
                 target_c = str(res.get("target_code") or cand_code)
                 replaces_c = str(res.get("replaces_code") or "")
+                target_url = str(res.get("target_url") or "")
+                if not target_url:
+                    try:
+                        cand_row = await asyncio.to_thread(get_deal_candidate, cand_code)
+                        if isinstance(cand_row, dict):
+                            target_url = str(cand_row.get("target_url") or "")
+                    except Exception:
+                        target_url = ""
+                kv_line = ""
+                if target_c and target_url:
+                    try:
+                        from routes_hub import push_kv_route_override
+                        kv_res = await asyncio.to_thread(push_kv_route_override, target_c, target_url, "amazon_in")
+                        if kv_res.get("ok"):
+                            kv_line = "\n⚡ CF KV edge route updated (&lt;1s)."
+                        elif kv_res.get("skipped"):
+                            kv_line = f"\nℹ️ CF KV skipped ({_html.escape(str(kv_res.get('reason') or 'unconfigured'))})."
+                        else:
+                            kv_line = f"\n⚠️ CF KV update failed ({_html.escape(str(kv_res.get('reason') or 'error'))})."
+                    except Exception as exc:
+                        kv_line = f"\n⚠️ CF KV update error ({_html.escape(str(exc)[:60])})."
                 if replaces_c and target_c != cand_code:
                     msg = (
                         f"✅ Approved &amp; replaced <code>{_html.escape(target_c)}</code> "
-                        f"(with <code>{_html.escape(cand_code)}</code>) in tracked_links!\n"
+                        f"(with <code>{_html.escape(cand_code)}</code>) in tracked_links!{kv_line}\n"
                         f"Run 🌐 Build Pages Hub or ⚡ Full Sync to push it live."
                     )
                 else:
                     msg = (
-                        f"✅ Approved &amp; published <code>{_html.escape(target_c)}</code> to tracked_links!\n"
+                        f"✅ Approved &amp; published <code>{_html.escape(target_c)}</code> to tracked_links!{kv_line}\n"
                         f"Run 🌐 Build Pages Hub or ⚡ Full Sync to push it live."
                     )
                 await query.message.reply_text(msg, parse_mode="HTML")
