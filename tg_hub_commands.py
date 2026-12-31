@@ -34,6 +34,13 @@ def _build_hub_keyboard():
             InlineKeyboardButton("🌐 Build Pages Hub", callback_data="hub:build_hub"),
         ],
         [
+            InlineKeyboardButton("🔎 Enrich Pins", callback_data="hub:enrich_pins"),
+            InlineKeyboardButton("📊 Top Series", callback_data="hub:top_series"),
+        ],
+        [
+            InlineKeyboardButton("🧭 Setup Status", callback_data="hub:setup_status"),
+        ],
+        [
             InlineKeyboardButton("⚡ Full Sync", callback_data="hub:full_sync"),
             InlineKeyboardButton("🔗 Sync Check", callback_data="hub:sync_check"),
         ],
@@ -205,6 +212,51 @@ def make_hub_callback_handler(is_admin_fn):
             res = await asyncio.to_thread(run_thumbnail_sweep, 90)
             out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
             await query.message.reply_text(f"🖼️ Thumbnail Sweep:\n{out}")
+        elif action == "enrich_pins":
+            import re as _re
+            from instabox_bridge import run_pin_enrich
+            await query.message.reply_text("🔎 Enriching generic dp_* pin links on InstaBox (limit=10)...")
+            res = await asyncio.to_thread(run_pin_enrich, 10, 90)
+            stdout = str(res.get("stdout") or "")
+            err = str(res.get("error") or res.get("stderr") or "")
+            if not res.get("ok"):
+                msg = f"❌ Enrich Pins failed: {_html.escape((err or stdout or 'unknown error')[:500])}"
+            elif "[DRY_RUN]" in stdout or "dry_run=True" in stdout:
+                msg = "🟡 Enrich Pins (dry-run): <code>SYNC_API_TOKEN</code> is unset on worker — enriched=0."
+            else:
+                m_cnt = _re.search(r"pin_enriched=(\d+)", stdout)
+                enriched_n = int(m_cnt.group(1)) if m_cnt else 0
+                captcha_hit = ("captcha_stopped=True" in stdout) or ("CAPTCHA" in stdout.upper())
+                if captcha_hit:
+                    msg = f"🛑 Enrich Pins halted cleanly on CAPTCHA — <b>enriched={enriched_n}</b> before stop."
+                else:
+                    msg = f"✅ Enrich Pins complete — <b>enriched={enriched_n}</b>."
+            await query.message.reply_text(msg, parse_mode="HTML", disable_web_page_preview=True)
+        elif action == "top_series":
+            from database import get_top_clicked_series_and_categories
+            sc = await asyncio.to_thread(get_top_clicked_series_and_categories, 7, 6)
+            total_c = int(sc.get("total_clicks") or 0)
+            series_rows = sc.get("series") or []
+            cat_rows = sc.get("categories") or []
+            lines = [
+                f"📊 <b>Top Series &amp; Categories (Last {int(sc.get('days') or 7)}d IST)</b>",
+                "━━━━━━━━━━━━━━━━━━━━",
+                f"• Total Non-Bot Clicks: <b>{total_c}</b>",
+            ]
+            if series_rows:
+                lines.append("\n<b>Top Series:</b>")
+                for s_name, s_cnt in series_rows:
+                    lines.append(f"  • {_html.escape(str(s_name))}: <b>{int(s_cnt)}</b>")
+            if cat_rows:
+                lines.append("\n<b>Top Categories:</b>")
+                for c_name, c_cnt in cat_rows:
+                    lines.append(f"  • {_html.escape(str(c_name))}: <b>{int(c_cnt)}</b>")
+            if total_c == 0:
+                lines.append("\n<i>No non-bot affiliate clicks recorded in this window yet.</i>")
+            await query.message.reply_text("\n".join(lines), parse_mode="HTML", disable_web_page_preview=True)
+        elif action == "setup_status":
+            txt = await asyncio.to_thread(_format_setup_status)
+            await query.message.reply_text(txt, parse_mode="HTML", disable_web_page_preview=True)
         elif action == "build_hub":
             from instabox_bridge import run_build_static_hub
             from database import get_metadata
@@ -383,6 +435,56 @@ def _format_traffic_summary_with_demand() -> tuple[str, str]:
 def _format_traffic_summary() -> str:
     txt, _ = _format_traffic_summary_with_demand()
     return txt
+
+
+def _format_setup_status() -> str:
+    """Return masked SET/UNSET setup checklist ONLY (never prints secret values or URLs)."""
+    import os as _os
+
+    def _is_set(env_key: str, fallback_val: str = "") -> bool:
+        return bool((_os.environ.get(env_key) or "").strip() or (fallback_val or "").strip())
+
+    def _badge(flag: bool) -> str:
+        return "🟢 <b>SET</b>" if flag else "⚪ <b>UNSET</b>"
+
+    ek_cat_cnt = 0
+    try:
+        ek_cat_cnt = len(runtime_config.list_cat_in_links() or {})
+    except Exception:
+        ek_cat_cnt = 0
+    try:
+        cl_val = runtime_config.get_effective_cuelinks_url()
+    except Exception:
+        cl_val = ""
+    try:
+        ep_val = runtime_config.get_effective_extrape_url()
+    except Exception:
+        ep_val = ""
+
+    checks = [
+        ("GITHUB_SYNC_TOKEN", _is_set("GITHUB_SYNC_TOKEN")),
+        ("TELEGRAM_PUBLIC_CHANNEL_URL", _is_set("TELEGRAM_PUBLIC_CHANNEL_URL")),
+        ("WHATSAPP_CHANNEL_URL", _is_set("WHATSAPP_CHANNEL_URL")),
+        ("CF_ACCOUNT_ID", _is_set("CF_ACCOUNT_ID")),
+        ("CF_KV_NAMESPACE_ID", _is_set("CF_KV_NAMESPACE_ID")),
+        ("CF_API_TOKEN", _is_set("CF_API_TOKEN")),
+        ("CF_WEB_ANALYTICS_TOKEN", _is_set("CF_WEB_ANALYTICS_TOKEN")),
+        ("CUELINKS_URL", _is_set("CUELINKS_URL", cl_val)),
+        ("EXTRAPE_URL", _is_set("EXTRAPE_URL", ep_val)),
+        ("DISPLATE_AFFILIATE_TAG", _is_set("DISPLATE_AFFILIATE_TAG")),
+        ("GEMINI_API_KEY", _is_set("GEMINI_API_KEY")),
+        ("INSTABOX_API_KEY", _is_set("INSTABOX_API_KEY")),
+        ("INSTABOX_MACHINE_ID", _is_set("INSTABOX_MACHINE_ID")),
+        ("SYNC_API_TOKEN", _is_set("SYNC_API_TOKEN")),
+    ]
+    lines = [
+        "🧭 <b>Setup Status (Masked SET / UNSET)</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+    ]
+    for label, flag in checks:
+        lines.append(f"• <code>{_html.escape(label)}</code>: {_badge(flag)}")
+    lines.append(f"• <code>cat_in_links</code> (/setcat_in): <b>{ek_cat_cnt}</b> configured")
+    return "\n".join(lines)
 
 
 def _run_sync_check() -> str:

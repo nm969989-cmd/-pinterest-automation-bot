@@ -4,11 +4,15 @@
   const chips = Array.from(document.querySelectorAll('.chip[data-q]'));
   const tabs = Array.from(document.querySelectorAll('.tab[data-cat]'));
   const budgetBtns = Array.from(document.querySelectorAll('.budget-chip[data-budget]'));
+  const storeBtns = Array.from(document.querySelectorAll('#storeChips .store-chip[data-store]'));
   const seriesFilterBtns = Array.from(document.querySelectorAll('.chip[data-series-filter]'));
   const sortSel = document.getElementById('dealSort');
   const dealGrids = Array.from(document.querySelectorAll('.grid'));
   let activeCat = 'all';
   let activeBudget = 'all';
+  let activeMinInr = null;
+  let activeMaxInr = null;
+  let activeStore = 'all';
   let activeSeriesFilter = 'all';
   let lastShownCount = cards.length;
   let searchEvTimer = null;
@@ -105,6 +109,9 @@
     if (input) input.value = '';
     activeCat = 'all';
     activeBudget = 'all';
+    activeMinInr = null;
+    activeMaxInr = null;
+    activeStore = 'all';
     activeSeriesFilter = 'all';
     chips.forEach(ch => ch.classList.remove('active'));
     tabs.forEach((t, i) => {
@@ -113,6 +120,11 @@
       t.setAttribute('aria-selected', isAll ? 'true' : 'false');
     });
     budgetBtns.forEach(b => b.classList.toggle('active', (b.getAttribute('data-budget') || '') === 'all'));
+    storeBtns.forEach(b => {
+      const isAll = (b.getAttribute('data-store') || '') === 'all';
+      b.classList.toggle('active', isAll);
+      b.setAttribute('aria-pressed', isAll ? 'true' : 'false');
+    });
     seriesFilterBtns.forEach(b => b.classList.toggle('active', (b.getAttribute('data-series-filter') || '') === 'all'));
     apply();
   }
@@ -154,16 +166,22 @@
       const ser = (c.getAttribute('data-series') || '').toLowerCase();
       const isDrop = c.getAttribute('data-drop') === '1';
       const inrVal = parseFloat(c.getAttribute('data-price-inr') || '0');
+      const stores = (c.getAttribute('data-stores') || 'amazon').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
       const okTerm = !term || hay.includes(term);
       const okCat = activeCat === 'all' || (activeCat === 'drops' ? isDrop : cat === activeCat);
       const okSer = activeSeriesFilter === 'all' || ser === activeSeriesFilter || hay.includes(activeSeriesFilter);
+      const okStore = activeStore === 'all' || stores.includes(activeStore);
       let okBudget = true;
       if (activeBudget === 'saved') okBudget = wishSet.has(code);
-      else if (activeBudget !== 'all') {
+      else if (activeMinInr !== null || activeMaxInr !== null) {
+        const lo = activeMinInr !== null ? activeMinInr : 0;
+        const hi = activeMaxInr !== null ? activeMaxInr : Infinity;
+        okBudget = inrVal > 0 && inrVal >= lo && inrVal <= hi;
+      } else if (activeBudget !== 'all') {
         const cap = parseFloat(activeBudget);
         okBudget = !isNaN(cap) && inrVal > 0 && inrVal <= cap;
       }
-      const ok = okTerm && okCat && okSer && okBudget;
+      const ok = okTerm && okCat && okSer && okStore && okBudget;
       c.style.display = ok ? '' : 'none';
       if (ok) shown++;
     });
@@ -192,6 +210,28 @@
     budgetBtns.forEach(x => x.classList.remove('active'));
     b.classList.add('active');
     activeBudget = b.getAttribute('data-budget') || 'all';
+    const minAttr = b.getAttribute('data-min-inr');
+    const maxAttr = b.getAttribute('data-max-inr');
+    if (minAttr !== null || maxAttr !== null) {
+      const lo = minAttr !== null ? parseFloat(minAttr) : 0;
+      const hi = maxAttr !== null ? parseFloat(maxAttr) : Infinity;
+      activeMinInr = isNaN(lo) ? 0 : lo;
+      activeMaxInr = isNaN(hi) ? Infinity : hi;
+    } else {
+      activeMinInr = null;
+      activeMaxInr = null;
+    }
+    apply();
+  }));
+
+  storeBtns.forEach(b => b.addEventListener('click', () => {
+    storeBtns.forEach(x => {
+      x.classList.remove('active');
+      x.setAttribute('aria-pressed', 'false');
+    });
+    b.classList.add('active');
+    b.setAttribute('aria-pressed', 'true');
+    activeStore = (b.getAttribute('data-store') || 'all').toLowerCase();
     apply();
   }));
 
@@ -329,6 +369,27 @@
     budgetBtns.forEach(b => {
       const capRaw = b.getAttribute('data-budget') || '';
       if (!capRaw || capRaw === 'all' || capRaw === 'saved') return;
+      const minAttr = b.getAttribute('data-min-inr');
+      const maxAttr = b.getAttribute('data-max-inr');
+      if (minAttr !== null || maxAttr !== null) {
+        const lo = minAttr !== null ? parseFloat(minAttr) : 0;
+        const hi = maxAttr !== null ? parseFloat(maxAttr) : 99999;
+        if (isNaN(lo) || isNaN(hi)) return;
+        if (lo <= 0) {
+          b.textContent = cur === 'USD'
+            ? ('Under $' + (hi / USD_INR).toFixed(2))
+            : ('Under ₹' + Math.round(hi).toLocaleString('en-IN'));
+        } else if (hi >= 99999) {
+          b.textContent = cur === 'USD'
+            ? ('$' + (lo / USD_INR).toFixed(2) + '+')
+            : ('₹' + Math.round(lo).toLocaleString('en-IN') + '+');
+        } else {
+          b.textContent = cur === 'USD'
+            ? ('$' + (lo / USD_INR).toFixed(2) + '–$' + (hi / USD_INR).toFixed(2))
+            : ('₹' + Math.round(lo).toLocaleString('en-IN') + '–₹' + Math.round(hi).toLocaleString('en-IN'));
+        }
+        return;
+      }
       const cap = parseFloat(capRaw);
       if (isNaN(cap) || cap <= 0) return;
       if (cur === 'USD') {

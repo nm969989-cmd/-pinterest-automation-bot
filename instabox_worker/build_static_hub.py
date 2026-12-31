@@ -2417,6 +2417,12 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "", site_base: 
     if resolved_gc:
         partner_parts.append(f'<a class="gc-link" href="{_html.escape(resolved_gc, quote=True)}" target="_blank" rel="sponsored noopener noreferrer">AJIO Tees ↗</a>')
     ek_html = f'<div class="partner-links">{"".join(partner_parts)}</div>' if partner_parts else ""
+    stores_list = ["amazon"]
+    if resolved_fk:
+        stores_list.append("flipkart")
+    if resolved_gc:
+        stores_list.append("ajio")
+    stores_attr = ",".join(stores_list)
     fk_html = ""
     wa_btn = f'<a class="wa-btn" href="https://wa.me/?text={wa_text}" target="_blank" rel="noopener noreferrer" aria-label="Share on WhatsApp" title="Share on WhatsApp">↗</a>'
     fact_badge = _extract_micro_badge(title)
@@ -2436,7 +2442,7 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "", site_base: 
     pills_row = f'<div class="meta-pills">{fact_html}{rating_html}</div>' if (fact_html or rating_html) else ""
 
     return (
-        f'<article class="card" data-code="{safe_code}" data-search="{search_blob}" data-cat="{cat}" '
+        f'<article class="card" data-code="{safe_code}" data-search="{search_blob}" data-cat="{cat}" data-stores="{stores_attr}" '
         f'data-drop="{"1" if is_drop_flag else "0"}" data-drop-pct="{drop_pct_val}" data-in-stock="{"1" if in_stock else "0"}" data-series="{safe_anime}" '
         f'data-title="{safe_title}" data-price="{price_str}" data-price-num="{price_num}" '
         f'data-price-cur="{price_cur}" data-price-inr="{inr_attr}" data-mrp="{mrp_attr}" '
@@ -2775,7 +2781,7 @@ def _page_shell(
   </div>
   <button id="bttBtn" class="btt-btn" type="button" aria-label="Back to top">↑</button>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian25'}" defer></script>
+  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian26'}" defer></script>
 {cf_beacon_tag}</body>
 </html>
 """
@@ -2804,7 +2810,27 @@ def _category_tabs_html() -> str:
     )
 
 
-def _budget_chips_html() -> str:
+def _budget_chips_html(cat_slug: str = "") -> str:
+    if cat_slug == "hoodies":
+        return (
+            '<div id="budgetChips" class="budget-bar" role="group" aria-label="Filter by price band">'
+            '<button type="button" class="budget-chip active" data-budget="all">All Budgets</button>'
+            '<button type="button" class="budget-chip" data-budget="799" data-min-inr="0" data-max-inr="799">Under ₹799</button>'
+            '<button type="button" class="budget-chip" data-budget="999" data-min-inr="800" data-max-inr="999">₹800–₹999</button>'
+            '<button type="button" class="budget-chip" data-budget="1299" data-min-inr="1000" data-max-inr="1299">₹1,000–₹1,299</button>'
+            '<button type="button" class="budget-chip" data-budget="saved">♥ Saved (<span id="wishCount">0</span>)</button>'
+            '</div>'
+        )
+    if cat_slug == "dresses":
+        return (
+            '<div id="budgetChips" class="budget-bar" role="group" aria-label="Filter by price band">'
+            '<button type="button" class="budget-chip active" data-budget="all">All Budgets</button>'
+            '<button type="button" class="budget-chip" data-budget="399" data-min-inr="0" data-max-inr="399">Under ₹399</button>'
+            '<button type="button" class="budget-chip" data-budget="599" data-min-inr="400" data-max-inr="599">₹400–₹599</button>'
+            '<button type="button" class="budget-chip" data-budget="99999" data-min-inr="600" data-max-inr="99999">₹600+</button>'
+            '<button type="button" class="budget-chip" data-budget="saved">♥ Saved (<span id="wishCount">0</span>)</button>'
+            '</div>'
+        )
     return (
         '<div id="budgetChips" class="budget-bar" role="group" aria-label="Filter by budget">'
         '<button type="button" class="budget-chip active" data-budget="all">All Budgets</button>'
@@ -2815,6 +2841,21 @@ def _budget_chips_html() -> str:
         '<button type="button" class="budget-chip" data-budget="saved">♥ Saved (<span id="wishCount">0</span>)</button>'
         '</div>'
     )
+
+
+def _store_chips_html(cat_slug: str, count: int) -> str:
+    if cat_slug not in ("hoodies", "dresses"):
+        return ""
+    btns = [
+        f'<button type="button" class="store-chip active" data-store="all" aria-pressed="true">All Stores <span class="store-count">({count})</span></button>',
+        f'<button type="button" class="store-chip" data-store="amazon" aria-pressed="false">Amazon.in <span class="store-count">({count})</span></button>',
+        f'<button type="button" class="store-chip" data-store="flipkart" aria-pressed="false">Flipkart <span class="store-count">({count})</span></button>',
+    ]
+    if cat_slug == "dresses":
+        btns.append(
+            f'<button type="button" class="store-chip" data-store="ajio" aria-pressed="false">AJIO <span class="store-count">({count})</span></button>'
+        )
+    return f'<div id="storeChips" class="store-bar" role="group" aria-label="Filter by store"><span class="store-label">Store:</span>{"".join(btns)}</div>'
 
 
 def _load_lowprice_catalog_fallback() -> list[dict]:
@@ -2976,10 +3017,10 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     (site_dir / "gallery").mkdir(parents=True, exist_ok=True)
 
     _existing_css = (site_dir / "styles.css").read_text(encoding="utf-8") if (site_dir / "styles.css").is_file() else ""
-    if ".disclosure-bar" not in _existing_css:
+    if ".store-bar" not in _existing_css and ".disclosure-bar" not in _existing_css:
         (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
-    css_ver = "obsidian25"
+    css_ver = "obsidian26"
 
     sample_og = next((str(x.get("image_url")) for x in home_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(home_items[0], r_base, nav_prefix="") if home_items else ""
@@ -3231,14 +3272,27 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
             ("Are these real prices on Amazon India?", "Yes — we display live tracked prices and real strikethrough MRP savings only when MRP exceeds the current price."),
             ("Do you charge any extra fee or show popup ads?", "No — this hub is 100% ad-free and clicking a deal opens the retailer directly at no extra cost."),
         ]
-        budget_block = _budget_chips_html() if len(p_items) > 4 else ""
+        store_block = _store_chips_html(slug, len(p_items)) if slug in ("hoodies", "dresses") else ""
+        budget_block = _budget_chips_html(slug) if len(p_items) > 4 else ""
+        sort_bar = (
+            f'<div class="tabs-bar" style="justify-content:space-between;">'
+            f'<span id="matchCount" class="match-badge">{len(p_items)} deals</span>'
+            f'<select id="dealSort" class="sort-select" aria-label="Sort deals">'
+            f'<option value="featured">Sort: Featured</option>'
+            f'<option value="price-asc">Lowest Price</option>'
+            f'<option value="drop-desc">Biggest Discount</option>'
+            f'<option value="default">Newest</option>'
+            f'</select></div>'
+        ) if slug in ("hoodies", "dresses") else ""
         p_body = f"""
         <section class="hero-simple">
           <h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">{_html.escape(page_h1)}</h1>
           <p class="hero-sub">{len(p_items)} curated items · {_html.escape(page_desc)}</p>
+          {store_block}
           {budget_block}
           <div class="chips-scroll">{genre_links_html.replace("{prefix}", "/").replace(".html", "")}</div>
         </section>
+        {sort_bar}
         <div class="grid">{p_cards}</div>
         {_build_buyer_guide_html(page_h1, p_faqs)}"""
         page_og = next((str(x.get("image_url") or "").strip() for x in p_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), sample_og)
@@ -3313,14 +3367,14 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian25 assets if already newer on disk
+    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian26 assets if already newer on disk
     _existing_js = (site_dir / "app.js").read_text(encoding="utf-8") if (site_dir / "app.js").is_file() else ""
     if "js-combo-total" not in _existing_js:
         _js_body = re.sub(r"</?script>", "", INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")).strip() + "\n"
         (site_dir / "app.js").write_text(_js_body, encoding="utf-8")
     (site_dir / "sw.js").write_text(
-        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v25)\n'
-        f'const CACHE_NAME = "animanoizing-v25";\n'
+        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v26)\n'
+        f'const CACHE_NAME = "animanoizing-v26";\n'
         f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/icon-192.png","/apple-touch-icon.png","/manifest.json"];\n'
         'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
         'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'

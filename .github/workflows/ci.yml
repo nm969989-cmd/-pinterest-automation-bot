@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Strict Python syntax compile check
+        run: |
+          python -W error -m py_compile \
+            config.py \
+            database.py \
+            routes_hub.py \
+            keep_alive.py \
+            lowprice_catalog.py \
+            tg_hub_commands.py \
+            daily_digest.py \
+            scheduler.py \
+            runtime_config.py \
+            crosspost_dispatcher.py \
+            backlink_waterfall.py \
+            instabox_bridge.py \
+            instabox_worker/thumbnail_sweep.py \
+            instabox_worker/unified_pipeline.py \
+            instabox_worker/build_static_hub.py \
+            instabox_worker/r2_wallpaper_sync.py
+
+      - name: Check JS syntax (edge functions + site scripts)
+        run: |
+          node --input-type=module --check < "functions/r/[code].js"
+          node --input-type=module --check < "functions/api/event.js"
+          node --check "site/app.js"
+          node --check "site/sw.js"
+
+      - name: Run stdlib unit test suites
+        run: |
+          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades -v
+
+      - name: Verify catalog and edge route parity
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          from lowprice_catalog import LOW_PRICE_ITEMS, EXCLUDED_LEGACY_CODES
+
+          cat_codes = {str(x["code"]) for x in LOW_PRICE_ITEMS}
+          assert cat_codes.isdisjoint(EXCLUDED_LEGACY_CODES), "Catalog contains excluded legacy codes"
+
+          fn_text = Path("functions/r/[code].js").read_text(encoding="utf-8")
+          m_block = re.search(r"// ROUTES_START\s*(.*?)\s*// ROUTES_END", fn_text, flags=re.S)
+          assert m_block, "Missing ROUTES_START / ROUTES_END markers in functions/r/[code].js"
+          routes_block = m_block.group(1)
+
+          route_codes = set(re.findall(r'"(dp_[A-Z0-9]{10})"\s*:', routes_block))
+          assert cat_codes == route_codes, (
+              f"Parity mismatch: only_in_catalog={sorted(cat_codes - route_codes)}, "
+              f"only_in_routes={sorted(route_codes - cat_codes)}"
+          )
+
+          urls = re.findall(r'url:\s*"([^"]+)"', routes_block)
+          assert len(urls) == len(route_codes), f"Expected {len(route_codes)} URLs, found {len(urls)}"
+          bad_tags = [u for u in urls if "tag=animeasthet06-21" not in u]
+          assert not bad_tags, f"Edge URLs missing tag=animeasthet06-21: {bad_tags}"
+          print(f"Parity OK: {len(route_codes)}/{len(cat_codes)} routes verified with tag=animeasthet06-21")
+          PY

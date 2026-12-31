@@ -242,14 +242,22 @@ def api_platform_status():
     """
     Public read-only non-sensitive platform health counts (zero tokens/secrets/PII).
     """
+    import os
+
     deals_total = 0
     deal_codes = []
     pending_candidates = 0
     last_click_at = ""
     clicks_24h = {"cf": 0, "pin": 0, "tg": 0, "web": 0}
     monitoring_24h = {}
+    top_series_7d = {"days": 7, "total_clicks": 0, "series": [], "categories": []}
     try:
-        from database import _get_conn, get_clicks_24h_by_source, get_site_monitoring_stats
+        from database import (
+            _get_conn,
+            get_clicks_24h_by_source,
+            get_site_monitoring_stats,
+            get_top_clicked_series_and_categories,
+        )
         with _get_conn() as conn:
             r_deals = conn.execute(
                 "SELECT code FROM tracked_links WHERE target_url IS NOT NULL AND target_url != ''"
@@ -270,12 +278,41 @@ def api_platform_status():
                 last_click_at = ""
         clicks_24h = get_clicks_24h_by_source()
         monitoring_24h = get_site_monitoring_stats(24)
+        top_series_7d = get_top_clicked_series_and_categories(7, limit=6)
     except Exception:
         pass
     if isinstance(monitoring_24h, dict):
         monitoring_24h.setdefault("top_oos_codes", [])
     else:
         monitoring_24h = {"top_oos_codes": []}
+
+    try:
+        import runtime_config as _rc
+        ek_cat_cnt = int(len(_rc.list_cat_in_links() or {}))
+        cl_eff = bool(_rc.get_effective_cuelinks_url())
+        ep_eff = bool(_rc.get_effective_extrape_url())
+    except Exception:
+        ek_cat_cnt = 0
+        cl_eff = False
+        ep_eff = False
+
+    def _env_set(key: str) -> bool:
+        return bool((os.getenv(key) or "").strip())
+
+    setup_ready_flags = {
+        "github_sync_token": _env_set("GITHUB_SYNC_TOKEN"),
+        "telegram_public_channel": _env_set("TELEGRAM_PUBLIC_CHANNEL_URL"),
+        "whatsapp_channel": _env_set("WHATSAPP_CHANNEL_URL"),
+        "cf_kv_ready": bool(_env_set("CF_ACCOUNT_ID") and _env_set("CF_KV_NAMESPACE_ID") and _env_set("CF_API_TOKEN")),
+        "cf_web_analytics": _env_set("CF_WEB_ANALYTICS_TOKEN"),
+        "cuelinks": bool(_env_set("CUELINKS_URL") or cl_eff),
+        "extrape": bool(_env_set("EXTRAPE_URL") or ep_eff),
+        "displate": _env_set("DISPLATE_AFFILIATE_TAG"),
+        "gemini_api_key": _env_set("GEMINI_API_KEY"),
+        "instabox_ready": bool(_env_set("INSTABOX_API_KEY") and _env_set("INSTABOX_MACHINE_ID") and _env_set("SYNC_API_TOKEN")),
+        "cat_in_links_count": ek_cat_cnt,
+    }
+
     return jsonify({
         "ok": True,
         "deals_total": deals_total,
@@ -284,6 +321,8 @@ def api_platform_status():
         "last_click_at": last_click_at,
         "clicks_24h_by_source": clicks_24h,
         "monitoring_24h": monitoring_24h,
+        "top_series_7d": top_series_7d,
+        "setup_ready_flags": setup_ready_flags,
     }), 200
 
 

@@ -483,13 +483,49 @@ header.nav {
 }
 .budget-bar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin: 12px 0 6px;
+  margin: 12px 0 6px; min-width: 0; max-width: 100%;
+}
+.store-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 12px 0 4px; min-width: 0; max-width: 100%;
+}
+.store-label {
+  font-size: 0.74rem; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap;
+  margin-right: 2px;
+}
+.store-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 12px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: #d4d4d8; font-size: 0.78rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  transition: all 140ms var(--ease);
+}
+.store-chip:hover { color: var(--text); border-color: var(--border-bright); background: var(--hover); }
+.store-chip.active {
+  background: linear-gradient(135deg, var(--btn-a), var(--btn-b));
+  border-color: rgba(129, 140, 248, 0.7);
+  color: #fff;
+}
+.store-chip[data-store="flipkart"].active {
+  background: #1d4ed8;
+  border-color: rgba(96, 165, 250, 0.75);
+  color: #fff;
+}
+.store-chip[data-store="ajio"].active {
+  background: #047857;
+  border-color: rgba(52, 211, 153, 0.75);
+  color: #fff;
+}
+.store-chip .store-count {
+  font-size: 0.7rem; opacity: 0.85; font-variant-numeric: tabular-nums;
 }
 .budget-chip {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 5px 12px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--border);
-  color: var(--muted); font-size: 0.78rem; font-weight: 600;
+  color: #d4d4d8; font-size: 0.78rem; font-weight: 600;
   cursor: pointer; white-space: nowrap;
   transition: all 140ms var(--ease);
 }

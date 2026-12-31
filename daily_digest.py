@@ -370,6 +370,24 @@ def build_daily_digest_message(date_str: str = None) -> str:
         pass
     lines.extend(top_content_lines)
 
+    try:
+        from database import get_top_clicked_series_and_categories
+        sc = get_top_clicked_series_and_categories(7, limit=3)
+        total_sc = int(sc.get("total_clicks") or 0)
+        if total_sc > 0:
+            lines.append("")
+            lines.append(f"📊 <b>Top Series &amp; Categories (7d · {total_sc} clicks)</b>")
+            s_rows = sc.get("series") or []
+            c_rows = sc.get("categories") or []
+            if s_rows:
+                s_txt = ", ".join(f"{_html.escape(str(n))} ({int(c)})" for n, c in s_rows)
+                lines.append(f"  • Series: {s_txt}")
+            if c_rows:
+                c_txt = ", ".join(f"{_html.escape(str(n))} ({int(c)})" for n, c in c_rows)
+                lines.append(f"  • Categories: {c_txt}")
+    except Exception:
+        pass
+
     weak_pins = _get_weak_ctr_pins(min_views=10, days=7, limit=3)
     if weak_pins:
         lines.append("")

@@ -392,6 +392,16 @@ def run_thumbnail_sweep(timeout_sec: int = 90) -> dict:
     return _exec_worker_script("thumbnail_sweep.py", timeout_sec=timeout_sec)
 
 
+def run_pin_enrich(limit: int = 10, timeout_sec: int = 90) -> dict:
+    """Run on-demand generic dp_* pin enrichment on InstaBox (skips 404/broken-image checks)."""
+    max_n = max(1, min(15, int(limit or 10)))
+    return _exec_worker_script(
+        "thumbnail_sweep.py",
+        extra_envs={"ENRICH_ONLY": "1", "MAX_PIN_ENRICH": str(max_n)},
+        timeout_sec=timeout_sec,
+    )
+
+
 def run_demand_finder(query: str, timeout_sec: int = 90) -> dict:
     """Search Amazon.in on InstaBox for a 0-result buying query and stage up to 3 candidates."""
     import shlex

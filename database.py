@@ -2939,6 +2939,133 @@ def get_top_clicked_products(days: int = 7, limit: int = 5) -> list[dict]:
             return []
 
 
+_BOT_UA_MARKERS = (
+    "bot",
+    "crawler",
+    "spider",
+    "slurp",
+    "bingpreview",
+    "facebookexternalhit",
+    "headlesschrome",
+    "curl/",
+    "python-requests",
+    "uptime",
+)
+
+_CATEGORY_PATTERNS = (
+    ("hoodies", r"\b(?:hoodies?|sweatshirts?|pullovers?|zipper\s+jackets?|jackets?)\b"),
+    ("wall-stickers", r"\b(?:stickers?|decals?|vinyl|murals?|wallpapers?|wall\s+paper)\b"),
+    ("keychains", r"\b(?:keychains?|key\s+chains?|keyrings?|key\s+rings?|lanyards?|pendants?|necklaces?|bracelets?)\b"),
+    ("dresses", r"\b(?:dresses?|t-?shirts?|tees?|shirts?|oversized|cosplay|costumes?|kimonos?|robes?|haori|jerseys?|kurti|crop\s+tops?|apparel)\b"),
+    ("wall-paint", r"\b(?:posters?|wall\s+art|paintings?|wall\s+paint|canvas|frames?|scrolls?|tapestr(?:y|ies)|prints?|displate|metal\s+plates?|plaques?|art\s+boards?)\b"),
+    ("desk-setup", r"\b(?:desk\s*mats?|desk|mousepads?|mouse\s+pads?|lamps?|lights?|led|figures?|figurines?|bobbleheads?|statues?|plush(?:ies)?|mugs?|cups?|bottles?|stands?|holders?|clocks?|notebooks?|diar(?:y|ies))\b"),
+)
+
+
+def _infer_merch_category(title: str, explicit_category: str = "") -> str:
+    """Infer canonical merch category from explicit column (if valid) or product title."""
+    import re as _re
+    valid = {"hoodies", "dresses", "keychains", "wall-stickers", "wall-paint", "desk-setup", "other"}
+    exp = str(explicit_category or "").strip().lower()
+    if exp in valid and exp != "other":
+        return exp
+    t = str(title or "").strip().lower()
+    if not t:
+        return "other"
+    for cat, pat in _CATEGORY_PATTERNS:
+        if _re.search(pat, t):
+            return cat
+    return "other"
+
+
+def get_top_clicked_series_and_categories(days: int = 7, limit: int = 6) -> dict:
+    """
+    Read-only 7d (configurable) IST click rollup grouped by anime series and inferred
+    merch category, excluding bot clicks. Safely handles schemas with or without
+    optional columns (e.g. `link_clicks.is_bot`, `tracked_links.category`).
+    """
+    d = max(1, min(365, int(days or 7)))
+    lim = max(1, min(50, int(limit or 6)))
+    out = {"days": d, "total_clicks": 0, "series": [], "categories": []}
+    with _get_conn() as conn:
+        try:
+            lc_cols = {str(r[1]).lower() for r in conn.execute("PRAGMA table_info(link_clicks)").fetchall()}
+            if not lc_cols or "clicked_at" not in lc_cols:
+                return out
+            tl_cols = {str(r[1]).lower() for r in conn.execute("PRAGMA table_info(tracked_links)").fetchall()}
+
+            has_lc_code = "code" in lc_cols
+            has_lc_anime = "anime_name" in lc_cols
+            has_lc_title = "title" in lc_cols
+            has_lc_ua = "user_agent" in lc_cols
+            has_lc_is_bot = "is_bot" in lc_cols
+
+            has_tl_join = has_lc_code and "code" in tl_cols
+            has_tl_anime = has_tl_join and "anime_name" in tl_cols
+            has_tl_title = has_tl_join and "title" in tl_cols
+            has_tl_cat = has_tl_join and "category" in tl_cols
+
+            anime_parts = []
+            if has_lc_anime:
+                anime_parts.append("NULLIF(TRIM(lc.anime_name), '')")
+            if has_tl_anime:
+                anime_parts.append("NULLIF(TRIM(tl.anime_name), '')")
+            anime_expr = f"COALESCE({', '.join(anime_parts)}, 'Anime')" if anime_parts else "'Anime'"
+
+            title_parts = []
+            if has_lc_title:
+                title_parts.append("NULLIF(TRIM(lc.title), '')")
+            if has_tl_title:
+                title_parts.append("NULLIF(TRIM(tl.title), '')")
+            title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
+
+            cat_expr = "COALESCE(TRIM(tl.category), '')" if has_tl_cat else "''"
+            ua_expr = "COALESCE(lc.user_agent, '')" if has_lc_ua else "''"
+            join_sql = "LEFT JOIN tracked_links tl ON tl.code = lc.code" if has_tl_join else ""
+            bot_sql = "AND COALESCE(lc.is_bot, 0) = 0" if has_lc_is_bot else ""
+
+            rows = conn.execute(
+                f"""
+                SELECT {anime_expr} AS anime_name,
+                       {title_expr} AS title,
+                       {cat_expr} AS category,
+                       {ua_expr} AS user_agent
+                FROM link_clicks lc
+                {join_sql}
+                WHERE datetime(lc.clicked_at, '+5 hours', '+30 minutes')
+                      >= datetime('now', '+5 hours', '+30 minutes', ?)
+                  {bot_sql}
+                """,
+                (f"-{d} days",),
+            ).fetchall()
+
+            series_counts: dict[str, int] = {}
+            cat_counts: dict[str, int] = {}
+            total_clicks = 0
+            for anime_raw, title_raw, cat_raw, ua_raw in rows:
+                ua_low = str(ua_raw or "").lower()
+                if ua_low and any(m in ua_low for m in _BOT_UA_MARKERS):
+                    continue
+                total_clicks += 1
+                anime = str(anime_raw or "Anime").strip() or "Anime"
+                cat = _infer_merch_category(str(title_raw or ""), str(cat_raw or ""))
+                series_counts[anime] = series_counts.get(anime, 0) + 1
+                cat_counts[cat] = cat_counts.get(cat, 0) + 1
+
+            out["total_clicks"] = total_clicks
+            out["series"] = [
+                [name, cnt]
+                for name, cnt in sorted(series_counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:lim]
+            ]
+            out["categories"] = [
+                [cat, cnt]
+                for cat, cnt in sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:lim]
+            ]
+        except Exception:
+            return {"days": d, "total_clicks": 0, "series": [], "categories": []}
+    return out
+
+
 def get_clicks_24h_by_source() -> dict:
     """Returns click counts over the last 24h grouped by click_source (cf, pin, tg, web)."""
     out = {"cf": 0, "pin": 0, "tg": 0, "web": 0}

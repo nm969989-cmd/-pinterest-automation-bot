@@ -306,6 +306,7 @@ def enrich_generic_pin_links(
     token: str,
     limit: int = 5,
     candidates: list[dict] | None = None,
+    stats_out: dict | None = None,
 ) -> int:
     """
     Inspect tracked_links (or provided candidate list) for Pinterest-created dp_*
@@ -318,6 +319,12 @@ def enrich_generic_pin_links(
     sync_token = (token or "").strip()
     max_n = max(1, min(15, int(limit or 5)))
     tag_in = (os.environ.get("AMAZON_AFFILIATE_TAG_IN") or os.environ.get("AMAZON_IN_TAG") or "animeasthet06-21").strip()
+    if stats_out is not None:
+        stats_out.setdefault("captcha_stopped", False)
+        stats_out.setdefault("dry_run", not bool(sync_token))
+        stats_out.setdefault("checked", 0)
+        stats_out.setdefault("skipped", 0)
+        stats_out.setdefault("enriched", 0)
 
     rows: list[dict] = []
     if candidates is not None:
@@ -382,10 +389,16 @@ def enrich_generic_pin_links(
                 combined = f"{title_low}\n{body_low}"
                 if any(marker in combined for marker in CAPTCHA_MARKERS):
                     print(f"[WARN] CAPTCHA encountered on {code} — stopping pin enrichment early.")
+                    if stats_out is not None:
+                        stats_out["captcha_stopped"] = True
                     break
                 if any(marker in combined for marker in DEAD_ASIN_MARKERS) or any(marker in combined for marker in OOS_ASIN_MARKERS):
                     print(f"[PIN_ENRICH_SKIP] {code} unavailable/404")
+                    if stats_out is not None:
+                        stats_out["skipped"] = stats_out.get("skipped", 0) + 1
                     continue
+                if stats_out is not None:
+                    stats_out["checked"] = stats_out.get("checked", 0) + 1
 
                 data = page.evaluate(
                     """() => {
@@ -487,7 +500,75 @@ def enrich_generic_pin_links(
         except Exception as exc:
             print(f"[WARN] pin enrichment sync POST failed: {exc}")
 
+    if stats_out is not None:
+        stats_out["enriched"] = enriched
     return enriched
+
+
+def run_enrich_only(base_url: str, limit: int = 10) -> dict:
+    """
+    On-demand enrichment pass that skips dead-image/404 checks and runs
+    enrich_generic_pin_links() immediately (stopping cleanly on CAPTCHA).
+    """
+    base = (base_url or _get_base_url()).rstrip("/")
+    max_n = max(1, min(15, int(limit or 10)))
+    sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
+    if not sync_token:
+        print("[DRY_RUN] SYNC_API_TOKEN unset — skipping enrich-only pin enrichment")
+        print("[SUMMARY] ok=True mode=enrich_only dry_run=True pin_enriched=0 captcha_stopped=False")
+        return {
+            "ok": True,
+            "mode": "enrich_only",
+            "dry_run": True,
+            "pin_enriched": 0,
+            "captcha_stopped": False,
+        }
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as e:
+        print(f"[FAIL] Playwright unavailable: {e}")
+        return {
+            "ok": False,
+            "mode": "enrich_only",
+            "dry_run": False,
+            "pin_enriched": 0,
+            "captcha_stopped": False,
+            "error": f"playwright unavailable: {e}",
+        }
+
+    stats: dict = {"captcha_stopped": False, "dry_run": False, "checked": 0, "skipped": 0, "enriched": 0}
+    pin_enriched = 0
+    with sync_playwright() as p:
+        exec_path = os.environ.get("CHROMIUM_EXECUTABLE_PATH", "").strip()
+        if not exec_path and os.path.exists("/usr/bin/chromium"):
+            exec_path = "/usr/bin/chromium"
+        launch_kwargs = {"headless": True}
+        if exec_path:
+            launch_kwargs["executable_path"] = exec_path
+        browser = p.chromium.launch(**launch_kwargs)
+        try:
+            pin_enriched = enrich_generic_pin_links(
+                browser, base, sync_token, limit=max_n, stats_out=stats
+            )
+        finally:
+            browser.close()
+
+    captcha_stopped = bool(stats.get("captcha_stopped"))
+    print(
+        f"[SUMMARY] ok=True mode=enrich_only dry_run=False "
+        f"checked={stats.get('checked', 0)} skipped={stats.get('skipped', 0)} "
+        f"pin_enriched={pin_enriched} captcha_stopped={captcha_stopped}"
+    )
+    return {
+        "ok": True,
+        "mode": "enrich_only",
+        "dry_run": False,
+        "checked": int(stats.get("checked", 0)),
+        "skipped": int(stats.get("skipped", 0)),
+        "pin_enriched": int(pin_enriched),
+        "captcha_stopped": captcha_stopped,
+    }
 
 
 def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
@@ -724,6 +805,19 @@ if __name__ == "__main__":
         demand_q = " ".join(sys.argv[2:]).strip()
         tok = (os.environ.get("SYNC_API_TOKEN") or "").strip()
         res = find_demand_candidates(demand_q, _get_base_url(), tok, max_items=3)
+        sys.exit(0 if res.get("ok") else 1)
+    env_enrich_only = (os.environ.get("ENRICH_ONLY") or "").strip().lower() in ("1", "true", "yes", "on")
+    if "--enrich-only" in sys.argv[1:] or env_enrich_only:
+        raw_lim = (os.environ.get("MAX_PIN_ENRICH") or "10").strip()
+        if "--limit" in sys.argv[1:]:
+            idx = sys.argv.index("--limit")
+            if idx + 1 < len(sys.argv):
+                raw_lim = sys.argv[idx + 1]
+        try:
+            max_enrich = max(1, min(15, int(raw_lim)))
+        except ValueError:
+            max_enrich = 10
+        res = run_enrich_only(_get_base_url(), limit=max_enrich)
         sys.exit(0 if res.get("ok") else 1)
     res = run_thumbnail_sweep(_get_base_url())
     sys.exit(0 if res.get("ok") else 1)
