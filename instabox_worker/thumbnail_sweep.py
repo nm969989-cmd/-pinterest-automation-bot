@@ -66,6 +66,18 @@ OOS_ASIN_MARKERS = (
 )
 
 
+def _safe_db_call(fn_name: str, *args, **kwargs):
+    """Best-effort database helper (no-op when worker runs isolated without SQLite)."""
+    try:
+        import database as _db
+        fn = getattr(_db, fn_name, None)
+        if callable(fn):
+            return fn(*args, **kwargs)
+    except Exception:
+        pass
+    return None
+
+
 def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[dict], list[dict]]:
     """
     Lightweight read-only check of up to `limit` direct Amazon /dp/ URLs.
@@ -140,7 +152,12 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
                 combined = f"{title}\n{text}"
                 if any(m in combined for m in CAPTCHA_MARKERS):
                     print(f"[WARN] CAPTCHA encountered on {code} — stopping ASIN 404/OOS check early.")
+                    _safe_db_call("record_sku_strike", code, "captcha", is_soft_error=True)
                     break
+                if status == 503:
+                    print(f"[WARN] HTTP 503 (soft) on {code} — ignoring strike.")
+                    _safe_db_call("record_sku_strike", code, "http_503", is_soft_error=True)
+                    continue
                 if status == 404 or any(m in combined for m in DEAD_ASIN_MARKERS):
                     dead_asins.append({
                         "code": code,
@@ -150,6 +167,7 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
                         "category": tgt["category"],
                         "reason": "404",
                     })
+                    _safe_db_call("record_sku_strike", code, "404", is_soft_error=False)
                     print(f"[DEAD_ASIN] {code} 404")
                 elif any(m in combined for m in OOS_ASIN_MARKERS):
                     oos_asins.append({
@@ -160,7 +178,10 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
                         "category": tgt["category"],
                         "reason": "oos",
                     })
+                    _safe_db_call("record_price_snapshot", code, None, mrp=None, in_stock=0)
                     print(f"[OOS_ASIN] {code} currently_unavailable")
+                elif status == 200:
+                    _safe_db_call("clear_sku_strike", code)
             except Exception as exc:
                 print(f"[WARN] ASIN check failed for {code}: {exc}")
     finally:
@@ -453,11 +474,22 @@ def enrich_generic_pin_links(
                 combined = f"{title_low}\n{body_low}"
                 if any(marker in combined for marker in CAPTCHA_MARKERS):
                     print(f"[WARN] CAPTCHA encountered on {code} — stopping pin enrichment early.")
+                    _safe_db_call("record_sku_strike", code, "captcha", is_soft_error=True)
                     if stats_out is not None:
                         stats_out["captcha_stopped"] = True
                     break
-                if any(marker in combined for marker in DEAD_ASIN_MARKERS) or any(marker in combined for marker in OOS_ASIN_MARKERS):
-                    print(f"[PIN_ENRICH_SKIP] {code} unavailable/404")
+                if status == 503:
+                    _safe_db_call("record_sku_strike", code, "http_503", is_soft_error=True)
+                    continue
+                if any(marker in combined for marker in DEAD_ASIN_MARKERS):
+                    print(f"[PIN_ENRICH_SKIP] {code} 404")
+                    _safe_db_call("record_sku_strike", code, "404", is_soft_error=False)
+                    if stats_out is not None:
+                        stats_out["skipped"] = stats_out.get("skipped", 0) + 1
+                    continue
+                if any(marker in combined for marker in OOS_ASIN_MARKERS):
+                    print(f"[PIN_ENRICH_SKIP] {code} unavailable")
+                    _safe_db_call("record_price_snapshot", code, None, mrp=None, in_stock=0)
                     if stats_out is not None:
                         stats_out["skipped"] = stats_out.get("skipped", 0) + 1
                     continue
@@ -516,6 +548,8 @@ def enrich_generic_pin_links(
                     continue
                 valid_mrp = round(mrp_price, 2) if (mrp_price is not None and mrp_price > live_price) else None
                 valid_img = img_url if img_url.startswith("https://m.media-amazon.com/") else ""
+                _safe_db_call("record_price_snapshot", code, round(live_price, 2), mrp=valid_mrp, in_stock=1)
+                _safe_db_call("clear_sku_strike", code)
 
                 item_payload = {
                     "code": code,

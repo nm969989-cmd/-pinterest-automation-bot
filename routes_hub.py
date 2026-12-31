@@ -55,60 +55,14 @@ def _is_trusted_kv_url(target_url: str) -> bool:
 
 def push_kv_route_override(code: str, target_url: str, merchant: str = "amazon_in") -> dict:
     """
-    Push an instant edge route override to Cloudflare KV REST API when
-    CF_ACCOUNT_ID, CF_KV_NAMESPACE_ID, and CF_API_TOKEN are all configured.
-    Never logs credentials; fails closed for untrusted/non-HTTPS target URLs.
+    Delegate instant edge route override to edge_sync.push_single_kv_route()
+    while preserving the public function name for backwards compatibility.
     """
-    import os
-    import requests
-
-    clean_code = str(code or "").strip()
-    if not _KV_CODE_RE.fullmatch(clean_code) or ".." in clean_code:
-        return {"ok": False, "skipped": False, "reason": "invalid_code"}
-
-    clean_url = str(target_url or "").strip()
-    if not _is_trusted_kv_url(clean_url):
-        return {"ok": False, "skipped": False, "reason": "untrusted_target_url"}
-
-    clean_merchant = str(merchant or "amazon_in").strip().lower()[:32] or "amazon_in"
     try:
-        import config as _cfg
-        cfg_acct = getattr(_cfg, "CF_ACCOUNT_ID", "")
-        cfg_ns = getattr(_cfg, "CF_KV_NAMESPACE_ID", "")
-        cfg_tok = getattr(_cfg, "CF_API_TOKEN", "")
-    except Exception:
-        cfg_acct = cfg_ns = cfg_tok = ""
-
-    account_id = (os.getenv("CF_ACCOUNT_ID") or cfg_acct or "").strip()
-    namespace_id = (os.getenv("CF_KV_NAMESPACE_ID") or cfg_ns or "").strip()
-    api_token = (os.getenv("CF_API_TOKEN") or cfg_tok or "").strip()
-    if not (account_id and namespace_id and api_token):
-        return {"ok": False, "skipped": True, "reason": "kv_not_configured"}
-
-    updated_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    kv_url = (
-        f"https://api.cloudflare.com/client/v4/accounts/"
-        f"{urllib.parse.quote(account_id, safe='')}/storage/kv/namespaces/"
-        f"{urllib.parse.quote(namespace_id, safe='')}/values/"
-        f"{urllib.parse.quote(clean_code, safe='')}"
-    )
-    payload = {"url": clean_url, "m": clean_merchant, "updated_at": updated_at}
-    try:
-        resp = requests.put(
-            kv_url,
-            headers={
-                "Authorization": f"Bearer {api_token}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=10,
-        )
-        if 200 <= resp.status_code < 300:
-            return {"ok": True, "code": clean_code, "merchant": clean_merchant, "updated_at": updated_at}
-        return {"ok": False, "skipped": False, "reason": f"cf_http_{resp.status_code}"}
+        from edge_sync import push_single_kv_route
+        return push_single_kv_route(code, target_url, merchant=merchant)
     except Exception as exc:
-        safe_err = str(exc).replace(api_token, "***")
-        return {"ok": False, "skipped": False, "reason": "request_failed", "error": safe_err[:160]}
+        return {"ok": False, "skipped": False, "reason": "edge_sync_error", "error": str(exc)[:160]}
 
 
 def register_hub_routes(app, check_sync_auth_fn, notify_admin_async_fn):
@@ -356,6 +310,12 @@ def api_platform_status():
         except Exception:
             return default
 
+    try:
+        from database import is_auto_frozen as _is_auto_frozen
+        _frozen = bool(_is_auto_frozen())
+    except Exception:
+        _frozen = False
+
     setup_ready_flags = {
         "github_sync_token": _env_set("GITHUB_SYNC_TOKEN"),
         "telegram_public_channel": _env_set("TELEGRAM_PUBLIC_CHANNEL_URL"),
@@ -366,6 +326,11 @@ def api_platform_status():
         "cf_web_analytics": _env_set("CF_WEB_ANALYTICS_TOKEN"),
         "auto_4platform_enabled": _cfg_bool("AUTO_4PLATFORM_ENABLED", True),
         "auto_oos_swap_enabled": _cfg_bool("AUTO_OOS_SWAP_ENABLED", True),
+        "auto_store_winner_enabled": _cfg_bool("AUTO_STORE_WINNER_ENABLED", False),
+        "pin_preclick_mirror_enabled": _cfg_bool("PIN_PRECLICK_MIRROR_ENABLED", True),
+        "archive_3strike_enabled": _cfg_bool("ARCHIVE_3STRIKE_ENABLED", True),
+        "monday_ops_card_enabled": _cfg_bool("MONDAY_OPS_CARD_ENABLED", True),
+        "auto_freeze": _frozen,
         "cuelinks": bool(_env_set("CUELINKS_URL") or cl_eff),
         "extrape": bool(_env_set("EXTRAPE_URL") or ep_eff),
         "displate": _env_set("DISPLATE_AFFILIATE_TAG"),
@@ -442,3 +407,101 @@ def api_enrich_queue():
         return jsonify({"ok": True, "codes": codes}), 200
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@hub_bp.route("/api/live_flags", methods=["GET"])
+def api_live_flags():
+    """
+    Public read-only non-sensitive live flags for dynamic obsidian28 badges
+    (30d Low, Restock, unexpired coupon notes, store winners, disabled partners).
+    """
+    try:
+        from automation_loops import compute_live_flags
+        data = compute_live_flags()
+    except Exception:
+        data = {
+            "ok": True,
+            "low30d_codes": [],
+            "restock_codes": [],
+            "coupons": {},
+            "store_winners": {},
+            "disabled_partners": [],
+            "spotlight_code": None,
+            "bundle_drops": [],
+            "auto_freeze": False,
+        }
+    resp = jsonify(data)
+    resp.headers["Cache-Control"] = "public, max-age=300"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp, 200
+
+
+@hub_bp.route("/api/pin_mirror", methods=["POST"])
+def api_pin_mirror():
+    """Token-protected endpoint to mirror a verified dp_* pin URL to CF KV."""
+    auth_fn = getattr(hub_bp, "_check_sync_auth", None)
+    if auth_fn is None:
+        return jsonify({"ok": False, "error": "auth unavailable"}), 500
+    ok, err_resp = auth_fn(request)
+    if not ok:
+        return err_resp
+
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "invalid JSON body"}), 400
+    code = str(payload.get("code") or "").strip()
+    target_url = str(payload.get("target_url") or payload.get("url") or "").strip()
+    merchant = str(payload.get("merchant") or "amazon_in").strip().lower()
+    if not code or not target_url:
+        return jsonify({"ok": False, "error": "code and target_url are required"}), 400
+
+    try:
+        from automation_loops import run_pin_preclick_mirror
+        res = run_pin_preclick_mirror(code, target_url, merchant=merchant)
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)[:160]}), 500
+
+    if res.get("ok") or res.get("skipped"):
+        return jsonify(res), 200
+    if res.get("reason") in ("invalid_dp_code", "untrusted_target_url"):
+        return jsonify(res), 400
+    return jsonify(res), 502
+
+
+@hub_bp.route("/api/backlink_health", methods=["POST"])
+def api_backlink_health():
+    """Token-protected endpoint to ingest InstaBox backlink probe results."""
+    auth_fn = getattr(hub_bp, "_check_sync_auth", None)
+    if auth_fn is None:
+        return jsonify({"ok": False, "error": "auth unavailable"}), 500
+    ok, err_resp = auth_fn(request)
+    if not ok:
+        return err_resp
+
+    payload = request.get_json(silent=True) or {}
+    probes = payload.get("probes") if isinstance(payload, dict) else payload
+    if not isinstance(probes, list):
+        return jsonify({"ok": False, "error": "probes list is required"}), 400
+
+    recorded = 0
+    try:
+        from database import get_backlink_health_summary, record_backlink_probe
+        for item in probes[:100]:
+            if not isinstance(item, dict):
+                continue
+            plat = str(item.get("platform") or "backlink").strip().lower()[:32]
+            url = str(item.get("url") or "").strip()[:500]
+            if not url.startswith(("https://", "http://")):
+                continue
+            try:
+                status_code = int(item.get("status_code") or 0)
+            except (TypeError, ValueError):
+                status_code = 0
+            healthy = 1 if bool(item.get("healthy")) else 0
+            if record_backlink_probe(plat, url, status_code, healthy):
+                recorded += 1
+        summary = get_backlink_health_summary(days=14) or {}
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)[:160]}), 500
+
+    return jsonify({"ok": True, "recorded": recorded, "summary": summary}), 200

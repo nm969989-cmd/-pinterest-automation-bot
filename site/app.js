@@ -1523,4 +1523,199 @@
       ambientControllers.forEach(c => c.syncRun());
     });
   }
+
+  // Pass 28: Non-blocking live flags hydration (5-min sessionStorage cache, zero console errors)
+  const LIVE_FLAGS_URL = 'https://pinterest-automation-bot.onrender.com/api/live_flags';
+  const LIVE_FLAGS_KEY = 'anim_live_flags_v1';
+  const LIVE_FLAGS_TTL_MS = 5 * 60 * 1000;
+
+  function toLowerSet(val) {
+    const out = new Set();
+    if (Array.isArray(val)) {
+      val.forEach(item => {
+        const s = String(item || '').trim().toLowerCase();
+        if (s) out.add(s);
+      });
+    }
+    return out;
+  }
+
+  function toCodeSet(val) {
+    const out = new Set();
+    if (Array.isArray(val)) {
+      val.forEach(item => {
+        const s = String(item || '').trim();
+        if (s) out.add(s);
+      });
+    }
+    return out;
+  }
+
+  function normalizeBundleDrops(val) {
+    const out = new Set();
+    if (Array.isArray(val)) {
+      val.forEach(item => {
+        if (typeof item === 'string') {
+          const s = item.trim().toLowerCase();
+          if (s) out.add(s);
+        } else if (item && typeof item === 'object') {
+          const id = String(item.id || item.bundle || '').trim().toLowerCase();
+          if (id) out.add(id);
+        }
+      });
+    } else if (val && typeof val === 'object') {
+      Object.keys(val).forEach(k => {
+        if (val[k]) out.add(String(k).trim().toLowerCase());
+      });
+    }
+    return out;
+  }
+
+  function getPartnerKey(linkEl) {
+    if (!linkEl) return '';
+    if (linkEl.classList.contains('ek-link')) return 'flipkart';
+    if (linkEl.classList.contains('gc-link')) return 'ajio';
+    const href = (linkEl.getAttribute('href') || '').toLowerCase();
+    if (href.includes('fktr.in') || href.includes('flipkart')) return 'flipkart';
+    if (href.includes('grbcsh.in') || href.includes('ajio')) return 'ajio';
+    return '';
+  }
+
+  function isPartnerLinkDisabled(linkEl, disabledSet) {
+    if (!linkEl || !disabledSet.size) return false;
+    const key = getPartnerKey(linkEl);
+    if (key === 'flipkart') return disabledSet.has('flipkart') || disabledSet.has('earnkaro');
+    if (key === 'ajio') return disabledSet.has('ajio') || disabledSet.has('grabcash');
+    return false;
+  }
+
+  function applyLiveFlags(flags) {
+    if (!flags || typeof flags !== 'object') return;
+    const low30dSet = toCodeSet(flags.low30d_codes);
+    const restockSet = toCodeSet(flags.restock_codes);
+    const coupons = (flags.coupons && typeof flags.coupons === 'object' && !Array.isArray(flags.coupons)) ? flags.coupons : {};
+    const storeWinners = (flags.store_winners && typeof flags.store_winners === 'object' && !Array.isArray(flags.store_winners)) ? flags.store_winners : {};
+    const disabledSet = toLowerSet(flags.disabled_partners);
+    const bundleDropsSet = normalizeBundleDrops(flags.bundle_drops);
+
+    cards.forEach(card => {
+      const code = (card.getAttribute('data-code') || '').trim();
+      if (!code) return;
+      const body = card.querySelector('.card-body');
+      let metaPills = card.querySelector('.meta-pills');
+      const needsPill = low30dSet.has(code) || restockSet.has(code) || (typeof coupons[code] === 'string' && coupons[code].trim());
+      if (needsPill && !metaPills && body) {
+        metaPills = document.createElement('div');
+        metaPills.className = 'meta-pills';
+        const actions = body.querySelector('.card-actions');
+        if (actions) body.insertBefore(metaPills, actions);
+        else body.appendChild(metaPills);
+      }
+      if (metaPills) {
+        if (low30dSet.has(code) && !metaPills.querySelector('.badge-low30d')) {
+          const b = document.createElement('span');
+          b.className = 'badge-low30d';
+          b.textContent = '⬇ 30d Low';
+          metaPills.appendChild(b);
+        }
+        if (restockSet.has(code) && !metaPills.querySelector('.badge-restock')) {
+          const b = document.createElement('span');
+          b.className = 'badge-restock';
+          b.textContent = '● Back in Stock';
+          metaPills.appendChild(b);
+        }
+        if (Object.prototype.hasOwnProperty.call(coupons, code)) {
+          const note = String(coupons[code] || '').trim().slice(0, 64);
+          if (note && !metaPills.querySelector('.badge-coupon')) {
+            const b = document.createElement('span');
+            b.className = 'badge-coupon';
+            b.textContent = '🏷 ' + note;
+            metaPills.appendChild(b);
+          }
+        }
+      }
+
+      const cat = (card.getAttribute('data-cat') || '').trim().toLowerCase();
+      const rawWinner = cat && Object.prototype.hasOwnProperty.call(storeWinners, cat) ? storeWinners[cat] : '';
+      const winner = String(
+        typeof rawWinner === 'string'
+          ? rawWinner
+          : (rawWinner && typeof rawWinner === 'object' ? (rawWinner.winner || '') : '')
+      ).trim().toLowerCase();
+
+      card.querySelectorAll('.partner-links a').forEach(link => {
+        if (isPartnerLinkDisabled(link, disabledSet)) {
+          link.classList.add('partner-disabled');
+          link.setAttribute('aria-hidden', 'true');
+          link.setAttribute('tabindex', '-1');
+          return;
+        }
+        const pKey = getPartnerKey(link);
+        if (pKey && winner && pKey === winner) {
+          link.classList.add('store-winner');
+          if (!link.querySelector('.store-winner-pill')) {
+            const pill = document.createElement('span');
+            pill.className = 'store-winner-pill';
+            pill.textContent = '★ Top Pick';
+            link.appendChild(pill);
+          }
+        }
+      });
+    });
+
+    if (disabledSet.size) {
+      document.querySelectorAll('.partner-links a').forEach(link => {
+        if (isPartnerLinkDisabled(link, disabledSet)) {
+          link.classList.add('partner-disabled');
+          link.setAttribute('aria-hidden', 'true');
+          link.setAttribute('tabindex', '-1');
+        }
+      });
+    }
+
+    if (bundleDropsSet.size) {
+      comboCards.forEach(cc => {
+        const bid = (cc.getAttribute('data-bundle') || '').trim().toLowerCase();
+        if (!bid || !bundleDropsSet.has(bid)) return;
+        if (cc.querySelector('.badge-bundle-drop')) return;
+        const badge = document.createElement('span');
+        badge.className = 'badge-bundle-drop';
+        badge.textContent = 'Price Dropped';
+        const heading = cc.querySelector('h2, h3');
+        if (heading && heading.parentNode === cc) {
+          heading.insertAdjacentElement('afterend', badge);
+        } else {
+          cc.insertBefore(badge, cc.firstChild);
+        }
+      });
+    }
+  }
+
+  function initLiveFlags() {
+    try {
+      const raw = sessionStorage.getItem(LIVE_FLAGS_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && typeof cached === 'object' && (Date.now() - (cached.ts || 0)) < LIVE_FLAGS_TTL_MS && cached.data) {
+          applyLiveFlags(cached.data);
+          return;
+        }
+      }
+    } catch (e) {}
+    if (!window.fetch) return;
+    try {
+      fetch(LIVE_FLAGS_URL, { method: 'GET', mode: 'cors', credentials: 'omit' })
+        .then(res => (res && res.ok) ? res.json() : null)
+        .then(data => {
+          if (!data || typeof data !== 'object') return;
+          try {
+            sessionStorage.setItem(LIVE_FLAGS_KEY, JSON.stringify({ ts: Date.now(), data }));
+          } catch (e) {}
+          applyLiveFlags(data);
+        })
+        .catch(() => {});
+    } catch (e) {}
+  }
+
+  initLiveFlags();
 })();

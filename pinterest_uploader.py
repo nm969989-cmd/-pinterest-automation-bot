@@ -632,6 +632,73 @@ def upload_via_make_webhook(image_path: str, title: str, description: str, link:
 
 
 
+_DP_HOOK_RE = re.compile(r"(?:^|/|\b)(dp_[A-Z0-9]{10})(?:$|[/?#&])")
+
+
+def _extract_dp_code_and_target(link: str) -> tuple[str, str]:
+    """Extract a canonical dp_<ASIN> code and optional direct Amazon URL from a pin link."""
+    raw = str(link or "").strip()
+    if not raw:
+        return "", ""
+    m = _DP_HOOK_RE.search(raw)
+    if m:
+        code = m.group(1)
+        direct_url = raw if ("amazon.in/dp/" in raw.lower() or "amazon.com/dp/" in raw.lower()) else ""
+        return code, direct_url
+    m_asin = re.search(r"amazon\.in/dp/([A-Z0-9]{10})", raw, flags=re.IGNORECASE)
+    if m_asin:
+        return f"dp_{m_asin.group(1).upper()}", raw
+    return "", ""
+
+
+def _post_publish_dp_hook(link: str, anime_name: str = "") -> None:
+    """Quietly enqueue dp_* pin enrichment and mirror to CF KV (non-blocking)."""
+    try:
+        code, direct_url = _extract_dp_code_and_target(link)
+        if not code:
+            return
+        try:
+            from database import enqueue_pin_enrich
+            enqueue_pin_enrich(code, reason="pin_publish")
+        except Exception as _eq_err:
+            logger.debug(f"[PinHook] enqueue_pin_enrich skipped for {code}: {_eq_err}")
+
+        def _mirror_bg():
+            try:
+                import config as _cfg
+                if not getattr(_cfg, "PIN_PRECLICK_MIRROR_ENABLED", True):
+                    return
+                target = direct_url
+                if not target:
+                    try:
+                        from database import _get_conn
+                        with _get_conn() as conn:
+                            row = conn.execute(
+                                "SELECT target_url FROM tracked_links WHERE code = ?",
+                                (code,),
+                            ).fetchone()
+                            if row and row[0]:
+                                target = str(row[0]).strip()
+                    except Exception:
+                        target = ""
+                if not target:
+                    asin = code[3:]
+                    tag_in = getattr(_cfg, "AMAZON_AFFILIATE_TAG_IN", "") or "animeasthet06-21"
+                    target = f"https://www.amazon.in/dp/{asin}?tag={tag_in}&linkCode=ogi&th=1&psc=1"
+                from automation_loops import run_pin_preclick_mirror
+                run_pin_preclick_mirror(code, target, merchant="amazon_in")
+            except Exception as _mr_err:
+                logger.debug(f"[PinHook] preclick mirror skipped for {code}: {_mr_err}")
+
+        threading.Thread(
+            target=_mirror_bg,
+            name=f"PinMirror-{code}",
+            daemon=True,
+        ).start()
+    except Exception as exc:
+        logger.debug(f"[PinHook] post-publish hook skipped: {exc}")
+
+
 def upload_to_pinterest(image_path, title, description, link, anime_name="",
                         board_id="", alt_text="", allow_duplicate=False):
     """
@@ -691,6 +758,7 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
                 if fb_res is not False and fb_res != "ifttt_cap_reached":
                     fb_img, fb_conf = fb_res
                     mark_file_uploaded(filename, title, anime_name, fb_img if isinstance(fb_img, str) else "")
+                    _post_publish_dp_hook(link, anime_name)
                     return "live" if fb_conf else "queued"
             # No backup webhook (or backup also capped) — safely defer without alerting/dead-lettering
             return "ifttt_cap_reached"
@@ -703,6 +771,7 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
             _webhook_consecutive_failures[primary_prov] = 0
             _webhook_alert_sent[primary_prov] = False
             mark_file_uploaded(filename, title, anime_name, image_url if isinstance(image_url, str) else "")
+            _post_publish_dp_hook(link, anime_name)
             # Return "live" only when verified by Pinterest API, else "queued"
             return "live" if pin_confirmed else "queued"
 
@@ -718,6 +787,7 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
             if fb_res is not False and fb_res != "ifttt_cap_reached":
                 fb_img, fb_conf = fb_res
                 mark_file_uploaded(filename, title, anime_name, fb_img if isinstance(fb_img, str) else "")
+                _post_publish_dp_hook(link, anime_name)
                 return "live" if fb_conf else "queued"
 
         # Primary (and backup, if configured) failed — notify admin with real provider name
@@ -821,6 +891,7 @@ def upload_to_pinterest(image_path, title, description, link, anime_name="",
                 + (f" (pin_id={pin_id})" if pin_id else "")
             )
             mark_file_uploaded(filename, title, anime_name, image_url if isinstance(image_url, str) else "")
+            _post_publish_dp_hook(pinterest_link or link, anime_name)
             return "live"
         else:
             logger.error(f"[Pinterest API v5] Failed to create pin (HTTP {res.status_code}): {res.text[:300]}")

@@ -427,6 +427,50 @@ def _step_r2_wallpaper_mirror() -> int:
         return 0
 
 
+def _step_tag_audit_and_backlinks() -> tuple[bool, int, int]:
+    """
+    Lightweight Pass 28 multi-hop tag audit + 3-strike archive summary + backlink sample.
+    Returns (tag_audit_ok, archived_3strike, backlinks_ok).
+    """
+    tag_audit_ok = True
+    archived_3strike = 0
+    backlinks_ok = 0
+
+    try:
+        try:
+            from redirect_guard import audit_affiliate_hops
+        except ImportError:
+            from instabox_worker.redirect_guard import audit_affiliate_hops
+        res = audit_affiliate_hops() or {}
+        tag_audit_ok = bool(res.get("ok", True))
+    except Exception as e:
+        print(f"[WARN] tag_audit skipped: {e}")
+
+    try:
+        parent_str = str(REPO_ROOT)
+        if parent_str not in sys.path:
+            sys.path.insert(0, parent_str)
+        from automation_loops import run_3strike_archive_sweep, run_weekly_backlink_health
+        try:
+            arc_res = run_3strike_archive_sweep() or {}
+            archived_3strike = int(arc_res.get("archived") or 0)
+        except Exception as _ae:
+            print(f"[WARN] 3-strike archive step skipped: {_ae}")
+        try:
+            bl_res = run_weekly_backlink_health(limit=6) or {}
+            backlinks_ok = int(bl_res.get("healthy") or 0)
+        except Exception as _be:
+            print(f"[WARN] backlink health step skipped: {_be}")
+    except Exception as e:
+        print(f"[INFO] automation_loops unavailable in isolated worker: {e}")
+
+    print(
+        f"[OK] tag_audit_and_backlinks tag_audit_ok={tag_audit_ok} "
+        f"archived_3strike={archived_3strike} backlinks_ok={backlinks_ok}"
+    )
+    return tag_audit_ok, archived_3strike, backlinks_ok
+
+
 def run_unified_pipeline() -> dict:
     base_url = _get_base_url()
     sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
@@ -445,6 +489,7 @@ def run_unified_pipeline() -> dict:
     anomalies = _step_anomaly_scan(base_url)
     redirect_ok = _step_redirect_guard(base_url)
     edge_ok = _step_probe_cloudflare_edge()
+    tag_audit_ok, archived_3strike, backlinks_ok = _step_tag_audit_and_backlinks()
     ping_gsc_sitemap()
 
     deals_count = int(hub_res.get("items") or probe.get("deals_total") or 0)
@@ -457,7 +502,8 @@ def run_unified_pipeline() -> dict:
         f"replacements_staged={replacements_staged} pin_enriched={pin_enriched} "
         f"over_budget={over_budget} discovered={discovered} trending={trending_count} "
         f"r2_mirrored={r2_mirrored} pushed={pushed} backup_ok={backup_ok} anomalies={anomalies} "
-        f"redirect_ok={redirect_ok} edge_ok={edge_ok} synced_at={synced_at}"
+        f"redirect_ok={redirect_ok} edge_ok={edge_ok} tag_audit_ok={tag_audit_ok} "
+        f"archived_3strike={archived_3strike} backlinks_ok={backlinks_ok} synced_at={synced_at}"
     )
     return {
         "ok": ok,
@@ -477,6 +523,9 @@ def run_unified_pipeline() -> dict:
         "anomalies": anomalies,
         "redirect_ok": redirect_ok,
         "edge_ok": edge_ok,
+        "tag_audit_ok": tag_audit_ok,
+        "archived_3strike": archived_3strike,
+        "backlinks_ok": backlinks_ok,
         "synced_at": synced_at,
     }
 

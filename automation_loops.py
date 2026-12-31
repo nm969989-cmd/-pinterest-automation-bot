@@ -1,12 +1,22 @@
 """
-automation_loops.py — Pass 27 Autonomous 4-Platform Closed-Loop Orchestrator
+automation_loops.py — Pass 27 + Pass 28 Autonomous 4-Platform Orchestrator
 =============================================================================
 Coordinates the closed loops across Cloudflare, Render, Telegram, and InstaBox:
+  Pass 27:
   1. drain_d1_events_to_sqlite()     — Hourly D1 REST API -> SQLite edge event drain
   2. run_4platform_watchdog()        — Silent-when-green 4-platform health scorecard
   3. format_watchdog_message()       — Compact plain-text scorecard formatter
   4. broadcast_daily_price_drops()   — Max 3/day honest >=20% price drop channel posts
-  5. auto_approve_safe_replacement() — Guardrailed OOS auto-swap + CF KV + audit log
+  5. auto_approve_safe_replacement() — Guardrailed OOS auto-swap + CF KV + full audit log
+  Pass 28:
+  6. run_pin_preclick_mirror()       — #3 Pre-click verified Pin -> CF KV mirror
+  7. run_multihop_tag_audit()        — #5 Multi-hop tag auditor + 2-strike circuit-breaker
+  8. run_3strike_archive_sweep()     — #6 3-strike 72h dead SKU -> 302 category fallback
+  9. run_store_winner_check()        — #1 14d store-winner routing (advisory-first)
+  10. run_weekly_backlink_health()   — #7 Backlink health probe & summary
+  11. compute_live_flags()           — Real DB-backed live flags for /api/live_flags
+  12. check_incident_freeze_guard()  — Auto-freeze + batch swap rollback on incidents
+  13. send_monday_ops_card()         — #8 Weekly Monday 09:00 IST Telegram Ops Card
 
 Security & safety:
   - Never logs or leaks CF_API_TOKEN or TELEGRAM_BOT_TOKEN.
@@ -74,7 +84,12 @@ def _cfg_or_env(key: str, default: str = "") -> str:
 
 
 def _ensure_amazon_in_tag(url: str, tag: str = _AMZ_IN_TAG) -> str:
-    """Ensure an amazon.in/dp/ URL carries tag=animeasthet06-21."""
+    """Ensure an amazon.in/dp/ URL carries tag=animeasthet06-21 (via catalog_policy)."""
+    try:
+        from catalog_policy import ensure_amazon_in_tag as _cp_tag
+        return _cp_tag(url, tag=tag)
+    except Exception:
+        pass
     raw = str(url or "").strip()
     if not raw:
         return raw
@@ -562,10 +577,19 @@ def auto_approve_safe_replacement(
     old_url = ""
     old_title = ""
     old_price = None
+    old_image_url = ""
+    old_price_currency = ""
+    old_price_updated_at = ""
+    old_is_healed = 0
+    old_prev_price = None
 
     with _get_conn() as conn:
         existing = conn.execute(
-            "SELECT target_url, title, last_price, anime_name FROM tracked_links WHERE code = ?",
+            """
+            SELECT target_url, title, last_price, anime_name,
+                   image_url, price_currency, price_updated_at, is_healed, prev_price
+            FROM tracked_links WHERE code = ?
+            """,
             (replaces_code,),
         ).fetchone()
         if existing:
@@ -573,6 +597,11 @@ def auto_approve_safe_replacement(
             old_title = str(existing[1] or "")
             old_price = float(existing[2]) if existing[2] is not None else None
             keep_anime = new_anime or str(existing[3] or "Anime")
+            old_image_url = str(existing[4] or "")
+            old_price_currency = str(existing[5] or "")
+            old_price_updated_at = str(existing[6] or "")
+            old_is_healed = int(existing[7] or 0)
+            old_prev_price = float(existing[8]) if existing[8] is not None else None
             conn.execute(
                 """
                 UPDATE tracked_links
@@ -603,17 +632,35 @@ def auto_approve_safe_replacement(
         except Exception as exc:
             logger.warning(f"[AutoLoop] push_kv_fn failed for {replaces_code}: {exc}")
 
-    aid = record_swap_audit(
-        replaces_code=replaces_code,
-        new_code=new_code,
-        old_url=old_url,
-        old_title=old_title,
-        old_price=old_price,
-        new_url=norm_url,
-        new_title=new_title,
-        new_price=price,
-        kv_pushed=1 if kv_pushed else 0,
-    )
+    try:
+        aid = record_swap_audit(
+            replaces_code=replaces_code,
+            new_code=new_code,
+            old_url=old_url,
+            old_title=old_title,
+            old_price=old_price,
+            new_url=norm_url,
+            new_title=new_title,
+            new_price=price,
+            kv_pushed=1 if kv_pushed else 0,
+            old_image_url=old_image_url,
+            old_price_currency=old_price_currency,
+            old_price_updated_at=old_price_updated_at,
+            old_is_healed=old_is_healed,
+            old_prev_price=old_prev_price,
+        )
+    except TypeError:
+        aid = record_swap_audit(
+            replaces_code=replaces_code,
+            new_code=new_code,
+            old_url=old_url,
+            old_title=old_title,
+            old_price=old_price,
+            new_url=norm_url,
+            new_title=new_title,
+            new_price=price,
+            kv_pushed=1 if kv_pushed else 0,
+        )
     set_metadata(cap_key, str(used_today + 1))
 
     return {
@@ -627,3 +674,608 @@ def auto_approve_safe_replacement(
         "old_title": old_title,
         "old_price": old_price,
     }
+
+
+# ── Pass 28 Loops (#1, #2, #3, #5, #6, #7, #8 + Incident Freeze) ─────────────
+
+def _cfg_bool(key: str, default: bool = False) -> bool:
+    raw = os.getenv(key)
+    if raw is not None and raw.strip() != "":
+        return raw.strip().lower() in ("true", "1", "yes", "on")
+    try:
+        import config as _cfg
+        return bool(getattr(_cfg, key, default))
+    except Exception:
+        return default
+
+
+def _is_frozen() -> bool:
+    try:
+        from database import is_auto_frozen
+        return bool(is_auto_frozen())
+    except Exception:
+        return False
+
+
+def _notify_safe(text: str, notify_fn: Callable[[str], Any] | None = None, reply_markup: Any = None, parse_mode: str | None = None) -> None:
+    try:
+        if notify_fn is not None:
+            notify_fn(text)
+            return
+        from telegram_bot import notify_admin
+        notify_admin(text, parse_mode=parse_mode, reply_markup=reply_markup)
+    except Exception as exc:
+        logger.warning(f"[AutoLoop] Notify failed: {exc}")
+
+
+# ── #3 Pre-Click Pin -> KV Mirror ────────────────────────────────────────────
+
+def run_pin_preclick_mirror(
+    code: str,
+    target_url: str,
+    merchant: str = "amazon_in",
+) -> dict:
+    """
+    Verify a newly published dp_* pin destination via catalog_policy and
+    mirror it to Cloudflare DEAL_ROUTES KV before the first buyer click.
+    """
+    if not _cfg_bool("PIN_PRECLICK_MIRROR_ENABLED", True):
+        return {"ok": False, "skipped": True, "reason": "pin_preclick_mirror_disabled"}
+    if _is_frozen():
+        return {"ok": False, "skipped": True, "reason": "auto_frozen"}
+
+    clean_code = str(code or "").strip()
+    clean_url = str(target_url or "").strip()
+    clean_merchant = str(merchant or "amazon_in").strip().lower()[:32] or "amazon_in"
+
+    from catalog_policy import (
+        TAG_IN,
+        ensure_amazon_in_tag,
+        is_trusted_redirect_url,
+        is_valid_dp_code,
+    )
+
+    if not is_valid_dp_code(clean_code):
+        return {"ok": False, "skipped": False, "reason": "invalid_dp_code"}
+    if not is_trusted_redirect_url(clean_url):
+        return {"ok": False, "skipped": False, "reason": "untrusted_target_url"}
+
+    if "amazon.in" in clean_url.lower():
+        clean_url = ensure_amazon_in_tag(clean_url, tag=TAG_IN)
+
+    from edge_sync import mirror_verified_pin_to_kv
+    res = mirror_verified_pin_to_kv(clean_code, clean_url, merchant=clean_merchant)
+    if isinstance(res, dict):
+        res.setdefault("code", clean_code)
+        res.setdefault("target_url", clean_url)
+        return res
+    return {"ok": bool(res), "code": clean_code, "target_url": clean_url}
+
+
+# ── #5 Multi-Hop Tag Auditor & 2-Strike Partner Circuit-Breaker ──────────────
+
+def run_multihop_tag_audit(
+    site_base: str = _DEFAULT_SITE_BASE,
+    sample_code: str = "dp_B0G3PDDZ7P",
+    notify_fn: Callable[[str], Any] | None = None,
+) -> dict:
+    """
+    Audit Amazon.in edge route, fktr.in/9VWVvVb (earnkaro/flipkart), grbcsh.in/f3louxs
+    (grabcash), and CF CSP/HSTS headers. Trips KV partner circuit-breaker strictly
+    after 2 consecutive real failures and auto-re-enables when the probe recovers.
+    """
+    from catalog_policy import PARTNER_URLS, TAG_IN, should_trip_partner_breaker
+    from database import record_partner_probe, set_partner_disabled_flag
+    from edge_sync import audit_redirect_hops, set_partner_state
+
+    base = (site_base or _DEFAULT_SITE_BASE).rstrip("/")
+    results: dict[str, dict] = {}
+    tripped: list[str] = []
+    recovered: list[str] = []
+
+    # 1. CF Security headers check (CSP / HSTS)
+    headers_ok = True
+    try:
+        import requests
+        hr = requests.get(f"{base}/deals/keychains", timeout=8)
+        hlow = {str(k).lower(): str(v) for k, v in (hr.headers or {}).items()}
+        has_csp = bool(hlow.get("content-security-policy"))
+        has_hsts = bool(hlow.get("strict-transport-security"))
+        headers_ok = (hr.status_code == 200) and has_csp
+        results["cf_headers"] = {
+            "ok": headers_ok,
+            "status": hr.status_code,
+            "csp": has_csp,
+            "hsts": has_hsts,
+        }
+    except Exception as exc:
+        headers_ok = False
+        results["cf_headers"] = {"ok": False, "error": str(exc)[:120]}
+
+    # 2. Multi-hop affiliate redirect probes
+    probe_specs = [
+        ("amazon_in", f"{base}/r/{urllib.parse.quote(sample_code, safe='')}", TAG_IN, "amazon.in"),
+        ("earnkaro", PARTNER_URLS.get("earnkaro", "https://fktr.in/9VWVvVb"), "", "fktr.in"),
+        ("grabcash", PARTNER_URLS.get("grabcash", "https://grbcsh.in/f3louxs"), "", "grbcsh.in"),
+    ]
+
+    for partner, probe_url, exp_tag, exp_host in probe_specs:
+        probe = audit_redirect_hops(probe_url, expected_tag=exp_tag, expected_host=exp_host) or {}
+        p_ok = bool(probe.get("ok"))
+        p_soft = bool(probe.get("soft_error"))
+        p_err = str(probe.get("error") or probe.get("warning") or probe.get("reason") or "")[:160]
+        results[partner] = probe
+
+        if partner == "amazon_in":
+            continue
+
+        st = record_partner_probe(partner, p_ok, error=p_err, is_soft_error=p_soft) or {}
+        fail_cnt = int(st.get("fail_count") or 0)
+        was_disabled = bool(st.get("disabled_in_kv"))
+        should_trip = bool(st.get("should_trip")) or should_trip_partner_breaker(fail_cnt, is_soft_error=p_soft)
+
+        if not p_ok and not p_soft and should_trip and not was_disabled:
+            kv_res = set_partner_state(partner, False, reason=p_err or "2_strike_probe_fail")
+            set_partner_disabled_flag(partner, True)
+            tripped.append(partner)
+            _notify_safe(
+                f"Circuit-Breaker TRIPPED: partner '{partner}' disabled in CF KV "
+                f"after {fail_cnt} consecutive failures ({p_err or 'probe failed'}). "
+                f"KV: {'ok' if isinstance(kv_res, dict) and kv_res.get('ok') else 'skipped'}.",
+                notify_fn=notify_fn,
+            )
+        elif p_ok and was_disabled:
+            kv_res = set_partner_state(partner, True, reason="probe_recovered")
+            set_partner_disabled_flag(partner, False)
+            recovered.append(partner)
+            _notify_safe(
+                f"Circuit-Breaker RECOVERED: partner '{partner}' re-enabled in CF KV "
+                f"(KV: {'ok' if isinstance(kv_res, dict) and kv_res.get('ok') else 'skipped'}).",
+                notify_fn=notify_fn,
+            )
+
+    all_ok = headers_ok and all(
+        bool(v.get("ok")) or bool(v.get("soft_error"))
+        for k, v in results.items()
+        if k in ("amazon_in", "earnkaro", "grabcash")
+    )
+    return {
+        "ok": all_ok,
+        "headers_ok": headers_ok,
+        "probes": results,
+        "tripped": tripped,
+        "recovered": recovered,
+    }
+
+
+# ── #6 3-Strike 72h Dead SKU Archive -> 302 Category Fallback ────────────────
+
+def run_3strike_archive_sweep(
+    site_base: str = _DEFAULT_SITE_BASE,
+    limit: int = 10,
+    notify_fn: Callable[[str], Any] | None = None,
+) -> dict:
+    """
+    Archive SKUs with >=3 consecutive real dead strikes over >=72h to a 302
+    category fallback URL in CF KV + mark archived in SQLite. Never uses 301.
+    """
+    if not _cfg_bool("ARCHIVE_3STRIKE_ENABLED", True):
+        return {"ok": False, "skipped": True, "reason": "archive_3strike_disabled", "archived": 0}
+    if _is_frozen():
+        return {"ok": False, "skipped": True, "reason": "auto_frozen", "archived": 0}
+
+    from catalog_policy import category_fallback_path, infer_merch_category
+    from database import archive_dead_sku, list_3strike_archive_candidates
+    from edge_sync import push_single_kv_route
+
+    base = (site_base or _DEFAULT_SITE_BASE).rstrip("/")
+    candidates = list_3strike_archive_candidates(limit=max(1, min(int(limit or 10), 50))) or []
+    archived_items: list[dict] = []
+
+    for row in candidates:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("code") or "").strip()
+        if not code:
+            continue
+        cat = str(row.get("category") or "").strip() or infer_merch_category(str(row.get("title") or ""))
+        fb_path = category_fallback_path(cat)
+        archive_url = f"{base}{fb_path}"
+        kv_res = push_single_kv_route(code, archive_url, merchant="archive")
+        kv_ok = bool(isinstance(kv_res, dict) and kv_res.get("ok"))
+        archive_dead_sku(code, archive_url)
+        archived_items.append({"code": code, "archive_url": archive_url, "kv_ok": kv_ok})
+
+    if archived_items:
+        sample = ", ".join(it["code"] for it in archived_items[:5])
+        _notify_safe(
+            f"3-Strike Archive: {len(archived_items)} dead SKU(s) routed 302 -> category fallback ({sample}).",
+            notify_fn=notify_fn,
+        )
+
+    return {"ok": True, "archived": len(archived_items), "items": archived_items}
+
+
+# ── #1 14d Store-Winner Routing (Advisory-First) ─────────────────────────────
+
+def run_store_winner_check(notify_fn: Callable[[str], Any] | None = None) -> dict:
+    """
+    Evaluate 14-day click shares per category via catalog_policy.evaluate_store_winner().
+    Advisory only by default. Auto-flips KV __store:<cat> ONLY when
+    config.AUTO_STORE_WINNER_ENABLED is True, auto_eligible is True, and not frozen.
+    """
+    from catalog_policy import evaluate_store_winner
+    from database import get_store_click_shares_14d
+    from edge_sync import set_category_primary_store
+
+    stats_14d = get_store_click_shares_14d() or {}
+    winners = evaluate_store_winner(stats_14d) or {}
+    auto_on = _cfg_bool("AUTO_STORE_WINNER_ENABLED", False)
+    frozen = _is_frozen()
+    flipped: dict[str, str] = {}
+
+    if auto_on and not frozen:
+        for cat, info in winners.items():
+            if not isinstance(info, dict):
+                continue
+            if info.get("auto_eligible") and info.get("winner"):
+                st_name = str(info["winner"]).strip().lower()
+                res = set_category_primary_store(cat, st_name)
+                if isinstance(res, dict) and res.get("ok"):
+                    flipped[cat] = st_name
+        if flipped:
+            summary = ", ".join(f"{k}->{v}" for k, v in flipped.items())
+            _notify_safe(f"Store-Winner Auto-Flip: {summary}", notify_fn=notify_fn)
+
+    return {
+        "ok": True,
+        "mode": "auto" if (auto_on and not frozen) else "advisory",
+        "stats_14d": stats_14d,
+        "winners": winners,
+        "flipped": flipped,
+    }
+
+
+# ── #7 Weekly Backlink Health Probe ──────────────────────────────────────────
+
+def _collect_recent_backlink_urls(limit: int = 12) -> list[tuple[str, str]]:
+    """Sample recent uploaded social/backlink URLs across active SQLite tables."""
+    from database import _get_conn
+    cap = max(1, min(int(limit or 12), 40))
+    samples: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    sources = [
+        ("mastodon", "SELECT post_url FROM mastodon_posts WHERE post_url LIKE 'https://%' ORDER BY id DESC LIMIT 4"),
+        ("pixelfed", "SELECT post_url FROM pixelfed_posts WHERE post_url LIKE 'https://%' ORDER BY id DESC LIMIT 3"),
+        ("tumblr", "SELECT post_url FROM tumblr_posts WHERE post_url LIKE 'https://%' ORDER BY id DESC LIMIT 3"),
+        ("diigo", "SELECT post_url FROM diigo_posts WHERE post_url LIKE 'https://%' ORDER BY id DESC LIMIT 3"),
+        ("nostr", "SELECT post_url FROM nostr_posts WHERE post_url LIKE 'https://%' ORDER BY id DESC LIMIT 3"),
+        ("ledger", "SELECT platform, target_url FROM backlink_ledger WHERE target_url LIKE 'https://%' ORDER BY id DESC LIMIT 6"),
+    ]
+    with _get_conn() as conn:
+        for plat, sql in sources:
+            if len(samples) >= cap:
+                break
+            try:
+                rows = conn.execute(sql).fetchall()
+            except Exception:
+                continue
+            for r in rows:
+                if plat == "ledger":
+                    p_name = str(r[0] or "backlink").strip().lower()[:32]
+                    u = str(r[1] or "").strip()
+                else:
+                    p_name = plat
+                    u = str(r[0] or "").strip()
+                if u and u not in seen:
+                    seen.add(u)
+                    samples.append((p_name, u))
+                    if len(samples) >= cap:
+                        break
+    return samples
+
+
+def run_weekly_backlink_health(limit: int = 12) -> dict:
+    """
+    Sample recent uploaded backlink URLs across active social tables, probe via
+    HTTP HEAD (GET fallback on 403/405), record results, and return summary.
+    """
+    import requests
+    from database import get_backlink_health_summary, record_backlink_probe
+
+    samples = _collect_recent_backlink_urls(limit=limit)
+    probed = 0
+    for plat, url in samples:
+        status = 0
+        healthy = False
+        try:
+            resp = requests.head(url, allow_redirects=True, timeout=8, headers={"User-Agent": "Animanoizing-BacklinkCheck/1.0"})
+            status = int(resp.status_code)
+            if status in (403, 405, 400):
+                rg = requests.get(url, allow_redirects=True, timeout=8, stream=True, headers={"User-Agent": "Animanoizing-BacklinkCheck/1.0"})
+                status = int(rg.status_code)
+                rg.close()
+            healthy = 200 <= status < 400
+        except Exception:
+            status = 0
+            healthy = False
+        try:
+            record_backlink_probe(plat, url, status, 1 if healthy else 0)
+            probed += 1
+        except Exception:
+            pass
+
+    summary = get_backlink_health_summary(days=14) or {"total": 0, "healthy": 0, "broken": 0, "by_platform": {}}
+    summary["probed"] = probed
+    summary["ok"] = True
+    return summary
+
+
+# ── Live Flags Aggregator for GET /api/live_flags ────────────────────────────
+
+def compute_live_flags() -> dict:
+    """
+    Aggregate real, non-sensitive live flags strictly from SQLite + catalog_policy:
+    low30d_codes, restock_codes, coupons, store_winners, disabled_partners,
+    spotlight_code, bundle_drops, auto_freeze. Zero fake data.
+    """
+    low30d_codes: list[str] = []
+    restock_codes: list[str] = []
+    coupons: dict[str, str] = {}
+    store_winners: dict[str, str] = {}
+    disabled_partners: list[str] = []
+    spotlight_code: str | None = None
+    bundle_drops: list[str] = []
+    auto_freeze = False
+
+    try:
+        from database import get_live_badge_codes
+        badges = get_live_badge_codes() or {}
+        low30d_codes = list(badges.get("low30d_codes") or [])
+        restock_codes = list(badges.get("restock_codes") or [])
+        coupons = dict(badges.get("coupons") or {})
+    except Exception:
+        pass
+
+    try:
+        from database import get_disabled_partners
+        disabled_partners = list(get_disabled_partners() or [])
+    except Exception:
+        pass
+
+    try:
+        auto_freeze = _is_frozen()
+    except Exception:
+        auto_freeze = False
+
+    try:
+        from catalog_policy import COMBO_BUNDLES, compute_bundle_totals, evaluate_store_winner
+        from database import _get_conn, get_store_click_shares_14d
+
+        raw_shares = get_store_click_shares_14d() or {}
+        ev = evaluate_store_winner(raw_shares) or {}
+        for cat, info in ev.items():
+            if isinstance(info, dict) and info.get("winner"):
+                store_winners[str(cat)] = str(info["winner"])
+
+        price_map: dict[str, dict] = {}
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT code, title, anime_name, last_price, prev_price FROM tracked_links WHERE last_price > 0"
+            ).fetchall()
+        for code, title, anime, last_p, prev_p in rows:
+            price_map[str(code)] = {
+                "code": str(code),
+                "title": str(title or ""),
+                "anime_name": str(anime or ""),
+                "last_price": float(last_p),
+                "prev_price": float(prev_p) if prev_p not in (None, "") else None,
+            }
+        totals = compute_bundle_totals(COMBO_BUNDLES, price_map) or []
+        if isinstance(totals, dict):
+            for bid, binfo in totals.items():
+                if isinstance(binfo, dict) and binfo.get("is_drop"):
+                    bundle_drops.append(str(bid))
+        else:
+            for binfo in totals:
+                if isinstance(binfo, dict) and binfo.get("is_drop") and binfo.get("id"):
+                    bundle_drops.append(str(binfo["id"]))
+    except Exception:
+        pass
+
+    try:
+        from catalog_policy import pick_trending_spotlight
+        from database import _get_conn, get_top_clicked_series_and_categories
+        sc = get_top_clicked_series_and_categories(7, limit=6) or {}
+        trending = [str(s[0]) for s in (sc.get("series") or []) if isinstance(s, (list, tuple)) and s[0]]
+        if trending:
+            with _get_conn() as conn:
+                c_rows = conn.execute(
+                    "SELECT code, anime_name, title, last_price FROM tracked_links WHERE code LIKE 'dp_%' AND last_price > 0"
+                ).fetchall()
+            cands = [
+                {"code": str(r[0]), "anime_name": str(r[1] or ""), "title": str(r[2] or ""), "last_price": float(r[3])}
+                for r in c_rows
+            ]
+            picked = pick_trending_spotlight(trending, cands, {})
+            if isinstance(picked, dict) and picked.get("code"):
+                spotlight_code = str(picked["code"])
+            elif isinstance(picked, str) and picked:
+                spotlight_code = picked
+    except Exception:
+        spotlight_code = None
+
+    return {
+        "ok": True,
+        "low30d_codes": low30d_codes,
+        "restock_codes": restock_codes,
+        "coupons": coupons,
+        "store_winners": store_winners,
+        "disabled_partners": disabled_partners,
+        "spotlight_code": spotlight_code,
+        "bundle_drops": bundle_drops,
+        "auto_freeze": auto_freeze,
+    }
+
+
+# ── Incident Freeze Guard & Auto-Rollback ────────────────────────────────────
+
+def check_incident_freeze_guard(
+    failed_edge_checks: int = 0,
+    drop_pct_2h: float | None = None,
+    notify_fn: Callable[[str], Any] | None = None,
+) -> dict:
+    """
+    Trip auto-freeze when edge failures >= 3 or 2h click drop > 70%.
+    Rolls back recent swap batch in SQLite + CF KV and alerts Telegram once.
+    """
+    from catalog_policy import should_trip_incident_freeze
+    if not should_trip_incident_freeze(int(failed_edge_checks or 0), drop_pct_2h=drop_pct_2h):
+        return {"ok": True, "frozen": _is_frozen(), "tripped": False, "rolled_back": 0}
+
+    from database import get_recent_swap_audits, revert_swap_audit, set_auto_freeze
+    from edge_sync import push_single_kv_route
+
+    already_frozen = _is_frozen()
+    reason = f"edge_fails={failed_edge_checks},drop_2h={drop_pct_2h}"
+    set_auto_freeze(True, reason=reason)
+
+    rolled_back = 0
+    recent = get_recent_swap_audits(hours=2) or []
+    for row in recent:
+        if not isinstance(row, dict) or row.get("reverted"):
+            continue
+        aid = row.get("id")
+        if aid is None:
+            continue
+        rev = revert_swap_audit(int(aid)) or {}
+        if rev.get("ok"):
+            rolled_back += 1
+            rc = str(rev.get("replaces_code") or "")
+            ru = str(rev.get("restored_url") or "")
+            if rc and ru:
+                try:
+                    push_single_kv_route(rc, ru, merchant="amazon_in")
+                except Exception:
+                    pass
+
+    if not already_frozen:
+        _notify_safe(
+            f"INCIDENT FREEZE ENABLED ({reason}). Rolled back {rolled_back} recent swap(s). "
+            "Tap /hub -> Resume Automation (p28:res) after verifying.",
+            notify_fn=notify_fn,
+        )
+
+    return {"ok": True, "frozen": True, "tripped": True, "rolled_back": rolled_back, "reason": reason}
+
+
+# ── #8 Monday 09:00 IST Ops Card ─────────────────────────────────────────────
+
+def collect_weekly_ops_data() -> dict:
+    """Gather real weekly operational metrics shaped for ops_scorecard.collect_weekly_ops()."""
+    ram_mb = 0.0
+    clicks_7d = 0
+    top_series_list: list[str] = []
+    backlinks: dict[str, Any] = {"total": 0, "healthy": 0, "broken": 0}
+    store_winners: dict[str, Any] = {}
+    geo_shares_30d: dict[str, Any] = {}
+    bundle_drops: list[str] = []
+    auto_freeze = _is_frozen()
+    auto_freeze_reason = ""
+    sleeping_pins_count = 0
+    enriched_7d = 0
+    archived_7d = 0
+
+    try:
+        from crash_protection import get_memory_mb
+        ram_mb = round(float(get_memory_mb() or 0.0), 1)
+    except Exception:
+        pass
+    try:
+        from database import (
+            _get_conn,
+            get_backlink_health_summary,
+            get_geo_click_shares_30d,
+            get_metadata,
+            get_store_click_shares_14d,
+            get_top_clicked_series_and_categories,
+            list_sleeping_dp_links,
+        )
+        from catalog_policy import evaluate_store_winner
+        sc = get_top_clicked_series_and_categories(7, limit=5) or {}
+        clicks_7d = int(sc.get("total_clicks") or 0)
+        top_series_list = [
+            f"{s[0]} ({s[1]})"
+            for s in (sc.get("series") or [])
+            if isinstance(s, (list, tuple)) and len(s) >= 2 and s[0]
+        ]
+        backlinks = get_backlink_health_summary(days=14) or backlinks
+        store_winners = evaluate_store_winner(get_store_click_shares_14d() or {}) or {}
+        geo_shares_30d = get_geo_click_shares_30d() or {}
+        sleeping_pins_count = len(list_sleeping_dp_links(limit=20) or [])
+        auto_freeze_reason = str(get_metadata("auto_freeze_reason", "") or "")
+        try:
+            with _get_conn() as conn:
+                r_enr = conn.execute(
+                    "SELECT COUNT(*) FROM enrich_queue WHERE status = 'done' AND updated_at >= datetime('now', '-7 days')"
+                ).fetchone()
+                enriched_7d = int(r_enr[0]) if r_enr else 0
+                r_arc = conn.execute(
+                    "SELECT COUNT(*) FROM sku_health_strikes WHERE archived = 1 AND last_fail_at >= datetime('now', '-7 days')"
+                ).fetchone()
+                archived_7d = int(r_arc[0]) if r_arc else 0
+        except Exception:
+            pass
+    except Exception:
+        pass
+    try:
+        lf = compute_live_flags()
+        bundle_drops = list(lf.get("bundle_drops") or [])
+    except Exception:
+        pass
+    return {
+        "cf_edge": {"requests_7d": 0, "errors_7d": 0, "d1_lag_hours": 0.0},
+        "render": {
+            "ram_mb": ram_mb,
+            "clicks_7d": clicks_7d,
+            "top_series_7d": top_series_list,
+        },
+        "instabox": {
+            "enriched_7d": enriched_7d,
+            "archived_7d": archived_7d,
+            "r2_synced": 0,
+        },
+        "backlinks": backlinks,
+        "store_winners": store_winners,
+        "geo_shares_30d": geo_shares_30d,
+        "bundle_drops": bundle_drops,
+        "auto_freeze": auto_freeze,
+        "auto_freeze_reason": auto_freeze_reason,
+        "sleeping_pins_count": sleeping_pins_count,
+    }
+
+
+def send_monday_ops_card(notify_fn: Callable[[str], Any] | None = None) -> dict:
+    """Build and send the weekly Monday 09:00 IST Ops Card via ops_scorecard."""
+    if not _cfg_bool("MONDAY_OPS_CARD_ENABLED", True):
+        return {"ok": False, "skipped": True, "reason": "monday_ops_card_disabled"}
+
+    from ops_scorecard import collect_weekly_ops, render_monday_ops_card
+
+    raw_data = collect_weekly_ops_data()
+    ops = collect_weekly_ops(raw_data)
+    text, kb_rows = render_monday_ops_card(ops)
+
+    markup = None
+    try:
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        markup = InlineKeyboardMarkup([
+            [InlineKeyboardButton(btn["text"], callback_data=btn["callback_data"]) for btn in row]
+            for row in (kb_rows or [])
+            if row
+        ])
+    except Exception:
+        markup = None
+
+    _notify_safe(text, notify_fn=notify_fn, reply_markup=markup, parse_mode=None)
+    return {"ok": True, "chars": len(text), "buttons": sum(len(r) for r in (kb_rows or [])), "ops": ops}

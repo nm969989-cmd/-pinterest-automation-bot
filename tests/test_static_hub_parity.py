@@ -10,10 +10,10 @@ Verifies:
   6. Per-page og:image + matching twitter:image across fandom hubs & gallery.
   7. Clean extensionless URLs (zero .html in canonical, og:url, sitemap.xml).
   8. Verbatim Amazon disclosure present cleanly in footer on deal pages (top bar removed per user request).
-  9. site/404.html loads app.js?v=obsidian27 and does not emit oos_report.
+  9. site/404.html loads app.js?v=obsidian28 and does not emit oos_report.
  10. deals/collector is noindex,follow and absent from sitemap.xml.
  11. deals/combos and deals/festival-deals exist and are in sitemap.xml.
- 12. All HTML pages use obsidian27 asset versions and link apple-touch-icon.png.
+ 12. All HTML pages use obsidian28 asset versions and link apple-touch-icon.png.
  13. dp_B0G3PDDZ7P Spotlight price matches catalog and grid (1250).
 """
 
@@ -144,7 +144,7 @@ class TestStaticHubParity(unittest.TestCase):
 
     def test_404_loads_app_js_and_skips_oos_report(self):
         txt = (SITE / "404.html").read_text(encoding="utf-8")
-        self.assertIn("app.js?v=obsidian27", txt)
+        self.assertIn("app.js?v=obsidian28", txt)
         self.assertNotIn("oos_report", txt)
 
     def test_collector_noindex_and_excluded_from_sitemap(self):
@@ -174,22 +174,22 @@ class TestStaticHubParity(unittest.TestCase):
             self.assertTrue(exists, f"Missing deals/{slug} page")
             self.assertIn(f"/deals/{slug}", sitemap, f"Missing /deals/{slug} in sitemap.xml")
 
-    def test_all_pages_use_obsidian27_assets_and_sw_v27(self):
+    def test_all_pages_use_obsidian28_assets_and_sw_v28(self):
         sw_txt = (SITE / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('CACHE_NAME = "animanoizing-v27"', sw_txt)
-        self.assertIn("/styles.css?v=obsidian27", sw_txt)
-        self.assertIn("/app.js?v=obsidian27", sw_txt)
+        self.assertIn('CACHE_NAME = "animanoizing-v28"', sw_txt)
+        self.assertIn("/styles.css?v=obsidian28", sw_txt)
+        self.assertIn("/app.js?v=obsidian28", sw_txt)
 
         html_files = sorted(SITE.rglob("*.html"))
         self.assertGreaterEqual(len(html_files), 25)
         for path in html_files:
             rel = path.relative_to(SITE).as_posix()
             txt = path.read_text(encoding="utf-8")
-            self.assertIn("styles.css?v=obsidian27", txt, f"Missing styles.css?v=obsidian27 in {rel}")
-            self.assertIn("app.js?v=obsidian27", txt, f"Missing app.js?v=obsidian27 in {rel}")
+            self.assertIn("styles.css?v=obsidian28", txt, f"Missing styles.css?v=obsidian28 in {rel}")
+            self.assertIn("app.js?v=obsidian28", txt, f"Missing app.js?v=obsidian28 in {rel}")
             self.assertIn('rel="apple-touch-icon" href="/apple-touch-icon.png"', txt, f"Missing apple-touch-icon in {rel}")
-            stale_css = re.findall(r"styles\.css\?v=(?!obsidian27[\"'\s&])[^\s\"'>]+", txt)
-            stale_js = re.findall(r"app\.js\?v=(?!obsidian27[\"'\s&])[^\s\"'>]+", txt)
+            stale_css = re.findall(r"styles\.css\?v=(?!obsidian28[\"'\s&])[^\s\"'>]+", txt)
+            stale_js = re.findall(r"app\.js\?v=(?!obsidian28[\"'\s&])[^\s\"'>]+", txt)
             self.assertEqual(stale_css, [], f"Stale CSS version in {rel}: {stale_css}")
             self.assertEqual(stale_js, [], f"Stale JS version in {rel}: {stale_js}")
 

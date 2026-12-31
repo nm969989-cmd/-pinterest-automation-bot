@@ -39,18 +39,21 @@ def _build_hub_keyboard():
         ],
         [
             InlineKeyboardButton("💓 Pulse", callback_data="hub:pulse"),
+            InlineKeyboardButton("📋 Ops Card", callback_data="hub:ops"),
+        ],
+        [
             InlineKeyboardButton("🧭 Setup Status", callback_data="hub:setup_status"),
-        ],
-        [
             InlineKeyboardButton("⚡ Full Sync", callback_data="hub:full_sync"),
+        ],
+        [
             InlineKeyboardButton("🔗 Sync Check", callback_data="hub:sync_check"),
-        ],
-        [
             InlineKeyboardButton("✅ Review Deals", callback_data="hub:review_deals"),
-            InlineKeyboardButton("👀 Traffic", callback_data="hub:traffic"),
         ],
         [
+            InlineKeyboardButton("👀 Traffic", callback_data="hub:traffic"),
             InlineKeyboardButton("📊 Revenue", callback_data="hub:revenue"),
+        ],
+        [
             InlineKeyboardButton("📈 Digest", callback_data="hub:digest"),
         ],
     ])
@@ -175,8 +178,41 @@ def make_hub_handlers(is_admin_fn):
     ]
 
 
+async def _safe_edit_or_reply(query, text: str, reply_markup=None, parse_mode=None):
+    """Edit message text safely, swallowing harmless 'message is not modified' errors."""
+    try:
+        await query.edit_message_text(
+            text,
+            parse_mode=parse_mode,
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+        )
+    except Exception as exc:
+        if "message is not modified" in str(exc).lower():
+            return
+        try:
+            await query.message.reply_text(
+                text,
+                parse_mode=parse_mode,
+                reply_markup=reply_markup,
+                disable_web_page_preview=True,
+            )
+        except Exception:
+            pass
+
+
+def _kv_push_via_edge(code: str, url: str, merchant: str = "amazon_in") -> dict:
+    """Push route override via edge_sync.push_single_kv_route (fallback: push_kv_route_override)."""
+    try:
+        from edge_sync import push_single_kv_route
+        return push_single_kv_route(code, url, merchant=merchant)
+    except Exception:
+        from routes_hub import push_kv_route_override
+        return push_kv_route_override(code, url, merchant)
+
+
 def make_hub_callback_handler(is_admin_fn):
-    """Return async CallbackQueryHandler for callback_data matching `hub:*`."""
+    """Return async CallbackQueryHandler for callback_data matching `hub:*` or `p28:*`."""
 
     async def handle_hub_callback(update, context):
         query = update.callback_query
@@ -186,6 +222,59 @@ def make_hub_callback_handler(is_admin_fn):
             await query.answer("Admin only", show_alert=True)
             return
         data = (query.data or "").strip()
+        if data.startswith("p28:"):
+            await query.answer()
+            p_act = data[4:]
+            if p_act.startswith("sw:"):
+                parts = p_act.split(":")
+                if len(parts) < 3:
+                    await query.message.reply_text("❌ Invalid store-winner callback.")
+                    return
+                cat_key = parts[1].strip()
+                st_key = parts[2].strip().lower()
+                from edge_sync import set_category_primary_store
+                res = await asyncio.to_thread(set_category_primary_store, cat_key, st_key)
+                ok_lbl = "✅" if isinstance(res, dict) and res.get("ok") else "ℹ️"
+                reason = "" if (isinstance(res, dict) and res.get("ok")) else f" ({res.get('reason', 'skipped')})"
+                await query.message.reply_text(
+                    f"{ok_lbl} Store winner set: <code>{_html.escape(cat_key)}</code> → <b>{_html.escape(st_key)}</b>{_html.escape(reason)}",
+                    parse_mode="HTML",
+                )
+            elif p_act == "enr":
+                import re as _re
+                from instabox_bridge import run_pin_enrich
+                await query.message.reply_text("🔎 Running pin enrich (limit=10)...")
+                res = await asyncio.to_thread(run_pin_enrich, 10, 90)
+                stdout = str(res.get("stdout") or "")
+                m_cnt = _re.search(r"pin_enriched=(\d+)", stdout)
+                enriched_n = int(m_cnt.group(1)) if m_cnt else 0
+                await query.message.reply_text(f"✅ Pin enrich done — enriched={enriched_n}.")
+            elif p_act == "arc":
+                from automation_loops import run_3strike_archive_sweep
+                res = await asyncio.to_thread(run_3strike_archive_sweep)
+                await query.message.reply_text(
+                    f"🗃️ 3-Strike Archive Sweep: archived={int(res.get('archived') or 0)} "
+                    f"(skipped={bool(res.get('skipped'))})"
+                )
+            elif p_act == "tag":
+                from automation_loops import run_multihop_tag_audit
+                res = await asyncio.to_thread(run_multihop_tag_audit)
+                await query.message.reply_text(
+                    f"🏷️ Tag Audit: ok={bool(res.get('ok'))} · "
+                    f"tripped={res.get('tripped') or []} · recovered={res.get('recovered') or []}"
+                )
+            elif p_act == "blk":
+                from automation_loops import run_weekly_backlink_health
+                res = await asyncio.to_thread(run_weekly_backlink_health, 12)
+                await query.message.reply_text(
+                    f"🔗 Backlink Health: {int(res.get('healthy') or 0)}/{int(res.get('total') or 0)} healthy "
+                    f"(probed={int(res.get('probed') or 0)})"
+                )
+            elif p_act == "res":
+                from database import set_auto_freeze
+                await asyncio.to_thread(set_auto_freeze, False, "admin_resume")
+                await query.message.reply_text("▶️ Automation resumed (auto_freeze=False).")
+            return
         if not data.startswith("hub:"):
             return
         action = data[4:]
@@ -255,6 +344,19 @@ def make_hub_callback_handler(is_admin_fn):
             if total_c == 0:
                 lines.append("\n<i>No non-bot affiliate clicks recorded in this window yet.</i>")
             await query.message.reply_text("\n".join(lines), parse_mode="HTML", disable_web_page_preview=True)
+        elif action == "ops":
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            from automation_loops import collect_weekly_ops_data
+            from ops_scorecard import collect_weekly_ops, render_monday_ops_card
+            raw_ops = await asyncio.to_thread(collect_weekly_ops_data)
+            ops = collect_weekly_ops(raw_ops)
+            text, kb_rows = render_monday_ops_card(ops)
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton(b["text"], callback_data=b["callback_data"]) for b in row]
+                for row in (kb_rows or [])
+                if row
+            ]) if kb_rows else None
+            await _safe_edit_or_reply(query, text, reply_markup=kb, parse_mode=None)
         elif action == "pulse":
             from telegram import InlineKeyboardButton, InlineKeyboardMarkup
             from automation_loops import format_watchdog_message, run_4platform_watchdog
@@ -295,8 +397,7 @@ def make_hub_callback_handler(is_admin_fn):
             kv_note = "skipped"
             if replaces_c and restored_url:
                 try:
-                    from routes_hub import push_kv_route_override
-                    kv_res = await asyncio.to_thread(push_kv_route_override, replaces_c, restored_url, "amazon_in")
+                    kv_res = await asyncio.to_thread(_kv_push_via_edge, replaces_c, restored_url, "amazon_in")
                     if kv_res.get("ok"):
                         kv_note = "CF KV rolled back"
                     elif kv_res.get("skipped"):
@@ -385,8 +486,8 @@ def make_hub_callback_handler(is_admin_fn):
                 kv_line = ""
                 if target_c and target_url:
                     try:
-                        from routes_hub import push_kv_route_override
-                        kv_res = await asyncio.to_thread(push_kv_route_override, target_c, target_url, "amazon_in")
+                        from routes_hub import push_kv_route_override  # noqa: F401
+                        kv_res = await asyncio.to_thread(_kv_push_via_edge, target_c, target_url, "amazon_in")
                         if kv_res.get("ok"):
                             kv_line = "\n⚡ CF KV edge route updated (&lt;1s)."
                         elif kv_res.get("skipped"):

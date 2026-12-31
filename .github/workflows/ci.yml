@@ -31,6 +31,10 @@ jobs:
         run: |
           python -W error -m py_compile \
             config.py \
+            catalog_policy.py \
+            loop_runner.py \
+            edge_sync.py \
+            ops_scorecard.py \
             database.py \
             automation_loops.py \
             routes_hub.py \
@@ -57,7 +61,7 @@ jobs:
 
       - name: Run stdlib unit test suites
         run: |
-          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation -v
+          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch -v
 
       - name: Verify catalog and edge route parity
         run: |

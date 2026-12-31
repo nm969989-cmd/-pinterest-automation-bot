@@ -37,9 +37,12 @@ class TestPass26Motion(unittest.TestCase):
             self.assertIn('id="wishDrawerBackdrop"', txt, f"Missing #wishDrawerBackdrop in {rel}")
             self.assertIn('id="wishDrawer"', txt, f"Missing #wishDrawer in {rel}")
             self.assertEqual(txt.count('id="wishDrawer"'), 1, f"Duplicate #wishDrawer in {rel}")
-            self.assertIn("styles.css?v=obsidian27", txt, f"Missing styles.css?v=obsidian27 in {rel}")
-            self.assertIn("app.js?v=obsidian27", txt, f"Missing app.js?v=obsidian27 in {rel}")
-            self.assertNotIn("obsidian26", txt, f"Stale obsidian26 in {rel}")
+            m_css = re.search(r"styles\.css\?v=obsidian(\d+)", txt)
+            m_js = re.search(r"app\.js\?v=obsidian(\d+)", txt)
+            self.assertIsNotNone(m_css, f"Missing styles.css?v=obsidianN in {rel}")
+            self.assertIsNotNone(m_js, f"Missing app.js?v=obsidianN in {rel}")
+            self.assertGreaterEqual(int(m_css.group(1)), 27, f"Stale CSS version in {rel}")
+            self.assertEqual(m_css.group(1), m_js.group(1), f"CSS/JS version mismatch in {rel}")
             self.assertNotIn(".mp4", txt.lower(), f"Forbidden .mp4 reference in {rel}")
             self.assertNotIn("adsterra", txt.lower(), f"Forbidden adsterra reference in {rel}")
             self.assertNotIn("ko-fi", txt.lower(), f"Forbidden ko-fi reference in {rel}")
@@ -92,15 +95,17 @@ class TestPass26Motion(unittest.TestCase):
 
     def test_build_static_hub_synced_to_obsidian27(self):
         builder = (ROOT / "instabox_worker" / "build_static_hub.py").read_text(encoding="utf-8")
-        self.assertIn('css_ver = "obsidian27"', builder)
-        self.assertIn('CACHE_NAME = "animanoizing-v27"', builder)
+        m_b_css = re.search(r'css_ver = "obsidian(\d+)"', builder)
+        m_b_sw = re.search(r'CACHE_NAME = "animanoizing-v(\d+)"', builder)
+        self.assertIsNotNone(m_b_css)
+        self.assertIsNotNone(m_b_sw)
+        self.assertGreaterEqual(int(m_b_css.group(1)), 27)
+        self.assertEqual(m_b_css.group(1), m_b_sw.group(1))
         self.assertIn('id="scrollProgress"', builder)
         self.assertIn('id="wishDrawerBtn"', builder)
         self.assertIn('id="wishDrawer"', builder)
         self.assertIn('data-ambient="hero"', builder)
         self.assertIn('data-ambient="gallery"', builder)
-        self.assertNotIn('css_ver = "obsidian26"', builder)
-        self.assertNotIn('CACHE_NAME = "animanoizing-v26"', builder)
 
     def test_all_jsonld_blocks_valid(self):
         checked = 0

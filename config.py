@@ -252,6 +252,12 @@ AUTO_4PLATFORM_ENABLED       = os.getenv("AUTO_4PLATFORM_ENABLED", "true").lower
 AUTO_OOS_SWAP_ENABLED        = os.getenv("AUTO_OOS_SWAP_ENABLED", "true").lower() in ("true", "1", "yes")
 TELEGRAM_PUBLIC_CHANNEL_ID   = os.getenv("TELEGRAM_PUBLIC_CHANNEL_ID", "").strip()
 
+# Pass 28 Autonomous 7-Loop Guardrails & Feature Flags
+AUTO_STORE_WINNER_ENABLED    = os.getenv("AUTO_STORE_WINNER_ENABLED", "false").lower() in ("true", "1", "yes")
+PIN_PRECLICK_MIRROR_ENABLED  = os.getenv("PIN_PRECLICK_MIRROR_ENABLED", "true").lower() in ("true", "1", "yes")
+ARCHIVE_3STRIKE_ENABLED      = os.getenv("ARCHIVE_3STRIKE_ENABLED", "true").lower() in ("true", "1", "yes")
+MONDAY_OPS_CARD_ENABLED      = os.getenv("MONDAY_OPS_CARD_ENABLED", "true").lower() in ("true", "1", "yes")
+
 # Optional Cloudflare R2 Wallpaper Mirror env vars (used by instabox_worker/r2_wallpaper_sync.py):
 #   R2_ACCOUNT_ID        — Cloudflare account ID
 #   R2_ACCESS_KEY_ID     — R2 S3-compatible access key ID

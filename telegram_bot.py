@@ -6070,7 +6070,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
 
         # Register /hub inline callback handler before catch-all approval handler
         if _hub_cb is not None:
-            app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^hub:"))
+            app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^(?:hub|p28):"))
         app.add_handler(CallbackQueryHandler(handle_approval_callback))
 
         # Register admin photo/document upload handler (Forward-to-Post feature)
@@ -6272,7 +6272,7 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                     for cmd, handler in handlers:
                         app.add_handler(CommandHandler(cmd, handler))
                     if _hub_cb is not None:
-                        app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^hub:"))
+                        app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^(?:hub|p28):"))
                     app.add_handler(CallbackQueryHandler(handle_approval_callback))
                     if _TG_AVAILABLE:
                         app.add_handler(

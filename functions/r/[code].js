@@ -356,6 +356,29 @@ function scheduleRenderPing(context, code, merchant, src, country) {
   }
 }
 
+async function isPartnerDisabled(env, partnerName) {
+  const kv = env && env.DEAL_ROUTES;
+  if (!kv || typeof kv.get !== "function") return false;
+  const safeName = sanitizeMerchant(partnerName);
+  if (!safeName) return false;
+  try {
+    const raw = await kv.get("__partner:" + safeName);
+    if (!raw || typeof raw !== "string") return false;
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) return false;
+    if (trimmed === "disabled" || trimmed === '"disabled"') return true;
+    if (trimmed.startsWith("{")) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && parsed.enabled === false) {
+        return true;
+      }
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function handleRedirect(context, isHead) {
   const code = String((context.params && context.params.code) || "").trim();
   const reqUrl = new URL(context.request.url);
@@ -375,6 +398,30 @@ async function handleRedirect(context, isHead) {
 
   // Instant edge 302 for India partner redirects (EarnKaro Flipkart & GrabCash AJIO)
   if (partnerEntry) {
+    const partnerDisabled = await isPartnerDisabled(context.env, partnerEntry.m);
+    if (partnerDisabled) {
+      const fallbackStatic = Object.prototype.hasOwnProperty.call(ROUTES, code) ? ROUTES[code] : null;
+      const safeStaticUrl = fallbackStatic ? validateRedirectUrl(fallbackStatic.url) : null;
+      const fallbackUrl = safeStaticUrl || (RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || ""));
+      if (!isHead && code) {
+        const fbMerchant = safeStaticUrl ? fallbackStatic.m : partnerEntry.m;
+        scheduleRenderPing(context, code, fbMerchant, src, country);
+        if (!isBot) {
+          scheduleD1Event(context, {
+            event_type: "redirect_click",
+            path: reqPath,
+            query: reqQuery,
+            code,
+            merchant: fbMerchant,
+            src,
+            country,
+          });
+        }
+      }
+      const headers = buildHeaders("partner-fallback");
+      headers.Location = fallbackUrl;
+      return new Response(null, { status: 302, headers });
+    }
     if (!isHead && code) {
       scheduleRenderPing(context, code, partnerEntry.m, src, country);
       if (!isBot) {

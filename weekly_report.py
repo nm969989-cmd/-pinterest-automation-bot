@@ -22,7 +22,7 @@ logger = get_logger(__name__)
 
 def _ist_now() -> datetime.datetime:
     """Returns current datetime in IST (UTC+5:30)."""
-    return datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
 
 
 def get_amazon_report_markup():

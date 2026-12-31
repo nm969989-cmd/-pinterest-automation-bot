@@ -187,6 +187,8 @@ def init_db():
             "price_updated_at TIMESTAMP",
             "rating REAL",
             "rating_count INTEGER",
+            "coupon_note TEXT",
+            "coupon_expires_at TEXT",
         ]:
             try:
                 conn.execute(f"ALTER TABLE tracked_links ADD COLUMN {col}")
@@ -282,23 +284,89 @@ def init_db():
         """)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS swap_audit_log (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                replaces_code TEXT,
-                new_code      TEXT,
-                old_url       TEXT,
-                old_title     TEXT,
-                old_price     REAL,
-                new_url       TEXT,
-                new_title     TEXT,
-                new_price     REAL,
-                kv_pushed     INTEGER DEFAULT 0,
-                reverted      INTEGER DEFAULT 0,
-                created_at    TEXT
+                id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+                replaces_code        TEXT,
+                new_code             TEXT,
+                old_url              TEXT,
+                old_title            TEXT,
+                old_price            REAL,
+                old_image_url        TEXT,
+                old_price_currency   TEXT,
+                old_price_updated_at TEXT,
+                old_is_healed        INTEGER,
+                old_prev_price       REAL,
+                new_url              TEXT,
+                new_title            TEXT,
+                new_price            REAL,
+                kv_pushed            INTEGER DEFAULT 0,
+                reverted             INTEGER DEFAULT 0,
+                created_at           TEXT
             )
         """)
+        for _sa_col in (
+            "old_image_url TEXT",
+            "old_price_currency TEXT",
+            "old_price_updated_at TEXT",
+            "old_is_healed INTEGER",
+            "old_prev_price REAL",
+        ):
+            try:
+                conn.execute(f"ALTER TABLE swap_audit_log ADD COLUMN {_sa_col}")
+            except Exception:
+                pass
         conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_swap_audit_replaces
             ON swap_audit_log (replaces_code, id DESC)
+        """)
+
+        # ── Pass 28: 7-Loop History, Strikes & Backlink Tables ──────────────
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sku_price_history (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                code       TEXT,
+                price      REAL,
+                mrp        REAL,
+                in_stock   INTEGER DEFAULT 1,
+                checked_at TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_sku_price_hist_code_time
+            ON sku_price_history (code, checked_at)
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sku_health_strikes (
+                code          TEXT PRIMARY KEY,
+                fail_count    INTEGER DEFAULT 0,
+                first_fail_at TEXT,
+                last_fail_at  TEXT,
+                last_reason   TEXT,
+                archived      INTEGER DEFAULT 0,
+                archive_url   TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS partner_health_strikes (
+                partner        TEXT PRIMARY KEY,
+                fail_count     INTEGER DEFAULT 0,
+                disabled_in_kv INTEGER DEFAULT 0,
+                last_error     TEXT,
+                updated_at     TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS backlink_health_log (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform    TEXT,
+                url         TEXT,
+                status_code INTEGER,
+                healthy     INTEGER,
+                checked_at  TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_backlink_health_time
+            ON backlink_health_log (checked_at)
         """)
 
         # ── Stock Uploads Tracking Table ─────────────────────────────────────
@@ -4670,17 +4738,24 @@ def record_swap_audit(
     new_title: str,
     new_price: float | None,
     kv_pushed: int = 0,
+    old_image_url: str | None = None,
+    old_price_currency: str | None = None,
+    old_price_updated_at: str | None = None,
+    old_is_healed: int | None = None,
+    old_prev_price: float | None = None,
 ) -> int:
-    """Insert a swap_audit_log entry and return its new row id."""
+    """Insert a swap_audit_log entry (saving full old tracked_links state) and return its id."""
     now = _utc_now_str()
     with _get_conn() as conn:
         cur = conn.execute(
             """
             INSERT INTO swap_audit_log (
                 replaces_code, new_code, old_url, old_title, old_price,
+                old_image_url, old_price_currency, old_price_updated_at,
+                old_is_healed, old_prev_price,
                 new_url, new_title, new_price, kv_pushed, reverted, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
             """,
             (
                 str(replaces_code or "").strip(),
@@ -4688,6 +4763,11 @@ def record_swap_audit(
                 str(old_url or ""),
                 str(old_title or ""),
                 float(old_price) if old_price is not None else None,
+                old_image_url,
+                old_price_currency,
+                old_price_updated_at,
+                int(old_is_healed) if old_is_healed is not None else None,
+                float(old_prev_price) if old_prev_price is not None else None,
                 str(new_url or ""),
                 str(new_title or ""),
                 float(new_price) if new_price is not None else None,
@@ -4706,6 +4786,8 @@ def get_swap_audit(audit_id: int) -> dict | None:
             row = conn.execute(
                 """
                 SELECT id, replaces_code, new_code, old_url, old_title, old_price,
+                       old_image_url, old_price_currency, old_price_updated_at,
+                       old_is_healed, old_prev_price,
                        new_url, new_title, new_price, kv_pushed, reverted, created_at
                 FROM swap_audit_log
                 WHERE id = ?
@@ -4721,12 +4803,17 @@ def get_swap_audit(audit_id: int) -> dict | None:
             "old_url": row[3],
             "old_title": row[4],
             "old_price": row[5],
-            "new_url": row[6],
-            "new_title": row[7],
-            "new_price": row[8],
-            "kv_pushed": int(row[9] or 0),
-            "reverted": int(row[10] or 0),
-            "created_at": row[11],
+            "old_image_url": row[6],
+            "old_price_currency": row[7],
+            "old_price_updated_at": row[8],
+            "old_is_healed": int(row[9]) if row[9] is not None else None,
+            "old_prev_price": row[10],
+            "new_url": row[11],
+            "new_title": row[12],
+            "new_price": row[13],
+            "kv_pushed": int(row[14] or 0),
+            "reverted": int(row[15] or 0),
+            "created_at": row[16],
         }
     except Exception as e:
         logger.error(f"[Database] get_swap_audit failed for {audit_id}: {e}")
@@ -4734,7 +4821,11 @@ def get_swap_audit(audit_id: int) -> dict | None:
 
 
 def revert_swap_audit(audit_id: int) -> dict:
-    """Restore old_url/old_title/old_price in tracked_links and mark audit reverted."""
+    """
+    Restore full prior tracked_links state (target_url, title, last_price,
+    image_url, price_currency, price_updated_at, is_healed, prev_price)
+    and mark the audit row reverted.
+    """
     try:
         aid = int(audit_id)
     except (TypeError, ValueError):
@@ -4744,7 +4835,9 @@ def revert_swap_audit(audit_id: int) -> dict:
         with _get_conn() as conn:
             row = conn.execute(
                 """
-                SELECT replaces_code, old_url, old_title, old_price, reverted
+                SELECT replaces_code, old_url, old_title, old_price,
+                       old_image_url, old_price_currency, old_price_updated_at,
+                       old_is_healed, old_prev_price, reverted
                 FROM swap_audit_log
                 WHERE id = ?
                 """,
@@ -4752,7 +4845,18 @@ def revert_swap_audit(audit_id: int) -> dict:
             ).fetchone()
             if not row:
                 return {"ok": False, "error": "audit_not_found"}
-            replaces_code, old_url, old_title, old_price, reverted = row
+            (
+                replaces_code,
+                old_url,
+                old_title,
+                old_price,
+                old_image_url,
+                old_price_currency,
+                old_price_updated_at,
+                old_is_healed,
+                old_prev_price,
+                reverted,
+            ) = row
             if int(reverted or 0) != 0:
                 return {"ok": False, "error": "already_reverted"}
             if not replaces_code or not old_url:
@@ -4760,10 +4864,29 @@ def revert_swap_audit(audit_id: int) -> dict:
             conn.execute(
                 """
                 UPDATE tracked_links
-                SET target_url = ?, title = ?, last_price = ?, last_checked_at = ?
+                SET target_url = ?,
+                    title = ?,
+                    last_price = ?,
+                    image_url = ?,
+                    price_currency = ?,
+                    price_updated_at = ?,
+                    is_healed = ?,
+                    prev_price = ?,
+                    last_checked_at = ?
                 WHERE code = ?
                 """,
-                (old_url, old_title or "", old_price, now, replaces_code),
+                (
+                    old_url,
+                    old_title or "",
+                    old_price,
+                    old_image_url if old_image_url is not None else "",
+                    old_price_currency if old_price_currency is not None else "",
+                    old_price_updated_at,
+                    int(old_is_healed) if old_is_healed is not None else 0,
+                    old_prev_price,
+                    now,
+                    replaces_code,
+                ),
             )
             conn.execute(
                 "UPDATE swap_audit_log SET reverted = 1 WHERE id = ?",
@@ -4775,10 +4898,705 @@ def revert_swap_audit(audit_id: int) -> dict:
             "replaces_code": replaces_code,
             "restored_url": old_url,
             "restored_title": old_title or "",
+            "restored_image_url": old_image_url if old_image_url is not None else "",
+            "restored_price_currency": old_price_currency if old_price_currency is not None else "",
+            "restored_price_updated_at": old_price_updated_at,
+            "restored_is_healed": int(old_is_healed) if old_is_healed is not None else 0,
+            "restored_prev_price": old_prev_price,
         }
     except Exception as e:
         logger.error(f"[Database] revert_swap_audit failed for {audit_id}: {e}")
         return {"ok": False, "error": str(e)}
+
+
+def get_recent_swap_audits(hours: int = 2) -> list[dict]:
+    """Return un-reverted swap_audit_log entries created within the last N hours."""
+    win = f"-{max(1, int(hours or 2))} hours"
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, replaces_code, new_code, old_url, old_title, old_price,
+                       new_url, new_title, new_price, kv_pushed, reverted, created_at
+                FROM swap_audit_log
+                WHERE reverted = 0
+                  AND created_at >= datetime('now', ?)
+                ORDER BY id DESC
+                """,
+                (win,),
+            ).fetchall()
+        return [
+            {
+                "id": int(r[0]),
+                "replaces_code": r[1],
+                "new_code": r[2],
+                "old_url": r[3],
+                "old_title": r[4],
+                "old_price": r[5],
+                "new_url": r[6],
+                "new_title": r[7],
+                "new_price": r[8],
+                "kv_pushed": int(r[9] or 0),
+                "reverted": int(r[10] or 0),
+                "created_at": r[11],
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        logger.error(f"[Database] get_recent_swap_audits failed: {e}")
+        return []
+
+
+# ── Pass 28: 7-Loop Price History, Strikes, Shares & Freeze Helpers ─────────
+
+def record_price_snapshot(
+    code: str,
+    price: float | None,
+    mrp: float | None = None,
+    in_stock: int = 1,
+) -> bool:
+    """Append a real price/stock snapshot to sku_price_history."""
+    c = str(code or "").strip()
+    if not c:
+        return False
+    now = _utc_now_str()
+    try:
+        p_val = float(price) if price is not None else None
+    except (TypeError, ValueError):
+        p_val = None
+    try:
+        m_val = float(mrp) if mrp is not None else None
+    except (TypeError, ValueError):
+        m_val = None
+    stock_val = 1 if int(in_stock or 0) else 0
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO sku_price_history (code, price, mrp, in_stock, checked_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (c, p_val, m_val, stock_val, now),
+            )
+            conn.commit()
+        return True
+    except Exception as e:
+        logger.error(f"[Database] record_price_snapshot failed for {c}: {e}")
+        return False
+
+
+def get_30d_min_price(code: str) -> float | None:
+    """Return the lowest positive recorded price for code over the last 30 days."""
+    c = str(code or "").strip()
+    if not c:
+        return None
+    try:
+        with _get_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT MIN(price)
+                FROM sku_price_history
+                WHERE code = ?
+                  AND price IS NOT NULL
+                  AND price > 0
+                  AND checked_at >= datetime('now', '-30 days')
+                """,
+                (c,),
+            ).fetchone()
+        if row and row[0] is not None:
+            return float(row[0])
+        return None
+    except Exception as e:
+        logger.error(f"[Database] get_30d_min_price failed for {c}: {e}")
+        return None
+
+
+def set_verified_coupon_note(code: str, note: str, ttl_hours: int = 24) -> bool:
+    """Attach a verified seller coupon note with an explicit UTC expiry timestamp."""
+    c = str(code or "").strip()
+    n = str(note or "").strip()[:120]
+    if not c or not n:
+        return False
+    ttl = max(1, min(168, int(ttl_hours or 24)))
+    expires = (
+        datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        + datetime.timedelta(hours=ttl)
+    ).isoformat(sep=" ", timespec="seconds")
+    try:
+        with _get_conn() as conn:
+            cur = conn.execute(
+                """
+                UPDATE tracked_links
+                SET coupon_note = ?, coupon_expires_at = ?
+                WHERE code = ?
+                """,
+                (n, expires, c),
+            )
+            conn.commit()
+            return bool(cur.rowcount)
+    except Exception as e:
+        logger.error(f"[Database] set_verified_coupon_note failed for {c}: {e}")
+        return False
+
+
+def get_live_badge_codes() -> dict:
+    """
+    Return strictly verified live badge flags derived from real SQLite history:
+      - low30d_codes: dp_* codes at true 30-day low
+      - restock_codes: dp_* codes that transitioned from in_stock=0 -> in_stock=1
+      - coupons: {code: note} with unexpired coupon_expires_at > now
+    """
+    from catalog_policy import is_true_30d_low
+
+    now_str = _utc_now_str()
+    low30d_codes: list[str] = []
+    restock_codes: list[str] = []
+    coupons: dict[str, str] = {}
+
+    try:
+        with _get_conn() as conn:
+            # 1. True 30-day lows
+            rows = conn.execute(
+                """
+                SELECT tl.code, tl.last_price, tl.prev_price, MIN(h.price) AS min_30d
+                FROM tracked_links tl
+                JOIN sku_price_history h ON h.code = tl.code
+                WHERE tl.code LIKE 'dp_%'
+                  AND tl.last_price IS NOT NULL AND tl.last_price > 0
+                  AND h.price IS NOT NULL AND h.price > 0
+                  AND h.checked_at >= datetime('now', '-30 days')
+                GROUP BY tl.code
+                """
+            ).fetchall()
+            for code, last_price, prev_price, min_30d in rows:
+                if is_true_30d_low(last_price, min_30d, prev_price):
+                    low30d_codes.append(str(code))
+
+            # 2. OOS -> Restock transitions in the last 14 days
+            hist_rows = conn.execute(
+                """
+                SELECT code, in_stock, checked_at, id
+                FROM sku_price_history
+                WHERE code LIKE 'dp_%'
+                  AND checked_at >= datetime('now', '-14 days')
+                ORDER BY code ASC, checked_at ASC, id ASC
+                """
+            ).fetchall()
+            by_code: dict[str, list[int]] = {}
+            for code, in_stock, _, _ in hist_rows:
+                by_code.setdefault(str(code), []).append(1 if int(in_stock or 0) else 0)
+            for code, seq in by_code.items():
+                if seq and seq[-1] == 1 and any(s == 0 for s in seq[:-1]):
+                    restock_codes.append(code)
+
+            # 3. Unexpired verified coupon notes
+            coupon_rows = conn.execute(
+                """
+                SELECT code, coupon_note, coupon_expires_at
+                FROM tracked_links
+                WHERE coupon_note IS NOT NULL
+                  AND TRIM(coupon_note) != ''
+                  AND coupon_expires_at IS NOT NULL
+                  AND coupon_expires_at > ?
+                """,
+                (now_str,),
+            ).fetchall()
+            for code, note, _ in coupon_rows:
+                coupons[str(code)] = str(note).strip()
+    except Exception as e:
+        logger.error(f"[Database] get_live_badge_codes failed: {e}")
+
+    return {
+        "low30d_codes": sorted(set(low30d_codes)),
+        "restock_codes": sorted(set(restock_codes)),
+        "coupons": coupons,
+    }
+
+
+def _hours_since_utc(ts_str: str | None) -> float:
+    if not ts_str:
+        return 0.0
+    try:
+        dt = datetime.datetime.fromisoformat(_normalize_utc_ts(ts_str))
+        now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        return max(0.0, (now - dt).total_seconds() / 3600.0)
+    except Exception:
+        return 0.0
+
+
+def record_sku_strike(code: str, reason: str, is_soft_error: bool = False) -> dict:
+    """
+    Record a health check failure for code. Soft errors (503/CAPTCHA/429) never
+    increment fail_count or trigger 3-strike archival.
+    """
+    from catalog_policy import should_archive_3strike
+
+    c = str(code or "").strip()
+    if not c:
+        return {"code": "", "fail_count": 0, "first_fail_age_hours": 0.0, "should_archive": False, "is_soft_error": bool(is_soft_error)}
+
+    now = _utc_now_str()
+    clean_reason = str(reason or "dead").strip()[:160]
+    try:
+        with _get_conn() as conn:
+            row = conn.execute(
+                "SELECT fail_count, first_fail_at, archived FROM sku_health_strikes WHERE code = ?",
+                (c,),
+            ).fetchone()
+            if is_soft_error:
+                cur_count = int(row[0] or 0) if row else 0
+                first_at = row[1] if row else None
+                return {
+                    "code": c,
+                    "fail_count": cur_count,
+                    "first_fail_age_hours": round(_hours_since_utc(first_at), 2),
+                    "should_archive": False,
+                    "is_soft_error": True,
+                }
+
+            if row:
+                new_count = int(row[0] or 0) + 1
+                first_at = row[1] or now
+                conn.execute(
+                    """
+                    UPDATE sku_health_strikes
+                    SET fail_count = ?, first_fail_at = ?, last_fail_at = ?, last_reason = ?
+                    WHERE code = ?
+                    """,
+                    (new_count, first_at, now, clean_reason, c),
+                )
+            else:
+                new_count = 1
+                first_at = now
+                conn.execute(
+                    """
+                    INSERT INTO sku_health_strikes
+                        (code, fail_count, first_fail_at, last_fail_at, last_reason, archived, archive_url)
+                    VALUES (?, 1, ?, ?, ?, 0, '')
+                    """,
+                    (c, now, now, clean_reason),
+                )
+            conn.commit()
+        age_h = round(_hours_since_utc(first_at), 2)
+        return {
+            "code": c,
+            "fail_count": new_count,
+            "first_fail_age_hours": age_h,
+            "should_archive": should_archive_3strike(new_count, age_h, is_soft_error=False),
+            "is_soft_error": False,
+        }
+    except Exception as e:
+        logger.error(f"[Database] record_sku_strike failed for {c}: {e}")
+        return {"code": c, "fail_count": 0, "first_fail_age_hours": 0.0, "should_archive": False, "is_soft_error": bool(is_soft_error)}
+
+
+def clear_sku_strike(code: str) -> bool:
+    """Clear strike counters and archived flag when an ASIN recovers / restocks."""
+    c = str(code or "").strip()
+    if not c:
+        return False
+    try:
+        with _get_conn() as conn:
+            cur = conn.execute("DELETE FROM sku_health_strikes WHERE code = ?", (c,))
+            conn.commit()
+            return bool(cur.rowcount)
+    except Exception as e:
+        logger.error(f"[Database] clear_sku_strike failed for {c}: {e}")
+        return False
+
+
+def list_3strike_archive_candidates(limit: int = 10) -> list[dict]:
+    """Return unarchived SKUs with >= 3 consecutive real failures across >= 72 hours."""
+    from catalog_policy import should_archive_3strike
+
+    lim = max(1, min(100, int(limit or 10)))
+    out: list[dict] = []
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT s.code, s.fail_count, s.first_fail_at, s.last_fail_at, s.last_reason,
+                       COALESCE(tl.title, '')
+                FROM sku_health_strikes s
+                LEFT JOIN tracked_links tl ON tl.code = s.code
+                WHERE s.archived = 0
+                  AND s.fail_count >= 3
+                ORDER BY s.first_fail_at ASC
+                LIMIT ?
+                """,
+                (lim * 3,),
+            ).fetchall()
+        for code, fail_count, first_at, last_at, last_reason, title in rows:
+            age_h = round(_hours_since_utc(first_at), 2)
+            if should_archive_3strike(fail_count, age_h, is_soft_error=False):
+                out.append({
+                    "code": str(code),
+                    "fail_count": int(fail_count or 0),
+                    "first_fail_at": first_at,
+                    "last_fail_at": last_at,
+                    "first_fail_age_hours": age_h,
+                    "last_reason": last_reason or "",
+                    "title": title or "",
+                })
+                if len(out) >= lim:
+                    break
+    except Exception as e:
+        logger.error(f"[Database] list_3strike_archive_candidates failed: {e}")
+    return out
+
+
+def archive_dead_sku(code: str, archive_url: str) -> bool:
+    """Mark a 3-strike dead SKU as archived=1 and record its 302 fallback archive_url."""
+    c = str(code or "").strip()
+    url = str(archive_url or "").strip()
+    if not c or not url:
+        return False
+    now = _utc_now_str()
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO sku_health_strikes
+                    (code, fail_count, first_fail_at, last_fail_at, last_reason, archived, archive_url)
+                VALUES (?, 3, ?, ?, 'archived', 1, ?)
+                ON CONFLICT(code) DO UPDATE SET
+                    archived = 1,
+                    archive_url = excluded.archive_url,
+                    last_fail_at = excluded.last_fail_at
+                """,
+                (c, now, now, url),
+            )
+            conn.commit()
+        return True
+    except Exception as e:
+        logger.error(f"[Database] archive_dead_sku failed for {c}: {e}")
+        return False
+
+
+def record_partner_probe(
+    partner: str,
+    ok: bool,
+    error: str = "",
+    is_soft_error: bool = False,
+) -> dict:
+    """
+    Track consecutive partner redirect probe results for the 2-strike KV
+    circuit-breaker. Soft errors never increment fail_count or trip the breaker.
+    """
+    from catalog_policy import should_trip_partner_breaker
+
+    name = str(partner or "").strip().lower()
+    if not name:
+        return {"partner": "", "fail_count": 0, "should_trip": False, "disabled_in_kv": 0}
+    now = _utc_now_str()
+    err_txt = str(error or "").strip()[:160]
+    try:
+        with _get_conn() as conn:
+            row = conn.execute(
+                "SELECT fail_count, disabled_in_kv FROM partner_health_strikes WHERE partner = ?",
+                (name,),
+            ).fetchone()
+            cur_fail = int(row[0] or 0) if row else 0
+            cur_disabled = int(row[1] or 0) if row else 0
+
+            if ok:
+                conn.execute(
+                    """
+                    INSERT INTO partner_health_strikes (partner, fail_count, disabled_in_kv, last_error, updated_at)
+                    VALUES (?, 0, 0, '', ?)
+                    ON CONFLICT(partner) DO UPDATE SET
+                        fail_count = 0,
+                        disabled_in_kv = 0,
+                        last_error = '',
+                        updated_at = excluded.updated_at
+                    """,
+                    (name, now),
+                )
+                conn.commit()
+                return {
+                    "partner": name,
+                    "fail_count": 0,
+                    "should_trip": False,
+                    "disabled_in_kv": 0,
+                }
+
+            if is_soft_error:
+                return {
+                    "partner": name,
+                    "fail_count": cur_fail,
+                    "should_trip": False,
+                    "disabled_in_kv": cur_disabled,
+                }
+
+            new_fail = cur_fail + 1
+            conn.execute(
+                """
+                INSERT INTO partner_health_strikes (partner, fail_count, disabled_in_kv, last_error, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(partner) DO UPDATE SET
+                    fail_count = excluded.fail_count,
+                    last_error = excluded.last_error,
+                    updated_at = excluded.updated_at
+                """,
+                (name, new_fail, cur_disabled, err_txt, now),
+            )
+            conn.commit()
+        return {
+            "partner": name,
+            "fail_count": new_fail,
+            "should_trip": should_trip_partner_breaker(new_fail, is_soft_error=False),
+            "disabled_in_kv": cur_disabled,
+        }
+    except Exception as e:
+        logger.error(f"[Database] record_partner_probe failed for {name}: {e}")
+        return {"partner": name, "fail_count": 0, "should_trip": False, "disabled_in_kv": 0}
+
+
+def set_partner_disabled_flag(partner: str, disabled: bool) -> bool:
+    """Set disabled_in_kv flag for a partner in partner_health_strikes."""
+    name = str(partner or "").strip().lower()
+    if not name:
+        return False
+    now = _utc_now_str()
+    val = 1 if disabled else 0
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO partner_health_strikes (partner, fail_count, disabled_in_kv, last_error, updated_at)
+                VALUES (?, 0, ?, '', ?)
+                ON CONFLICT(partner) DO UPDATE SET
+                    disabled_in_kv = excluded.disabled_in_kv,
+                    updated_at = excluded.updated_at
+                """,
+                (name, val, now),
+            )
+            conn.commit()
+        return True
+    except Exception as e:
+        logger.error(f"[Database] set_partner_disabled_flag failed for {name}: {e}")
+        return False
+
+
+def get_disabled_partners() -> list[str]:
+    """Return sorted list of partners currently marked disabled_in_kv=1."""
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT partner FROM partner_health_strikes WHERE disabled_in_kv = 1 ORDER BY partner ASC"
+            ).fetchall()
+        return [str(r[0]) for r in rows if r[0]]
+    except Exception as e:
+        logger.error(f"[Database] get_disabled_partners failed: {e}")
+        return []
+
+
+def get_store_click_shares_14d() -> dict:
+    """Aggregate 14-day link_clicks by inferred merch category and store bucket."""
+    from catalog_policy import infer_merch_category
+
+    out: dict[str, dict[str, int]] = {}
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT COALESCE(lc.merchant, 'amazon'),
+                       COALESCE(NULLIF(TRIM(tl.title), ''), NULLIF(TRIM(lc.title), ''), '')
+                FROM link_clicks lc
+                LEFT JOIN tracked_links tl ON tl.code = lc.code
+                WHERE lc.clicked_at >= datetime('now', '-14 days')
+                """
+            ).fetchall()
+        for merchant, title in rows:
+            m = str(merchant or "amazon").strip().lower()
+            if m in ("flipkart", "earnkaro"):
+                bucket = "flipkart"
+            elif m in ("ajio", "grabcash"):
+                bucket = "ajio"
+            elif m.startswith("amazon"):
+                bucket = "amazon"
+            else:
+                continue
+            cat = infer_merch_category(title)
+            entry = out.setdefault(cat, {"amazon": 0, "flipkart": 0, "ajio": 0})
+            entry[bucket] += 1
+    except Exception as e:
+        logger.error(f"[Database] get_store_click_shares_14d failed: {e}")
+    return out
+
+
+def get_geo_click_shares_30d() -> dict:
+    """Aggregate 30-day link_clicks by IN / US / OTHER plus top countries list."""
+    counts = {"IN": 0, "US": 0, "OTHER": 0}
+    top_countries: list[dict] = []
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT UPPER(TRIM(COALESCE(country, ''))) AS cc, COUNT(*) AS cnt
+                FROM link_clicks
+                WHERE clicked_at >= datetime('now', '-30 days')
+                GROUP BY cc
+                ORDER BY cnt DESC
+                """
+            ).fetchall()
+        for cc, cnt in rows:
+            n = int(cnt or 0)
+            code = str(cc or "").strip()
+            if code == "IN":
+                counts["IN"] += n
+            elif code == "US":
+                counts["US"] += n
+            else:
+                counts["OTHER"] += n
+            if code:
+                top_countries.append({"country": code, "count": n})
+    except Exception as e:
+        logger.error(f"[Database] get_geo_click_shares_30d failed: {e}")
+    return {
+        "IN": counts["IN"],
+        "US": counts["US"],
+        "OTHER": counts["OTHER"],
+        "top_countries": top_countries[:10],
+    }
+
+
+def record_backlink_probe(
+    platform: str,
+    url: str,
+    status_code: int,
+    healthy: bool | int,
+) -> bool:
+    """Insert a backlink health check result into backlink_health_log."""
+    plat = str(platform or "").strip().lower()[:64]
+    target = str(url or "").strip()[:512]
+    if not plat or not target:
+        return False
+    now = _utc_now_str()
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO backlink_health_log (platform, url, status_code, healthy, checked_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (plat, target, int(status_code or 0), 1 if healthy else 0, now),
+            )
+            conn.commit()
+        return True
+    except Exception as e:
+        logger.error(f"[Database] record_backlink_probe failed for {plat}: {e}")
+        return False
+
+
+def get_backlink_health_summary(days: int = 14) -> dict:
+    """Summarize backlink health probes over the last N days."""
+    win = f"-{max(1, int(days or 14))} days"
+    total = 0
+    healthy = 0
+    by_platform: dict[str, dict[str, int]] = {}
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT platform, COUNT(*), COALESCE(SUM(CASE WHEN healthy = 1 THEN 1 ELSE 0 END), 0)
+                FROM backlink_health_log
+                WHERE checked_at >= datetime('now', ?)
+                GROUP BY platform
+                ORDER BY platform ASC
+                """,
+                (win,),
+            ).fetchall()
+        for plat, tot, ok_cnt in rows:
+            t_i = int(tot or 0)
+            h_i = int(ok_cnt or 0)
+            b_i = max(0, t_i - h_i)
+            by_platform[str(plat)] = {"total": t_i, "healthy": h_i, "broken": b_i}
+            total += t_i
+            healthy += h_i
+    except Exception as e:
+        logger.error(f"[Database] get_backlink_health_summary failed: {e}")
+    return {
+        "total": total,
+        "healthy": healthy,
+        "broken": max(0, total - healthy),
+        "by_platform": by_platform,
+    }
+
+
+def list_sleeping_dp_links(limit: int = 5) -> list[dict]:
+    """List dead/archived or low-click unenriched dp_* links needing attention."""
+    from catalog_policy import EXCLUDED_LEGACY_CODES
+
+    lim = max(1, min(50, int(limit or 5)))
+    out: list[dict] = []
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT tl.code, tl.title, tl.image_url, tl.last_price,
+                       COALESCE(s.archived, 0) AS archived,
+                       COALESCE(c.clicks_14d, 0) AS clicks_14d
+                FROM tracked_links tl
+                LEFT JOIN sku_health_strikes s ON s.code = tl.code
+                LEFT JOIN (
+                    SELECT code, COUNT(*) AS clicks_14d
+                    FROM link_clicks
+                    WHERE clicked_at >= datetime('now', '-14 days')
+                    GROUP BY code
+                ) c ON c.code = tl.code
+                WHERE tl.code LIKE 'dp_%'
+                  AND (
+                      COALESCE(s.archived, 0) = 1
+                      OR (
+                          COALESCE(c.clicks_14d, 0) <= 1
+                          AND (
+                              tl.last_price IS NULL OR tl.last_price <= 0
+                              OR tl.image_url IS NULL OR TRIM(tl.image_url) = ''
+                          )
+                      )
+                  )
+                ORDER BY COALESCE(s.archived, 0) DESC, COALESCE(c.clicks_14d, 0) ASC
+                LIMIT ?
+                """,
+                (lim * 3,),
+            ).fetchall()
+        for code, title, image_url, last_price, archived, clicks_14d in rows:
+            c = str(code or "").strip()
+            if c in EXCLUDED_LEGACY_CODES:
+                continue
+            out.append({
+                "code": c,
+                "title": title or "",
+                "image_url": image_url or "",
+                "last_price": float(last_price) if last_price is not None else None,
+                "archived": bool(archived),
+                "clicks_14d": int(clicks_14d or 0),
+            })
+            if len(out) >= lim:
+                break
+    except Exception as e:
+        logger.error(f"[Database] list_sleeping_dp_links failed: {e}")
+    return out
+
+
+def is_auto_frozen() -> bool:
+    """Return True when incident auto-freeze is active in bot_metadata."""
+    try:
+        return str(get_metadata("auto_freeze", "0") or "0").strip() == "1"
+    except Exception:
+        return False
+
+
+def set_auto_freeze(frozen: bool, reason: str = "") -> bool:
+    """Persist incident auto-freeze state and reason in bot_metadata."""
+    try:
+        set_metadata("auto_freeze", "1" if frozen else "0")
+        set_metadata("auto_freeze_reason", str(reason or "").strip()[:160] if frozen else "")
+        return True
+    except Exception as e:
+        logger.error(f"[Database] set_auto_freeze failed: {e}")
+        return False
 
 
 def import_d1_edge_events(rows: list[dict]) -> int:
