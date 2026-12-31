@@ -7,7 +7,12 @@ inline buttons — permanently bypassing Telegram's 100-command menu limit.
 
 import asyncio
 import html as _html
+import re as _re
 import runtime_config
+from ops_scorecard import _safe_cb
+
+_SKU_RE = _re.compile(r"^[A-Za-z0-9_-]{3,24}$")
+_OPTOUT_NOTICE = "Opt out anytime: /unwatch or /delete_my_data (instant hard-delete)."
 
 
 def _build_hub_keyboard():
@@ -55,6 +60,14 @@ def _build_hub_keyboard():
         ],
         [
             InlineKeyboardButton("📈 Digest", callback_data="hub:digest"),
+        ],
+        [
+            InlineKeyboardButton("🔬 A/B Adv", callback_data=_safe_cb("p29:ab")),
+            InlineKeyboardButton("⚖️ Price Gaps", callback_data=_safe_cb("p29:gap")),
+        ],
+        [
+            InlineKeyboardButton("🧾 Recon CSV", callback_data=_safe_cb("p29:recon")),
+            InlineKeyboardButton("🏆 Top-5 SEO", callback_data=_safe_cb("p29:top5")),
         ],
     ])
 
@@ -211,8 +224,122 @@ def _kv_push_via_edge(code: str, url: str, merchant: str = "amazon_in") -> dict:
         return push_kv_route_override(code, url, merchant)
 
 
+async def _handle_p28_sw(query, p_act: str):
+    parts = p_act.split(":")
+    if len(parts) < 3:
+        await query.message.reply_text("❌ Invalid store-winner callback.")
+        return
+    cat_key = parts[1].strip()
+    st_key = parts[2].strip().lower()
+    from edge_sync import set_category_primary_store
+    res = await asyncio.to_thread(set_category_primary_store, cat_key, st_key)
+    ok_lbl = "✅" if isinstance(res, dict) and res.get("ok") else "ℹ️"
+    reason = "" if (isinstance(res, dict) and res.get("ok")) else f" ({res.get('reason', 'skipped')})"
+    await query.message.reply_text(
+        f"{ok_lbl} Store winner set: <code>{_html.escape(cat_key)}</code> → <b>{_html.escape(st_key)}</b>{_html.escape(reason)}",
+        parse_mode="HTML",
+    )
+
+
+async def _handle_p28_enr(query, _p_act: str):
+    from instabox_bridge import run_pin_enrich
+    await query.message.reply_text("🔎 Running pin enrich (limit=10)...")
+    res = await asyncio.to_thread(run_pin_enrich, 10, 90)
+    stdout = str(res.get("stdout") or "")
+    m_cnt = _re.search(r"pin_enriched=(\d+)", stdout)
+    enriched_n = int(m_cnt.group(1)) if m_cnt else 0
+    await query.message.reply_text(f"✅ Pin enrich done — enriched={enriched_n}.")
+
+
+async def _handle_p28_arc(query, _p_act: str):
+    from automation_loops import run_3strike_archive_sweep
+    res = await asyncio.to_thread(run_3strike_archive_sweep)
+    await query.message.reply_text(
+        f"🗃️ 3-Strike Archive Sweep: archived={int(res.get('archived') or 0)} "
+        f"(skipped={bool(res.get('skipped'))})"
+    )
+
+
+async def _handle_p28_tag(query, _p_act: str):
+    from automation_loops import run_multihop_tag_audit
+    res = await asyncio.to_thread(run_multihop_tag_audit)
+    await query.message.reply_text(
+        f"🏷️ Tag Audit: ok={bool(res.get('ok'))} · "
+        f"tripped={res.get('tripped') or []} · recovered={res.get('recovered') or []}"
+    )
+
+
+async def _handle_p28_blk(query, _p_act: str):
+    from automation_loops import run_weekly_backlink_health
+    res = await asyncio.to_thread(run_weekly_backlink_health, 12)
+    await query.message.reply_text(
+        f"🔗 Backlink Health: {int(res.get('healthy') or 0)}/{int(res.get('total') or 0)} healthy "
+        f"(probed={int(res.get('probed') or 0)})"
+    )
+
+
+async def _handle_p28_res(query, _p_act: str):
+    from database import set_auto_freeze
+    await asyncio.to_thread(set_auto_freeze, False, "admin_resume")
+    await query.message.reply_text("▶️ Automation resumed (auto_freeze=False).")
+
+
+_P28_DISPATCH = {
+    "enr": _handle_p28_enr,
+    "arc": _handle_p28_arc,
+    "tag": _handle_p28_tag,
+    "blk": _handle_p28_blk,
+    "res": _handle_p28_res,
+}
+
+
+async def _handle_p29_ab(query, _p_act: str):
+    from ab_tester import run_ab_advisory_check
+    res = await asyncio.to_thread(run_ab_advisory_check)
+    if isinstance(res, dict):
+        summary = str(res.get("summary_text") or "").strip()
+        if not summary:
+            tests = res.get("results") or res.get("tests") or res.get("leaderboard") or []
+            mode = "auto" if res.get("auto_switch") else "advisory-only"
+            summary = f"🔬 A/B Advisory ({mode})\nChecked: {len(tests)} item(s)"
+    else:
+        summary = f"🔬 A/B Advisory: {str(res)[:400]}"
+    await query.message.reply_text(summary[:3500], disable_web_page_preview=True)
+
+
+async def _handle_p29_gap(query, _p_act: str):
+    from automation_loops import run_price_gap_digest
+    res = await asyncio.to_thread(run_price_gap_digest, lambda _m: None)
+    txt = str(res.get("summary_text") or "No cross-store price gaps found.")
+    await query.message.reply_text(txt[:3500], disable_web_page_preview=True)
+
+
+async def _handle_p29_recon(query, _p_act: str):
+    from automation_loops import run_monthly_recon_csv
+    await query.message.reply_text("🧾 Building Monthly Payout Reconciliation CSV (admin only)...")
+    res = await asyncio.to_thread(run_monthly_recon_csv)
+    cap = str(res.get("caption") or f"Reconciliation {res.get('month_ist')} built.")
+    sfx = "\n📄 CSV document sent to admin chat." if res.get("sent") else "\nℹ️ CSV built (document send skipped)."
+    await query.message.reply_text((cap + sfx)[:3500], disable_web_page_preview=True)
+
+
+async def _handle_p29_top5(query, _p_act: str):
+    from automation_loops import run_weekly_top5_ping
+    res = await asyncio.to_thread(run_weekly_top5_ping, None)
+    txt = str(res.get("summary_text") or "Top-5 SEO snapshot unavailable.")
+    await query.message.reply_text(txt[:3500], disable_web_page_preview=True)
+
+
+_P29_DISPATCH = {
+    "ab": _handle_p29_ab,
+    "gap": _handle_p29_gap,
+    "recon": _handle_p29_recon,
+    "top5": _handle_p29_top5,
+}
+
+
 def make_hub_callback_handler(is_admin_fn):
-    """Return async CallbackQueryHandler for callback_data matching `hub:*` or `p28:*`."""
+    """Return async CallbackQueryHandler for callback_data matching `hub:*`, `p28:*`, or `p29:*`."""
 
     async def handle_hub_callback(update, context):
         query = update.callback_query
@@ -226,54 +353,18 @@ def make_hub_callback_handler(is_admin_fn):
             await query.answer()
             p_act = data[4:]
             if p_act.startswith("sw:"):
-                parts = p_act.split(":")
-                if len(parts) < 3:
-                    await query.message.reply_text("❌ Invalid store-winner callback.")
-                    return
-                cat_key = parts[1].strip()
-                st_key = parts[2].strip().lower()
-                from edge_sync import set_category_primary_store
-                res = await asyncio.to_thread(set_category_primary_store, cat_key, st_key)
-                ok_lbl = "✅" if isinstance(res, dict) and res.get("ok") else "ℹ️"
-                reason = "" if (isinstance(res, dict) and res.get("ok")) else f" ({res.get('reason', 'skipped')})"
-                await query.message.reply_text(
-                    f"{ok_lbl} Store winner set: <code>{_html.escape(cat_key)}</code> → <b>{_html.escape(st_key)}</b>{_html.escape(reason)}",
-                    parse_mode="HTML",
-                )
-            elif p_act == "enr":
-                import re as _re
-                from instabox_bridge import run_pin_enrich
-                await query.message.reply_text("🔎 Running pin enrich (limit=10)...")
-                res = await asyncio.to_thread(run_pin_enrich, 10, 90)
-                stdout = str(res.get("stdout") or "")
-                m_cnt = _re.search(r"pin_enriched=(\d+)", stdout)
-                enriched_n = int(m_cnt.group(1)) if m_cnt else 0
-                await query.message.reply_text(f"✅ Pin enrich done — enriched={enriched_n}.")
-            elif p_act == "arc":
-                from automation_loops import run_3strike_archive_sweep
-                res = await asyncio.to_thread(run_3strike_archive_sweep)
-                await query.message.reply_text(
-                    f"🗃️ 3-Strike Archive Sweep: archived={int(res.get('archived') or 0)} "
-                    f"(skipped={bool(res.get('skipped'))})"
-                )
-            elif p_act == "tag":
-                from automation_loops import run_multihop_tag_audit
-                res = await asyncio.to_thread(run_multihop_tag_audit)
-                await query.message.reply_text(
-                    f"🏷️ Tag Audit: ok={bool(res.get('ok'))} · "
-                    f"tripped={res.get('tripped') or []} · recovered={res.get('recovered') or []}"
-                )
-            elif p_act == "blk":
-                from automation_loops import run_weekly_backlink_health
-                res = await asyncio.to_thread(run_weekly_backlink_health, 12)
-                await query.message.reply_text(
-                    f"🔗 Backlink Health: {int(res.get('healthy') or 0)}/{int(res.get('total') or 0)} healthy "
-                    f"(probed={int(res.get('probed') or 0)})"
-                )
-            elif p_act == "res":
-                from database import set_auto_freeze
-                await asyncio.to_thread(set_auto_freeze, False, "admin_resume")
-                await query.message.reply_text("▶️ Automation resumed (auto_freeze=False).")
+                await _handle_p28_sw(query, p_act)
+                return
+            fn = _P28_DISPATCH.get(p_act)
+            if fn is not None:
+                await fn(query, p_act)
+            return
+        if data.startswith("p29:"):
+            await query.answer()
+            p_act = data[4:]
+            fn = _P29_DISPATCH.get(p_act)
+            if fn is not None:
+                await fn(query, p_act)
             return
         if not data.startswith("hub:"):
             return
@@ -809,3 +900,194 @@ async def _send_next_candidate_card(message):
         InlineKeyboardButton("❌ Skip", callback_data=f"hub:cand_skip:{code}"),
     ]])
     await message.reply_text(text, parse_mode="HTML", reply_markup=kb, disable_web_page_preview=True)
+
+
+# ── Pass 29 User-Facing /watch & Privacy Handlers (Minimal PII) ──────────────
+
+def _get_price_store():
+    from database import _get_conn
+    from price_intel import SqlitePriceStore
+    return SqlitePriceStore(_get_conn)
+
+
+def _normalize_watch_sku(raw_sku: str) -> str:
+    clean = str(raw_sku or "").strip()
+    if not clean or not _SKU_RE.fullmatch(clean):
+        return ""
+    return clean
+
+
+async def handle_start_watch_deeplink(update, raw_arg: str) -> bool:
+    """Handle `/start watch_<ASIN>` deep-link privately for any user (zero admin leaks)."""
+    arg = str(raw_arg or "").strip()
+    if not arg.lower().startswith("watch_"):
+        return False
+    sku = _normalize_watch_sku(arg[6:])
+    if not sku:
+        await update.message.reply_text(
+            "Invalid product code. Usage: /watch <ASIN>\n" + _OPTOUT_NOTICE
+        )
+        return True
+    chat_id = update.effective_chat.id
+    from price_intel import add_watch
+    store = _get_price_store()
+    res = await asyncio.to_thread(
+        add_watch, store, chat_id, sku, merchant="amazon_in", watch_mode="restock", target_inr=None
+    )
+    mode = str((res or {}).get("watch_mode") or "restock")
+    await update.message.reply_text(
+        f"🔔 Watching {sku} ({mode} alerts).\n"
+        "We store only your chat ID and product code (no name/username/phone).\n"
+        + _OPTOUT_NOTICE,
+        disable_web_page_preview=True,
+    )
+    return True
+
+
+def make_watch_handlers():
+    """
+    Return user-facing (command, handler) pairs for:
+      /watch, /watchlist, /unwatch, /stop, /delete_my_data
+    Strictly scoped to update.effective_chat.id — zero cross-user or admin data leaks.
+    """
+
+    async def cmd_watch(update, context):
+        chat = update.effective_chat
+        if not chat or not update.message:
+            return
+        args = context.args if context.args else []
+        if not args:
+            await update.message.reply_text(
+                "Usage: /watch <ASIN> [target_inr]\n"
+                "Note: Amazon.in watches default to restock alerts unless price tracking is approved.\n"
+                + _OPTOUT_NOTICE
+            )
+            return
+        sku = _normalize_watch_sku(args[0])
+        if not sku:
+            await update.message.reply_text(
+                "Invalid product code. Use an ASIN or dp_<code> (letters/digits only)."
+            )
+            return
+        target_inr = None
+        if len(args) >= 2:
+            raw_t = str(args[1]).strip().lstrip("₹").replace(",", "")
+            try:
+                t_val = float(raw_t)
+                if t_val > 0:
+                    target_inr = t_val
+            except ValueError:
+                await update.message.reply_text("Target price must be a positive INR number.")
+                return
+
+        from price_intel import add_watch
+        store = _get_price_store()
+        watch_mode = "price_drop" if target_inr is not None else "restock"
+        res = await asyncio.to_thread(
+            add_watch, store, chat.id, sku, merchant="amazon_in", watch_mode=watch_mode, target_inr=target_inr
+        )
+        gated = bool((res or {}).get("gated_to_restock"))
+        eff_mode = str((res or {}).get("watch_mode") or "restock")
+        note = (
+            "\nNote: Amazon.in price-target alerts are currently gated — set to restock alerts."
+            if gated
+            else (f"\nTarget: INR {target_inr:,.0f}" if target_inr is not None else "")
+        )
+        await update.message.reply_text(
+            f"🔔 Watching {sku} ({eff_mode}).{note}\n" + _OPTOUT_NOTICE,
+            disable_web_page_preview=True,
+        )
+
+    async def cmd_watchlist(update, context):
+        chat = update.effective_chat
+        if not chat or not update.message:
+            return
+        from price_intel import list_watches
+        store = _get_price_store()
+        watches = await asyncio.to_thread(list_watches, store, chat.id)
+        if not watches:
+            await update.message.reply_text(
+                "Your watchlist is empty. Send /watch <ASIN> to add one.\n" + _OPTOUT_NOTICE
+            )
+            return
+        lines = [f"🔔 Your Active Watches ({len(watches)}):"]
+        for w in watches[:30]:
+            sku = str(w.get("sku_id") or "")
+            mode = str(w.get("watch_mode") or "restock")
+            tgt = w.get("target_inr")
+            tgt_lbl = f" <= INR {float(tgt):,.0f}" if tgt not in (None, "") else ""
+            lines.append(f"• {sku} ({mode}{tgt_lbl})")
+        lines.append("\nRemove one: /unwatch <ASIN> | Remove all: /stop | Delete data: /delete_my_data")
+        await update.message.reply_text("\n".join(lines), disable_web_page_preview=True)
+
+    async def cmd_unwatch(update, context):
+        chat = update.effective_chat
+        if not chat or not update.message:
+            return
+        args = context.args if context.args else []
+        sku = _normalize_watch_sku(args[0]) if args else None
+        if args and not sku:
+            await update.message.reply_text("Invalid product code.")
+            return
+        from price_intel import remove_watch
+        store = _get_price_store()
+        removed = await asyncio.to_thread(remove_watch, store, chat.id, sku)
+        if sku:
+            msg = f"✅ Removed watch for {sku} ({removed} row(s))."
+        else:
+            msg = f"✅ Removed all watches ({removed} row(s))."
+        await update.message.reply_text(msg)
+
+    async def cmd_stop(update, context):
+        chat = update.effective_chat
+        if not chat or not update.message:
+            return
+        from price_intel import remove_watch
+        store = _get_price_store()
+        removed = await asyncio.to_thread(remove_watch, store, chat.id, None)
+        await update.message.reply_text(
+            f"🛑 Stopped all alerts ({removed} watch(es) removed). "
+            "Send /delete_my_data to erase all stored records immediately."
+        )
+
+    async def cmd_delete_my_data(update, context):
+        chat = update.effective_chat
+        if not chat or not update.message:
+            return
+        from price_intel import delete_user_data
+        store = _get_price_store()
+        deleted = await asyncio.to_thread(delete_user_data, store, chat.id)
+        await update.message.reply_text(
+            f"🗑️ Deleted all stored data for this chat ({deleted} record(s) permanently removed)."
+        )
+
+    return [
+        ("watch", cmd_watch),
+        ("watchlist", cmd_watchlist),
+        ("unwatch", cmd_unwatch),
+        ("stop", cmd_stop),
+        ("delete_my_data", cmd_delete_my_data),
+    ]
+
+
+def make_my_chat_member_handler():
+    """
+    Return async ChatMemberHandler callback for `my_chat_member` updates.
+    On private-chat status `kicked`/`left`, immediately hard-delete user data.
+    """
+
+    async def handle_my_chat_member(update, context):
+        mcm = getattr(update, "my_chat_member", None)
+        if not mcm:
+            return
+        chat = getattr(mcm, "chat", None)
+        if not chat or getattr(chat, "type", "") != "private":
+            return
+        new_member = getattr(mcm, "new_chat_member", None)
+        status = str(getattr(new_member, "status", "") or "").strip().lower()
+        if status in ("kicked", "left"):
+            from price_intel import delete_user_data
+            store = _get_price_store()
+            await asyncio.to_thread(delete_user_data, store, chat.id)
+
+    return handle_my_chat_member

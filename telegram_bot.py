@@ -42,7 +42,7 @@ try:
     from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
     from telegram.ext import (
         Application, CommandHandler, CallbackQueryHandler,
-        MessageHandler, ContextTypes, filters
+        ChatMemberHandler, MessageHandler, ContextTypes, filters
     )
     _TG_AVAILABLE = True
 except ImportError:
@@ -360,6 +360,20 @@ def format_crosspost_status_block(results: dict) -> str:
 
 async def cmd_start(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
     chat_id = update.effective_chat.id
+    # Pass 29: public deep-link `/start watch_<ASIN>` (never leaks admin details)
+    args = getattr(context, "args", None) or []
+    if args and str(args[0]).strip().lower().startswith("watch_"):
+        try:
+            from tg_hub_commands import handle_start_watch_deeplink
+            if await handle_start_watch_deeplink(update, str(args[0])):
+                return
+        except Exception as exc:
+            logger.warning(f"[TG BOT] /start watch deep-link failed: {exc}")
+            await update.message.reply_text(
+                "Could not save watch right now. Opt out anytime: /unwatch or /delete_my_data."
+            )
+            return
+
     configured = os.getenv("TELEGRAM_ADMIN_CHAT_ID") or _state.get("admin_chat_id")
     if configured and str(configured) != str(chat_id):
         logger.warning(f"[TG BOT] Rejected /start from non-admin chat_id={chat_id}")
@@ -3767,6 +3781,59 @@ def _check_flood_protection() -> bool:
         return True
 
 
+def send_admin_document(content_bytes: bytes, filename: str, caption: str = "", timeout: float = 20.0) -> bool:
+    """
+    Send a document (e.g., reconciliation_YYYY-MM.csv) strictly to TELEGRAM_ADMIN_CHAT_ID.
+    Never sends to subscriber chats or public channels.
+    """
+    import io as _io
+    admin_id = _state.get("admin_chat_id") or os.getenv("TELEGRAM_ADMIN_CHAT_ID")
+    if not admin_id:
+        logger.warning("[TG BOT] send_admin_document skipped: TELEGRAM_ADMIN_CHAT_ID unset")
+        return False
+    safe_name = os.path.basename(str(filename or "report.csv")) or "report.csv"
+    data = bytes(content_bytes or b"")
+    if _app_ref and _loop_ref:
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is not _loop_ref:
+            try:
+                bio = _io.BytesIO(data)
+                bio.name = safe_name
+                fut = asyncio.run_coroutine_threadsafe(
+                    _app_ref.bot.send_document(
+                        chat_id=admin_id,
+                        document=bio,
+                        filename=safe_name,
+                        caption=str(caption or "")[:1000],
+                    ),
+                    _loop_ref,
+                )
+                fut.result(timeout=timeout)
+                return True
+            except Exception as exc:
+                logger.warning(f"[TG BOT] send_admin_document failed via bot: {exc}")
+                return False
+    # Direct Bot API fallback when called outside active polling loop
+    token = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not token:
+        return False
+    try:
+        import requests as _req
+        resp = _req.post(
+            f"https://api.telegram.org/bot{token}/sendDocument",
+            data={"chat_id": str(admin_id), "caption": str(caption or "")[:1000]},
+            files={"document": (safe_name, data, "text/csv")},
+            timeout=timeout,
+        )
+        return 200 <= resp.status_code < 300
+    except Exception as exc:
+        logger.warning(f"[TG BOT] send_admin_document HTTP fallback failed: {str(exc).replace(token, '***')}")
+        return False
+
+
 def notify_admin(message: str, parse_mode: str = "Markdown"):
     """Send a Markdown-formatted notification to the admin from any thread."""
     if not _check_flood_protection():
@@ -6058,20 +6125,32 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
         except Exception as _gr_err:
             logger.warning(f"[TG BOT] Could not register growth commands: {_gr_err}")
         _hub_cb = None
+        _mcm_cb = None
         try:
-            from tg_hub_commands import make_hub_handlers, make_hub_callback_handler
+            from tg_hub_commands import (
+                make_hub_handlers,
+                make_hub_callback_handler,
+                make_watch_handlers,
+                make_my_chat_member_handler,
+            )
             handlers.extend(make_hub_handlers(_is_admin))
+            handlers.extend(make_watch_handlers())
             _hub_cb = make_hub_callback_handler(_is_admin)
+            _mcm_cb = make_my_chat_member_handler()
         except Exception as _hub_err:
-            logger.warning(f"[TG BOT] Could not register /hub commands: {_hub_err}")
+            logger.warning(f"[TG BOT] Could not register /hub or /watch commands: {_hub_err}")
 
         for cmd, handler in handlers:
             app.add_handler(CommandHandler(cmd, handler))
 
-        # Register /hub inline callback handler before catch-all approval handler
+        # Register /hub, p28:*, p29:* inline callback handler before catch-all approval handler
         if _hub_cb is not None:
-            app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^(?:hub|p28):"))
+            app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^(?:hub|p28|p29):"))
         app.add_handler(CallbackQueryHandler(handle_approval_callback))
+
+        # Register my_chat_member handler for instant deletion when user blocks/leaves bot
+        if _mcm_cb is not None and _TG_AVAILABLE:
+            app.add_handler(ChatMemberHandler(_mcm_cb, ChatMemberHandler.MY_CHAT_MEMBER))
 
         # Register admin photo/document upload handler (Forward-to-Post feature)
         if _TG_AVAILABLE:
@@ -6216,8 +6295,11 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                     async with app:
                         # Register the command menu
                         await _set_menu(app)
-                        # Start polling — drop stale updates, no signal handlers
-                        await app.updater.start_polling(drop_pending_updates=True)
+                        # Start polling — drop stale updates, no signal handlers, include my_chat_member
+                        await app.updater.start_polling(
+                            drop_pending_updates=True,
+                            allowed_updates=["message", "callback_query", "my_chat_member"],
+                        )
                         await app.start()
                         logger.info("[TG BOT] Polling started successfully (thread-safe mode).")
                         poll_attempt = 0  # Reset backoff counter on successful start
@@ -6272,8 +6354,10 @@ def start_bot(token: str, admin_chat_id: str = None, channels: list = None,
                     for cmd, handler in handlers:
                         app.add_handler(CommandHandler(cmd, handler))
                     if _hub_cb is not None:
-                        app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^(?:hub|p28):"))
+                        app.add_handler(CallbackQueryHandler(_hub_cb, pattern=r"^(?:hub|p28|p29):"))
                     app.add_handler(CallbackQueryHandler(handle_approval_callback))
+                    if _mcm_cb is not None and _TG_AVAILABLE:
+                        app.add_handler(ChatMemberHandler(_mcm_cb, ChatMemberHandler.MY_CHAT_MEMBER))
                     if _TG_AVAILABLE:
                         app.add_handler(
                             MessageHandler(

@@ -32,6 +32,10 @@ jobs:
           python -W error -m py_compile \
             config.py \
             catalog_policy.py \
+            price_intel.py \
+            ab_tester.py \
+            ifttt_hooks.py \
+            revenue_tracker.py \
             loop_runner.py \
             edge_sync.py \
             ops_scorecard.py \
@@ -48,6 +52,7 @@ jobs:
             backlink_waterfall.py \
             instabox_bridge.py \
             instabox_worker/thumbnail_sweep.py \
+            instabox_worker/image_auditor.py \
             instabox_worker/unified_pipeline.py \
             instabox_worker/build_static_hub.py \
             instabox_worker/r2_wallpaper_sync.py
@@ -61,7 +66,7 @@ jobs:
 
       - name: Run stdlib unit test suites
         run: |
-          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch -v
+          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch tests.test_pass29_growth_loops -v
 
       - name: Verify catalog and edge route parity
         run: |

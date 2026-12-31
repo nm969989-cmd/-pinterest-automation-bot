@@ -6,51 +6,16 @@ away from legacy redirect/bridge routes in keep_alive.py for cleaner maintainabi
 """
 
 import datetime
-import re
+import json
+import os
 import threading
 import time
-import urllib.parse
 from flask import Blueprint, jsonify, request
 
 hub_bp = Blueprint("hub_bp", __name__)
 
 _SITE_EVENT_RATE_LOCK = threading.Lock()
 _SITE_EVENT_RATE: dict[str, list[float]] = {}
-
-_KV_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{2,64}$")
-_TRUSTED_KV_HOSTS = (
-    "amazon.in", "amazon.com", "amazon.co.uk", "amazon.de", "amazon.ca", "amazon.co.jp", "amazon.fr",
-    "amzn.to", "amzn.in",
-    "flipkart.com", "fktr.in", "fkrt.it",
-    "ajio.com", "grbcsh.in",
-    "myntra.com", "thesouledstore.com", "bewakoof.com",
-    "displate.com", "aliexpress.com", "shopee.com.my", "shopee.sg", "shopee.ph", "shopee.co.id",
-    "animanoizing.pages.dev",
-)
-
-_DEFAULT_EXCLUDED = {
-    "dp_B0FPJ1YNDR",
-    "dp_B0GPNQ2D7C",
-    "dp_B0C86793PS",
-    "dp_B0FFSJPWT8",
-}
-
-
-def _is_trusted_kv_url(target_url: str) -> bool:
-    """Allow only HTTPS URLs pointing at trusted retail/partner hostnames."""
-    raw = str(target_url or "").strip()
-    if not raw or any(ch.isspace() for ch in raw):
-        return False
-    try:
-        parts = urllib.parse.urlsplit(raw)
-    except Exception:
-        return False
-    if parts.scheme.lower() != "https":
-        return False
-    host = (parts.hostname or "").strip().lower().rstrip(".")
-    if not host:
-        return False
-    return any(host == h or host.endswith("." + h) for h in _TRUSTED_KV_HOSTS)
 
 
 def push_kv_route_override(code: str, target_url: str, merchant: str = "amazon_in") -> dict:
@@ -92,10 +57,7 @@ def api_candidates():
     if not code or not target_url:
         return jsonify({"ok": False, "error": "code and target_url are required"}), 400
 
-    try:
-        from lowprice_catalog import EXCLUDED_LEGACY_CODES
-    except Exception:
-        EXCLUDED_LEGACY_CODES = _DEFAULT_EXCLUDED
+    from catalog_policy import EXCLUDED_LEGACY_CODES
 
     if code in EXCLUDED_LEGACY_CODES:
         return jsonify({"ok": False, "error": "excluded legacy code"}), 400
@@ -412,24 +374,36 @@ def api_enrich_queue():
 @hub_bp.route("/api/live_flags", methods=["GET"])
 def api_live_flags():
     """
-    Public read-only non-sensitive live flags for dynamic obsidian28 badges
-    (30d Low, Restock, unexpired coupon notes, store winners, disabled partners).
+    Public read-only non-sensitive live flags for dynamic obsidian29 badges
+    (30d Low, Restock, unexpired coupon notes, store winners, disabled partners,
+    Amazon.in §31 gate, permitted sparklines, neutral price gaps, public bot handle).
     """
+    try:
+        from catalog_policy import amazon_price_tracking_approved as _amz_approved
+        amz_ok = bool(_amz_approved())
+    except Exception:
+        amz_ok = False
+    bot_handle = (os.getenv("TELEGRAM_BOT_USERNAME") or "").strip().lstrip("@")
     try:
         from automation_loops import compute_live_flags
         data = compute_live_flags()
+        if not isinstance(data, dict):
+            data = {}
     except Exception:
-        data = {
-            "ok": True,
-            "low30d_codes": [],
-            "restock_codes": [],
-            "coupons": {},
-            "store_winners": {},
-            "disabled_partners": [],
-            "spotlight_code": None,
-            "bundle_drops": [],
-            "auto_freeze": False,
-        }
+        data = {}
+    data.setdefault("ok", True)
+    data.setdefault("low30d_codes", [])
+    data.setdefault("restock_codes", [])
+    data.setdefault("coupons", {})
+    data.setdefault("store_winners", {})
+    data.setdefault("disabled_partners", [])
+    data.setdefault("spotlight_code", None)
+    data.setdefault("bundle_drops", [])
+    data.setdefault("auto_freeze", False)
+    data.setdefault("amazon_price_tracking_approved", amz_ok)
+    data.setdefault("sparklines", {})
+    data.setdefault("price_gaps", [])
+    data.setdefault("watch_bot_username", bot_handle)
     resp = jsonify(data)
     resp.headers["Cache-Control"] = "public, max-age=300"
     resp.headers["Access-Control-Allow-Origin"] = "*"
@@ -505,3 +479,78 @@ def api_backlink_health():
         return jsonify({"ok": False, "error": str(exc)[:160]}), 500
 
     return jsonify({"ok": True, "recorded": recorded, "summary": summary}), 200
+
+
+@hub_bp.route("/api/media_health", methods=["POST"])
+def api_media_health():
+    """
+    Token-protected endpoint ingesting image_auditor.audit_media() summaries.
+    Enqueues clear_and_heal SKUs into enrich_queue and stores summary in
+    bot_metadata['media_health_summary'] for ops_scorecard.py Pulse/Ops Card.
+    """
+    auth_fn = getattr(hub_bp, "_check_sync_auth", None)
+    if auth_fn is None:
+        return jsonify({"ok": False, "error": "auth unavailable"}), 500
+    ok, err_resp = auth_fn(request)
+    if not ok:
+        return err_resp
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"ok": False, "error": "JSON object with summary/results is required"}), 400
+
+    raw_results = payload.get("results") if isinstance(payload.get("results"), list) else []
+    raw_summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
+
+    summary = {
+        "ok": int(raw_summary.get("ok") or 0),
+        "clear_and_heal": int(raw_summary.get("clear_and_heal") or 0),
+        "mirror_r2": int(raw_summary.get("mirror_r2") or 0),
+        "warn_only": int(raw_summary.get("warn_only") or 0),
+        "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+    enqueued = 0
+    enqueued_codes: list[str] = []
+    try:
+        from database import enqueue_pin_enrich, set_metadata
+
+        for item in raw_results[:200]:
+            if not isinstance(item, dict):
+                continue
+            verdict = str(
+                item.get("action") or item.get("verdict") or item.get("status") or ""
+            ).strip().lower()
+            if verdict != "clear_and_heal":
+                continue
+            code = str(item.get("code") or item.get("sku_id") or "").strip()[:64]
+            if not code:
+                continue
+            try:
+                if enqueue_pin_enrich(code, reason="media_health"):
+                    enqueued += 1
+                    enqueued_codes.append(code)
+            except Exception:
+                pass
+
+        # Recompute counts from results when summary was omitted
+        if not raw_summary and raw_results:
+            for item in raw_results[:500]:
+                if not isinstance(item, dict):
+                    continue
+                verdict = str(
+                    item.get("action") or item.get("verdict") or item.get("status") or ""
+                ).strip().lower()
+                if verdict in ("ok", "clear_and_heal", "mirror_r2", "warn_only"):
+                    summary[verdict] += 1
+
+        set_metadata("media_health_summary", json.dumps(summary, separators=(",", ":")))
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)[:160]}), 500
+
+    return jsonify({
+        "ok": True,
+        "enqueued": enqueued,
+        "enqueued_codes": enqueued_codes[:50],
+        "summary": summary,
+    }), 200

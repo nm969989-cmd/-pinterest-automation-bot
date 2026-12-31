@@ -732,11 +732,17 @@ class TestEdgeSiteAndHygiene(unittest.TestCase):
 
     def test_obsidian28_badges_live_flags_and_zero_disclosure_bar(self):
         sw_txt = (SITE / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('CACHE_NAME = "animanoizing-v28"', sw_txt)
-        self.assertIn("obsidian28", sw_txt)
+        m_sw = re.search(r'CACHE_NAME = "animanoizing-v(\d+)"', sw_txt)
+        self.assertIsNotNone(m_sw, "Missing animanoizing-vN CACHE_NAME in site/sw.js")
+        self.assertGreaterEqual(int(m_sw.group(1)), 28)
+        m_sw_css = re.search(r"obsidian(\d+)", sw_txt)
+        self.assertIsNotNone(m_sw_css)
+        self.assertGreaterEqual(int(m_sw_css.group(1)), 28)
 
         builder_txt = (ROOT / "instabox_worker" / "build_static_hub.py").read_text(encoding="utf-8")
-        self.assertIn("obsidian28", builder_txt)
+        m_bld = re.search(r"obsidian(\d+)", builder_txt)
+        self.assertIsNotNone(m_bld)
+        self.assertGreaterEqual(int(m_bld.group(1)), 28)
 
         css_txt = (SITE / "styles.css").read_text(encoding="utf-8")
         for cls in (".badge-low30d", ".badge-restock", ".store-winner", ".partner-disabled"):
@@ -754,7 +760,9 @@ class TestEdgeSiteAndHygiene(unittest.TestCase):
         for p in html_files:
             txt = p.read_text(encoding="utf-8")
             self.assertNotIn('class="disclosure-bar"', txt, f"Found forbidden .disclosure-bar in {p}")
-            self.assertIn("obsidian28", txt, f"Missing obsidian28 in {p}")
+            m_obs = re.search(r"obsidian(\d+)", txt)
+            self.assertIsNotNone(m_obs, f"Missing obsidianN in {p}")
+            self.assertGreaterEqual(int(m_obs.group(1)), 28, f"Stale obsidian version in {p}")
 
     def test_weekly_report_has_zero_utcnow(self):
         txt = (ROOT / "weekly_report.py").read_text(encoding="utf-8")

@@ -138,7 +138,15 @@ LANDING_CATEGORIES = (
 )
 
 MAX_HOME_INR = 2500.0
-EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+_FALLBACK_EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+try:
+    _repo_root_for_policy = str(Path(__file__).resolve().parent.parent)
+    if _repo_root_for_policy not in sys.path:
+        sys.path.insert(0, _repo_root_for_policy)
+    from catalog_policy import EXCLUDED_LEGACY_CODES as _POLICY_EXCLUDED_CODES
+    EXCLUDED_LEGACY_CODES = set(_POLICY_EXCLUDED_CODES)
+except Exception:
+    EXCLUDED_LEGACY_CODES = set(_FALLBACK_EXCLUDED_LEGACY_CODES)
 
 SERIES_CANON_MAP = {
     "attack on titan": "Attack on Titan",
@@ -168,6 +176,9 @@ SERIES_CANON_MAP = {
     "gachiakuta": "Gachiakuta",
 }
 
+# Legacy inline STYLES_CSS / INTERACTIVE_JS fallback block (:171-1809).
+# Production builds preserve hand-crafted site/styles.css & site/app.js when present on disk.
+# Retained without removal so standalone/legacy imports & existing tests keep working.
 STYLES_CSS = """
 :root {
   --obsidian: #09090b;
@@ -2744,6 +2755,9 @@ def _page_shell(
           <span id="modalSave" class="save-pill"></span>
         </div>
         <div class="discount-callout">Verified Discount · Shop here for live Amazon India UPI/Bank offers &amp; COD — zero ads.</div>
+        <div id="modalSparkline" class="qv-sparkline-box" aria-live="polite"></div>
+        <div id="modalGap" class="qv-gap-box" hidden></div>
+        <a id="modalWatchBtn" class="qv-watch-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>🔔 Watch Restock</a>
         <div class="modal-actions">
           <a id="modalCta" class="cta" href="#" rel="sponsored noopener" target="_blank" style="padding:11px 16px;font-size:0.9rem;">Buy on Amazon India →</a>
           <a id="modalWa" class="wa-btn" href="#" target="_blank" rel="noopener noreferrer" style="padding:10px 12px;">WhatsApp</a>
@@ -2794,7 +2808,7 @@ def _page_shell(
     </aside>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian28'}" defer></script>
+  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian29'}" defer></script>
 {cf_beacon_tag}</body>
 </html>
 """
@@ -2948,6 +2962,203 @@ def _gift_finder_html(prefix: str = "") -> str:
         f'<strong>Winter Hoodies Under ₹999</strong><span>100% cotton anime streetwear →</span></a>'
         f'</div>'
     )
+
+
+def build_top5_seo_spec(
+    deals: list[dict],
+    click_map: dict | None = None,
+    render_base: str = DEFAULT_BASE,
+    site_base: str = DEFAULT_SITE_BASE,
+    css_ver: str = "obsidian29",
+    updated_label: str = "",
+    deals_count: int = 0,
+    gallery_count: int = 0,
+) -> dict:
+    """Build Weekly Top-5 SEO landing page spec (/deals/weekly-top-5).
+
+    Reuses _page_shell, _render_card, _build_jsonld, _build_faq_jsonld.
+    Returns noindex=True when fewer than 3 qualifying in-stock deals exist.
+    """
+    s_base = (site_base or DEFAULT_SITE_BASE).strip().rstrip("/")
+    r_base = (render_base or DEFAULT_BASE).strip().rstrip("/")
+    clicks = click_map if isinstance(click_map, dict) else {}
+    checked_label = updated_label or datetime.datetime.now(datetime.timezone.utc).strftime("%d %b %Y")
+
+    eligible = [
+        x for x in (deals or [])
+        if isinstance(x, dict)
+        and str(x.get("code") or "").strip() not in EXCLUDED_LEGACY_CODES
+        and not _is_low_quality_item(x)
+        and x.get("in_stock") is not False
+        and _effective_inr_price(x) > 0
+        and str(x.get("image_url") or "").startswith(("http://", "https://"))
+    ]
+
+    def _score_deal(item: dict) -> tuple:
+        code = str(item.get("code") or "").strip()
+        try:
+            clk = int(clicks.get(code, 0) or 0)
+        except (TypeError, ValueError):
+            clk = 0
+        _p, _m, pct = _extract_real_mrp(item)
+        try:
+            rating = float(item.get("rating") or 0)
+        except (TypeError, ValueError):
+            rating = 0.0
+        try:
+            drop_pct = max(pct, int(round(float(item.get("drop_pct") or 0))))
+        except (TypeError, ValueError):
+            drop_pct = pct
+        return (clk, 1 if item.get("is_lowest_30d") else 0, drop_pct, rating, -_effective_inr_price(item))
+
+    ranked_all = sorted(eligible, key=_score_deal, reverse=True)
+    # Prefer category diversity across top 5 before backfilling.
+    ranked: list[dict] = []
+    seen_cats: set[str] = set()
+    seen_codes: set[str] = set()
+    for it in ranked_all:
+        code = str(it.get("code") or "").strip()
+        if not code or code in seen_codes:
+            continue
+        cat = str(it.get("category") or "").strip().lower() or _classify_category(str(it.get("title") or ""))
+        if cat not in seen_cats:
+            seen_cats.add(cat)
+            seen_codes.add(code)
+            ranked.append(it)
+            if len(ranked) >= 5:
+                break
+    if len(ranked) < 5:
+        for it in ranked_all:
+            code = str(it.get("code") or "").strip()
+            if not code or code in seen_codes:
+                continue
+            seen_codes.add(code)
+            ranked.append(it)
+            if len(ranked) >= 5:
+                break
+
+    noindex = len(ranked) < 3
+    page_h1 = "Weekly Top 5 Anime Merch Deals (India)"
+    page_title = "Weekly Top 5 Anime Merch Deals India | Animanoizing"
+    page_desc = (
+        "Ranked weekly shortlist of 5 verified in-stock anime merch deals in India "
+        "with factual INR pricing, timestamps, UPI/COD eligibility, and WhatsApp sharing."
+    )
+    wa_lines = ["Weekly Top 5 Anime Merch Deals (India):"]
+    for idx, it in enumerate(ranked, 1):
+        code = str(it.get("code") or "").strip()
+        title = str(it.get("title") or "Anime Merch").strip()
+        price_str = _format_price(it) or "Check live price"
+        wa_lines.append(f"#{idx} {title} — {price_str} ({s_base}/r/{code})")
+    wa_lines.append(f"Full list: {s_base}/deals/weekly-top-5")
+    wa_href = "https://wa.me/?text=" + urllib.parse.quote("\n".join(wa_lines), safe="")
+
+    card_blocks = []
+    for idx, it in enumerate(ranked, 1):
+        code = str(it.get("code") or "").strip()
+        safe_code = _html.escape(code, quote=True)
+        # Reuse canonical _render_card; promote ONLY #1 hero <img> to fetchpriority="high" (no loading="lazy").
+        card_html = _render_card(it, r_base, nav_prefix="/", site_base=s_base)
+        card_html = card_html.replace("<img ", '<img width="400" height="300" ', 1)
+        if idx == 1:
+            card_html = card_html.replace('loading="lazy"', 'loading="eager" fetchpriority="high" decoding="async"', 1)
+        elif idx == 2:
+            card_html = card_html.replace('loading="lazy"', 'loading="eager" decoding="async"', 1)
+        card_blocks.append(
+            f'<div class="top5-card" data-rank="{idx}" data-code="{safe_code}">'
+            f'<span class="top5-rank-pill" aria-label="Rank {idx}">#{idx}</span>'
+            f'<div class="top5-card-inner">{card_html}'
+            f'<div class="top5-gap-slot" data-code="{safe_code}" hidden></div>'
+            f'</div></div>'
+        )
+
+    list_html = (
+        f'<div class="top5-list">{"".join(card_blocks)}</div>'
+        if card_blocks
+        else '<div class="empty">Weekly Top 5 picks are refreshing — browse <a href="/deals/">all deals</a>.</div>'
+    )
+
+    guide_text = (
+        "This weekly shortlist highlights five verified, in-stock anime merchandise picks available to shoppers across India. "
+        "Each ranked item shows its observed INR price, listed MRP where available, and verification timestamp so you can "
+        "compare real value before opening the store page. Because e-commerce prices, Lightning Deals, bank card offers, "
+        "and shipping windows change frequently, always verify the final live checkout price on Amazon India, Flipkart, "
+        "or AJIO before paying. Apparel buyers should double-check seller size charts, GSM fabric weight, and return windows, "
+        "while sticker, poster, and desk-mat buyers should confirm dimensions and lamination notes. Every link opens the "
+        "retailer directly with Cash on Delivery and UPI support where eligible, zero popup ads, zero email forms, and "
+        "one-tap WhatsApp sharing to compare picks with friends."
+    )
+    guide_words = len(guide_text.split())
+    faqs = [
+        ("How are the Weekly Top 5 anime deals selected?", "Picks are ranked from verified in-stock items using real discount percentage against listed MRP, shopper click signals, ratings, and category variety across apparel, decor, and accessories."),
+        ("Are prices on this page guaranteed to stay the same?", "No — all prices are factual snapshots as of the timestamp shown. Always confirm the live checkout price, seller rating, and delivery fee directly on the store page."),
+        ("Does this page support Cash on Delivery (COD) and UPI in India?", "Eligible Amazon India, Flipkart, and AJIO listings support UPI, COD, and bank offers directly at retailer checkout."),
+    ]
+    faq_items = "".join(
+        f'<details class="faq-item"><summary>{_html.escape(q)}</summary><p>{_html.escape(a)}</p></details>'
+        for q, a in faqs
+    )
+    buyer_guide_html = (
+        '<section class="buyer-guide">'
+        '<h2>Weekly Top 5 — Quick Buyer Guide</h2>'
+        f'<p>{_html.escape(guide_text)}</p>'
+        f'<div class="faq-list">{faq_items}</div>'
+        '</section>'
+    )
+    body_html = (
+        '<section class="hero-simple">'
+        f'<span class="hero-badge">Weekly Ranked Feed · Checked {_html.escape(checked_label)}</span>'
+        f'<h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">{_html.escape(page_h1)}</h1>'
+        f'<p class="hero-sub">{_html.escape(page_desc)}</p>'
+        '<div class="top5-hero-actions">'
+        f'<a class="top5-wa-btn" href="{_html.escape(wa_href, quote=True)}" target="_blank" rel="noopener noreferrer">WhatsApp Share Top 5 ↗</a>'
+        '<a class="btn-ghost" href="/deals/under-999">All Under ₹999 →</a>'
+        '</div>'
+        '</section>'
+        f'{list_html}'
+        f'{buyer_guide_html}'
+    )
+    breadcrumb_jsonld = (
+        '<script type="application/ld+json">'
+        + json.dumps({
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "Home", "item": f"{s_base}/"},
+                {"@type": "ListItem", "position": 2, "name": "Deals", "item": f"{s_base}/deals/"},
+                {"@type": "ListItem", "position": 3, "name": "Weekly Top 5", "item": f"{s_base}/deals/weekly-top-5"},
+            ],
+        }, ensure_ascii=False).replace("</", "<\\/")
+        + '</script>'
+    )
+    jsonld_html = _build_jsonld(s_base, r_base, ranked) + _build_faq_jsonld(faqs) + breadcrumb_jsonld
+    hero_og = str(ranked[0].get("image_url") or "") if ranked else ""
+    page_html = _page_shell(
+        page_title,
+        page_desc,
+        f"{s_base}/deals/weekly-top-5",
+        body_html,
+        f"styles.css?v={css_ver}",
+        "/",
+        "deals",
+        og_image=hero_og,
+        updated_label=checked_label,
+        jsonld_html=jsonld_html,
+        deals_count=deals_count or len(deals or []),
+        gallery_count=gallery_count,
+        robots_meta="noindex,follow" if noindex else "",
+    )
+    return {
+        "slug": "weekly-top-5",
+        "h1": page_h1,
+        "title": page_title,
+        "desc": page_desc,
+        "items": ranked,
+        "noindex": noindex,
+        "html": page_html,
+        "jsonld": jsonld_html,
+        "buyer_guide_words": guide_words,
+    }
 def _bento_categories_html(items: list[dict], prefix: str = "") -> str:
     cards = []
     for cat_key, label, _desc in LANDING_CATEGORIES:
@@ -3033,7 +3244,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     if ".scroll-progress" not in _existing_css and ".store-bar" not in _existing_css and ".disclosure-bar" not in _existing_css:
         (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
-    css_ver = "obsidian28"
+    css_ver = "obsidian29"
 
     sample_og = next((str(x.get("image_url")) for x in home_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(home_items[0], r_base, nav_prefix="") if home_items else ""
@@ -3332,6 +3543,21 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         if slug != "collector" and len(p_items) > 0:
             sitemap_urls.append(f"{s_base}/deals/{slug}")
 
+    top5_spec = build_top5_seo_spec(
+        items,
+        click_map=None,
+        render_base=r_base,
+        site_base=s_base,
+        css_ver=css_ver,
+        updated_label=updated_label,
+        deals_count=deals_cnt,
+        gallery_count=gallery_cnt,
+    )
+    (site_dir / "deals" / "weekly-top-5").mkdir(parents=True, exist_ok=True)
+    (site_dir / "deals" / "weekly-top-5" / "index.html").write_text(top5_spec["html"], encoding="utf-8")
+    if not top5_spec["noindex"]:
+        sitemap_urls.append(f"{s_base}/deals/weekly-top-5")
+
     for g in GENRES:
         g_items = [x for x in items if _classify_genre(_infer_series_name(str(x.get("anime_name") or ""), str(x.get("title") or "")), str(x.get("title") or "")) == g]
         g_cards = "\n".join(_render_card(x, r_base, nav_prefix="/", site_base=s_base) for x in g_items) or f'<div class="empty">No {g.capitalize()} deals indexed yet — browse <a href="/deals/" style="color:#a5b4fc;">all deals</a>.</div>'
@@ -3382,14 +3608,14 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian28 assets if already newer on disk
+    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian29 assets if already newer on disk
     _existing_js = (site_dir / "app.js").read_text(encoding="utf-8") if (site_dir / "app.js").is_file() else ""
     if "wishDrawer" not in _existing_js and "js-combo-total" not in _existing_js:
         _js_body = re.sub(r"</?script>", "", INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")).strip() + "\n"
         (site_dir / "app.js").write_text(_js_body, encoding="utf-8")
     (site_dir / "sw.js").write_text(
-        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v28)\n'
-        f'const CACHE_NAME = "animanoizing-v28";\n'
+        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v29)\n'
+        f'const CACHE_NAME = "animanoizing-v29";\n'
         f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/icon-192.png","/apple-touch-icon.png","/manifest.json"];\n'
         'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
         'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'
@@ -3401,7 +3627,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
 
     _write_cf_redirect_function(Path(__file__).resolve().parent.parent, items)
 
-    pages_count = 4 + len(extra_pages) + len(GENRES)
+    pages_count = 4 + len(extra_pages) + len(GENRES) + 1
     print(f"[OK] Built static hub in {site_dir}: items={len(items)} home={len(home_items)} collector={len(collector_items)} gallery={gallery_cnt} filtered={len(raw_items) - len(items)} drops={len(drops)} pages={pages_count} trending={len(trending)}")
     print(f"[SUMMARY] ok=True items={len(items)} home={len(home_items)} gallery={gallery_cnt} drops={len(drops)} pages={pages_count}")
     return {"ok": True, "items": len(items), "home_items": len(home_items), "gallery": gallery_cnt, "drops": len(drops), "pages": pages_count}

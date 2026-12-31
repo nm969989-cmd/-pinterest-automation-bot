@@ -761,6 +761,7 @@
         const waUrl = new URL(card.getAttribute('data-href') || window.location.href, window.location.href).href;
         mWa.href = 'https://wa.me/?text=' + encodeURIComponent(realTitle + ' — ' + waUrl);
       }
+      renderModalPass29(card, card.getAttribute('data-code') || '');
       modalBg.classList.add('open');
       if (mClose && typeof mClose.focus === 'function') {
         try { mClose.focus(); } catch (err) {}
@@ -1524,10 +1525,260 @@
     });
   }
 
-  // Pass 28: Non-blocking live flags hydration (5-min sessionStorage cache, zero console errors)
+  // Pass 28 + Pass 29: Non-blocking live flags hydration (5-min sessionStorage cache, zero console errors)
   const LIVE_FLAGS_URL = 'https://pinterest-automation-bot.onrender.com/api/live_flags';
   const LIVE_FLAGS_KEY = 'anim_live_flags_v1';
   const LIVE_FLAGS_TTL_MS = 5 * 60 * 1000;
+  let lastLiveFlags = null;
+  let activeModalCard = null;
+  let activeModalCode = '';
+
+  function sanitizeBotUsername(raw) {
+    const cleaned = String(raw || '').trim().replace(/^@+/, '');
+    if (!cleaned || !/^[A-Za-z0-9_]{5,64}$/.test(cleaned)) return '';
+    return cleaned;
+  }
+
+  function extractAsin(code) {
+    const raw = String(code || '').trim().replace(/^dp_/i, '');
+    if (!raw || !/^[A-Za-z0-9_-]{3,32}$/.test(raw)) return '';
+    return raw;
+  }
+
+  function isAmazonItem(card, code) {
+    const href = card ? String(card.getAttribute('data-href') || '').toLowerCase() : '';
+    const cLow = String(code || '').toLowerCase();
+    if (cLow.indexOf('dp_') === 0) return true;
+    if (href.indexOf('amazon') !== -1 || href.indexOf('/r/dp_') !== -1) return true;
+    const stores = card ? String(card.getAttribute('data-stores') || '').toLowerCase() : '';
+    return stores.indexOf('amazon') !== -1 && stores.indexOf('flipkart') === -1 && stores.indexOf('ajio') === -1;
+  }
+
+  function findSparkline(code, flags) {
+    if (!flags || !flags.sparklines || typeof flags.sparklines !== 'object' || Array.isArray(flags.sparklines)) {
+      return null;
+    }
+    const map = flags.sparklines;
+    const asin = extractAsin(code);
+    if (code && Object.prototype.hasOwnProperty.call(map, code) && map[code]) return map[code];
+    if (asin && Object.prototype.hasOwnProperty.call(map, asin) && map[asin]) return map[asin];
+    return null;
+  }
+
+  function findPriceGap(code, flags) {
+    if (!flags || !flags.price_gaps) return null;
+    const asin = extractAsin(code).toLowerCase();
+    const cLow = String(code || '').trim().toLowerCase();
+    if (Array.isArray(flags.price_gaps)) {
+      for (let i = 0; i < flags.price_gaps.length; i++) {
+        const g = flags.price_gaps[i];
+        if (!g || typeof g !== 'object') continue;
+        const gSku = String(g.sku_id || g.code || g.asin || '').trim().toLowerCase();
+        const gAsin = gSku.replace(/^dp_/, '');
+        if (gSku && (gSku === cLow || (asin && gAsin === asin))) return g;
+      }
+      return null;
+    }
+    if (typeof flags.price_gaps === 'object') {
+      if (code && Object.prototype.hasOwnProperty.call(flags.price_gaps, code)) return flags.price_gaps[code];
+      const rawAsin = extractAsin(code);
+      if (rawAsin && Object.prototype.hasOwnProperty.call(flags.price_gaps, rawAsin)) return flags.price_gaps[rawAsin];
+    }
+    return null;
+  }
+
+  function sanitizeGapCopy(txt) {
+    return String(txt || '')
+      .replace(/always\s+cheaper/gi, 'lower price observed')
+      .replace(/lowest\s+price\s+guaranteed/gi, 'verify live checkout price')
+      .trim();
+  }
+
+  function renderGapBox(container, gap) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!gap || typeof gap !== 'object') {
+      container.setAttribute('hidden', '');
+      return;
+    }
+    const lowStore = String(gap.low_store || '').trim();
+    const highStore = String(gap.high_store || '').trim();
+    const lowInr = Number(gap.low_inr);
+    const highInr = Number(gap.high_inr);
+    const checked = String(gap.checked_ist || '').trim();
+    let label = sanitizeGapCopy(gap.label || '');
+    if (!label && lowStore && highStore && !isNaN(lowInr) && !isNaN(highInr) && lowInr > 0 && highInr > 0) {
+      label = lowStore + ' ₹' + Math.round(lowInr).toLocaleString('en-IN') +
+        ' vs ' + highStore + ' ₹' + Math.round(highInr).toLocaleString('en-IN') +
+        (checked ? ' (as of ' + checked + ')' : '');
+    }
+    if (!label) {
+      container.setAttribute('hidden', '');
+      return;
+    }
+    const disc = sanitizeGapCopy(gap.disclaimer || '') ||
+      'Prices accurate as of timestamp shown; verify live checkout price at store.';
+    const noteEl = document.createElement('div');
+    noteEl.className = 'qv-gap-note';
+    noteEl.textContent = label;
+    const discEl = document.createElement('div');
+    discEl.className = 'qv-gap-disclaimer';
+    discEl.textContent = disc;
+    container.appendChild(noteEl);
+    container.appendChild(discEl);
+    container.removeAttribute('hidden');
+  }
+
+  function buildSparklineSvg(sparkData, ariaLabel) {
+    if (!sparkData || typeof sparkData !== 'object') return null;
+    let ptsStr = String(sparkData.svg_points || '').trim();
+    const rawPts = Array.isArray(sparkData.points) ? sparkData.points : [];
+    if (!ptsStr && rawPts.length >= 2) {
+      const vals = rawPts.map(p => Number(p && p.p)).filter(n => !isNaN(n) && n > 0);
+      if (vals.length >= 2) {
+        const minV = Math.min.apply(null, vals);
+        const maxV = Math.max.apply(null, vals);
+        const span = maxV - minV;
+        const padX = 4;
+        const padY = 5;
+        const innerW = 160 - padX * 2;
+        const innerH = 40 - padY * 2;
+        ptsStr = vals.map((v, i) => {
+          const x = padX + (innerW * i) / (vals.length - 1);
+          const y = span > 0 ? (padY + innerH - ((v - minV) / span) * innerH) : (padY + innerH / 2);
+          return x.toFixed(1) + ',' + y.toFixed(1);
+        }).join(' ');
+      }
+    }
+    if (!ptsStr || ptsStr.split(/\s+/).length < 2) return null;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'qv-sparkline-svg');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('width', '160');
+    svg.setAttribute('height', '40');
+    svg.setAttribute('viewBox', '0 0 160 40');
+    svg.setAttribute('aria-label', ariaLabel);
+    const titleEl = document.createElementNS(ns, 'title');
+    titleEl.textContent = ariaLabel;
+    svg.appendChild(titleEl);
+    const poly = document.createElementNS(ns, 'polyline');
+    poly.setAttribute('fill', 'none');
+    poly.setAttribute('stroke', '#10B981');
+    poly.setAttribute('stroke-width', '2');
+    poly.setAttribute('stroke-linecap', 'round');
+    poly.setAttribute('stroke-linejoin', 'round');
+    poly.setAttribute('points', ptsStr);
+    svg.appendChild(poly);
+    return svg;
+  }
+
+  function ensureModalPass29Nodes() {
+    if (!modalBg) return { sparkBox: null, gapBox: null, watchBtn: null };
+    const body = modalBg.querySelector('.modal-body');
+    if (!body) return { sparkBox: null, gapBox: null, watchBtn: null };
+    const actions = body.querySelector('.modal-actions');
+    let sparkBox = document.getElementById('modalSparkline');
+    if (!sparkBox) {
+      sparkBox = document.createElement('div');
+      sparkBox.id = 'modalSparkline';
+      sparkBox.className = 'qv-sparkline-box';
+      sparkBox.setAttribute('aria-live', 'polite');
+      if (actions) body.insertBefore(sparkBox, actions);
+      else body.appendChild(sparkBox);
+    }
+    let gapBox = document.getElementById('modalGap');
+    if (!gapBox) {
+      gapBox = document.createElement('div');
+      gapBox.id = 'modalGap';
+      gapBox.className = 'qv-gap-box';
+      gapBox.setAttribute('hidden', '');
+      if (actions) body.insertBefore(gapBox, actions);
+      else body.appendChild(gapBox);
+    }
+    let watchBtn = document.getElementById('modalWatchBtn');
+    if (!watchBtn) {
+      watchBtn = document.createElement('a');
+      watchBtn.id = 'modalWatchBtn';
+      watchBtn.className = 'qv-watch-btn';
+      watchBtn.target = '_blank';
+      watchBtn.rel = 'noopener noreferrer';
+      watchBtn.textContent = '🔔 Watch Restock';
+      watchBtn.setAttribute('hidden', '');
+      if (actions) body.insertBefore(watchBtn, actions);
+      else body.appendChild(watchBtn);
+    }
+    return { sparkBox, gapBox, watchBtn };
+  }
+
+  function renderModalPass29(card, code) {
+    activeModalCard = card || null;
+    activeModalCode = String(code || '').trim();
+    const nodes = ensureModalPass29Nodes();
+    const flags = lastLiveFlags;
+    const isAmz = isAmazonItem(card, activeModalCode);
+    const approved = Boolean(flags && flags.amazon_price_tracking_approved === true);
+    const spark = findSparkline(activeModalCode, flags);
+
+    if (nodes.sparkBox) {
+      nodes.sparkBox.innerHTML = '';
+      const sparkAllowed = (!isAmz || approved) && spark && spark.enabled !== false;
+      const checkedTs = spark && spark.checked_ist ? String(spark.checked_ist).trim() : '';
+      let svgEl = null;
+      if (sparkAllowed) {
+        const minV = Number(spark.min);
+        const maxV = Number(spark.max);
+        const latestV = Number(spark.latest);
+        const hasRange = !isNaN(minV) && !isNaN(maxV) && minV > 0 && maxV > 0;
+        const aria = '30-day price trend' +
+          (hasRange ? (': ₹' + Math.round(minV).toLocaleString('en-IN') + ' to ₹' + Math.round(maxV).toLocaleString('en-IN')) : '') +
+          (checkedTs ? (', checked ' + checkedTs) : '');
+        svgEl = buildSparklineSvg(spark, aria);
+        if (svgEl) {
+          const head = document.createElement('div');
+          head.className = 'qv-sparkline-head';
+          const lbl = document.createElement('span');
+          lbl.textContent = '30-Day Price Trend';
+          const tsSpan = document.createElement('span');
+          tsSpan.textContent = checkedTs || 'Updated daily';
+          head.appendChild(lbl);
+          head.appendChild(tsSpan);
+          nodes.sparkBox.appendChild(head);
+          nodes.sparkBox.appendChild(svgEl);
+          const meta = document.createElement('div');
+          meta.className = 'qv-sparkline-meta';
+          const parts = [];
+          if (hasRange) parts.push('Range ₹' + Math.round(minV).toLocaleString('en-IN') + '–₹' + Math.round(maxV).toLocaleString('en-IN'));
+          if (!isNaN(latestV) && latestV > 0) parts.push('Latest ₹' + Math.round(latestV).toLocaleString('en-IN'));
+          meta.textContent = parts.join(' · ') || 'Observed store snapshots';
+          nodes.sparkBox.appendChild(meta);
+        }
+      }
+      if (!svgEl) {
+        const fb = document.createElement('div');
+        fb.className = 'qv-sparkline-fallback';
+        fb.textContent = checkedTs
+          ? ('Check live price at store (last checked ' + checkedTs + ').')
+          : 'Check live price at store — verify current checkout price before ordering.';
+        nodes.sparkBox.appendChild(fb);
+      }
+    }
+
+    if (nodes.gapBox) {
+      renderGapBox(nodes.gapBox, findPriceGap(activeModalCode, flags));
+    }
+
+    if (nodes.watchBtn) {
+      const botUser = sanitizeBotUsername(flags && flags.watch_bot_username);
+      const asin = extractAsin(activeModalCode);
+      if (botUser && asin) {
+        nodes.watchBtn.href = 'https://t.me/' + encodeURIComponent(botUser) + '?start=watch_' + encodeURIComponent(asin);
+        nodes.watchBtn.removeAttribute('hidden');
+      } else {
+        nodes.watchBtn.setAttribute('hidden', '');
+      }
+    }
+  }
 
   function toLowerSet(val) {
     const out = new Set();
@@ -1591,12 +1842,14 @@
 
   function applyLiveFlags(flags) {
     if (!flags || typeof flags !== 'object') return;
+    lastLiveFlags = flags;
     const low30dSet = toCodeSet(flags.low30d_codes);
     const restockSet = toCodeSet(flags.restock_codes);
     const coupons = (flags.coupons && typeof flags.coupons === 'object' && !Array.isArray(flags.coupons)) ? flags.coupons : {};
     const storeWinners = (flags.store_winners && typeof flags.store_winners === 'object' && !Array.isArray(flags.store_winners)) ? flags.store_winners : {};
     const disabledSet = toLowerSet(flags.disabled_partners);
     const bundleDropsSet = normalizeBundleDrops(flags.bundle_drops);
+    const watchBot = sanitizeBotUsername(flags.watch_bot_username);
 
     cards.forEach(card => {
       const code = (card.getAttribute('data-code') || '').trim();
@@ -1688,6 +1941,42 @@
           cc.insertBefore(badge, cc.firstChild);
         }
       });
+    }
+
+    // Pass 29: OOS Watch Restock CTA on cards (only when watch_bot_username is configured)
+    if (watchBot) {
+      cards.forEach(card => {
+        if (card.getAttribute('data-in-stock') !== '0') return;
+        const code = (card.getAttribute('data-code') || '').trim();
+        const asin = extractAsin(code);
+        if (!asin || card.querySelector('.card-watch-btn')) return;
+        const body = card.querySelector('.card-body');
+        if (!body) return;
+        const wb = document.createElement('a');
+        wb.className = 'card-watch-btn';
+        wb.href = 'https://t.me/' + encodeURIComponent(watchBot) + '?start=watch_' + encodeURIComponent(asin);
+        wb.target = '_blank';
+        wb.rel = 'noopener noreferrer';
+        wb.textContent = '🔔 Watch Restock';
+        body.appendChild(wb);
+      });
+    }
+
+    // Pass 29: Neutral ASCI-compliant cross-store price gap notes on /deals/weekly-top-5
+    document.querySelectorAll('.top5-gap-slot[data-code]').forEach(slot => {
+      const code = (slot.getAttribute('data-code') || '').trim();
+      const gap = findPriceGap(code, flags);
+      if (gap) {
+        slot.classList.add('qv-gap-box');
+        renderGapBox(slot, gap);
+      } else {
+        slot.innerHTML = '';
+        slot.setAttribute('hidden', '');
+      }
+    });
+
+    if (modalBg && modalBg.classList.contains('open') && activeModalCode) {
+      renderModalPass29(activeModalCard, activeModalCode);
     }
   }
 

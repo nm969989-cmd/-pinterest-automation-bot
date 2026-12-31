@@ -2231,10 +2231,7 @@ def _render_deals_page(genre: str = ""):
         return "Genre not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
 
     base = (os.environ.get("APP_BASE_URL") or "https://pinterest-automation-bot.onrender.com").rstrip("/")
-    try:
-        from lowprice_catalog import EXCLUDED_LEGACY_CODES
-    except Exception:
-        EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+    from catalog_policy import EXCLUDED_LEGACY_CODES
 
     rows = []
     fetch_limit = 200 if g_filter else 40
@@ -2478,10 +2475,7 @@ def api_public_gallery():
         s = (u or "").strip().split("?", 1)[0].rstrip("/").lower()
         return s
 
-    try:
-        from lowprice_catalog import EXCLUDED_LEGACY_CODES
-    except Exception:
-        EXCLUDED_LEGACY_CODES = {"dp_B0FPJ1YNDR", "dp_B0GPNQ2D7C", "dp_B0C86793PS", "dp_B0FFSJPWT8"}
+    from catalog_policy import EXCLUDED_LEGACY_CODES
 
     _canonical_series = {
         "attack on titan": "Attack on Titan",

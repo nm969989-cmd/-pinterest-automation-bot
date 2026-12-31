@@ -29,11 +29,14 @@ from __future__ import annotations
 import concurrent.futures
 import datetime
 import html
+import json
 import os
 import re
+import time
 import urllib.parse
 from typing import Any, Callable
 
+from catalog_policy import EXCLUDED_LEGACY_CODES
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -41,12 +44,6 @@ logger = get_logger(__name__)
 _DP_CODE_RE = re.compile(r"^dp_[A-Z0-9]{10}$")
 _AMZ_IN_TAG = "animeasthet06-21"
 _DEFAULT_SITE_BASE = "https://animanoizing.pages.dev"
-_DEFAULT_EXCLUDED_CODES = frozenset({
-    "dp_B0FPJ1YNDR",
-    "dp_B0GPNQ2D7C",
-    "dp_B0C86793PS",
-    "dp_B0FFSJPWT8",
-})
 _MAX_AUTO_SWAPS_PER_DAY = 3
 _MAX_DROP_BROADCASTS_PER_DAY = 3
 _MIN_AUTO_SWAP_PRICE_INR = 49.0
@@ -120,80 +117,69 @@ def _sanitize_secret(text: str, secret: str) -> str:
 
 # ── 1. Hourly Cloudflare D1 → SQLite Edge Event Drain ────────────────────────
 
-def drain_d1_events_to_sqlite(timeout_sec: int = 15) -> dict:
+def drain_d1_events_to_sqlite(timeout_sec: int = 15, d1_adapter: Any = None) -> dict:
     """
     Pull new edge_events rows from Cloudflare D1 REST API into local SQLite
-    site_events, advancing bot_metadata['d1_drain_cursor'] atomically.
+    site_events via edge_sync.fetch_d1_delta() (preserving meta.rows_read
+    logging and 429 backoff), advancing bot_metadata['d1_drain_cursor'].
     """
-    acct = _cfg_or_env("CF_ACCOUNT_ID")
-    db_id = _cfg_or_env("CF_D1_DATABASE_ID")
-    token = _cfg_or_env("CF_API_TOKEN")
-    if not (acct and db_id and token):
-        return {
-            "ok": False,
-            "skipped": True,
-            "reason": "d1_not_configured",
-            "imported": 0,
-        }
+    if d1_adapter is None:
+        acct = _cfg_or_env("CF_ACCOUNT_ID")
+        db_id = _cfg_or_env("CF_D1_DATABASE_ID")
+        token = _cfg_or_env("CF_API_TOKEN")
+        if not (acct and db_id and token):
+            return {
+                "ok": False,
+                "skipped": True,
+                "reason": "d1_not_configured",
+                "imported": 0,
+            }
 
     from database import get_metadata, import_d1_edge_events, set_metadata
+    from edge_sync import fetch_d1_delta
 
     cursor = (get_metadata("d1_drain_cursor", "") or "").strip()
-    d1_url = (
-        f"https://api.cloudflare.com/client/v4/accounts/"
-        f"{urllib.parse.quote(acct, safe='')}/d1/database/"
-        f"{urllib.parse.quote(db_id, safe='')}/query"
+    delta = fetch_d1_delta(
+        cursor=cursor,
+        d1_adapter=d1_adapter,
+        timeout_sec=max(5, min(int(timeout_sec or 15), 45)),
+        limit=200,
     )
-    sql = (
-        "SELECT ts, event_type, path, query, code, country, visitor_key "
-        "FROM edge_events WHERE ts > ? ORDER BY ts ASC LIMIT 200"
-    )
+    if not delta.get("ok"):
+        return {
+            "ok": False,
+            "skipped": bool(delta.get("skipped")),
+            "reason": str(delta.get("reason") or "d1_query_failed"),
+            "error": str(delta.get("error") or ""),
+            "imported": 0,
+            "rows_read": int(delta.get("rows_read") or 0),
+        }
 
-    try:
-        import requests
-        resp = requests.post(
-            d1_url,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-            },
-            json={"sql": sql, "params": [cursor]},
-            timeout=max(3, min(int(timeout_sec or 15), 30)),
-        )
-    except Exception as exc:
-        safe_err = _sanitize_secret(str(exc), token)
-        logger.warning(f"[AutoLoop] D1 drain request failed: {safe_err}")
-        return {"ok": False, "skipped": False, "reason": "request_failed", "error": safe_err, "imported": 0}
-
-    if not (200 <= resp.status_code < 300):
-        logger.warning(f"[AutoLoop] D1 drain HTTP {resp.status_code}")
-        return {"ok": False, "skipped": False, "reason": f"d1_http_{resp.status_code}", "imported": 0}
-
-    try:
-        body = resp.json() or {}
-    except Exception:
-        return {"ok": False, "skipped": False, "reason": "invalid_json", "imported": 0}
-
-    if body.get("success") is False:
-        return {"ok": False, "skipped": False, "reason": "d1_query_error", "imported": 0}
-
-    results = body.get("result") or []
-    rows = []
-    if isinstance(results, list) and results:
-        first = results[0] or {}
-        if isinstance(first, dict) and isinstance(first.get("results"), list):
-            rows = first["results"]
-
+    rows = delta.get("rows") or []
+    rows_read = int(delta.get("rows_read") or 0)
+    duration_ms = float(delta.get("duration_ms") or 0.0)
     if not rows:
-        return {"ok": True, "imported": 0, "cursor": cursor}
+        return {
+            "ok": True,
+            "imported": 0,
+            "rows_read": rows_read,
+            "duration_ms": duration_ms,
+            "cursor": cursor,
+        }
 
     imported = int(import_d1_edge_events(rows) or 0)
-    last_ts = str((rows[-1] or {}).get("ts") or "").strip()
-    if last_ts and (not cursor or last_ts > cursor):
-        set_metadata("d1_drain_cursor", last_ts)
-        cursor = last_ts
+    new_cursor = str(delta.get("cursor") or "").strip()
+    if new_cursor and (not cursor or new_cursor > cursor):
+        set_metadata("d1_drain_cursor", new_cursor)
+        cursor = new_cursor
 
-    return {"ok": True, "imported": imported, "cursor": cursor}
+    return {
+        "ok": True,
+        "imported": imported,
+        "rows_read": rows_read,
+        "duration_ms": duration_ms,
+        "cursor": cursor,
+    }
 
 
 # ── 2. Silent-When-Healthy 4-Platform Watchdog ───────────────────────────────
@@ -373,10 +359,12 @@ def run_4platform_watchdog(
         for c in checks
         if c["status"] != "green"
     ]
+    media_health = _load_media_health_summary()
     report = {
         "status": overall,
         "checks": checks,
         "issues": issues,
+        "media_health": media_health,
     }
     report["summary_text"] = format_watchdog_message(report)
 
@@ -522,11 +510,7 @@ def auto_approve_safe_replacement(
     if not replaces_code or not _DP_CODE_RE.fullmatch(replaces_code):
         return {"ok": False, "auto_swapped": False, "reason": "invalid_replaces_code"}
 
-    try:
-        from lowprice_catalog import EXCLUDED_LEGACY_CODES
-        excluded = set(EXCLUDED_LEGACY_CODES)
-    except Exception:
-        excluded = set(_DEFAULT_EXCLUDED_CODES)
+    excluded = set(EXCLUDED_LEGACY_CODES)
 
     new_code = str(payload.get("code") or replaces_code).strip()
     if replaces_code in excluded or new_code in excluded:
@@ -1105,6 +1089,46 @@ def compute_live_flags() -> dict:
     except Exception:
         spotlight_code = None
 
+    amazon_approved = False
+    sparklines: dict[str, dict] = {}
+    price_gaps: list[dict] = []
+    watch_bot_username = (os.getenv("TELEGRAM_BOT_USERNAME") or "").strip().lstrip("@")
+    try:
+        from catalog_policy import amazon_price_tracking_approved
+        amazon_approved = bool(amazon_price_tracking_approved())
+    except Exception:
+        amazon_approved = False
+
+    try:
+        from database import _get_conn
+        from price_intel import (
+            SqlitePriceStore,
+            find_cross_store_gaps,
+            get_sparkline_payload,
+            is_amazon_merchant,
+        )
+        p_store = SqlitePriceStore(_get_conn)
+        price_gaps = list(find_cross_store_gaps(p_store) or [])
+        with _get_conn() as conn:
+            try:
+                hist_rows = conn.execute(
+                    "SELECT DISTINCT sku_id, merchant FROM sku_price_history LIMIT 60"
+                ).fetchall()
+            except Exception:
+                hist_rows = []
+        for sku_id, merch in hist_rows:
+            s_id = str(sku_id or "").strip()
+            m_id = str(merch or "amazon_in").strip().lower()
+            if not s_id:
+                continue
+            if is_amazon_merchant(m_id) and not amazon_approved:
+                continue
+            payload = get_sparkline_payload(p_store, s_id, merchant=m_id, days=30, approved=amazon_approved)
+            if isinstance(payload, dict) and payload.get("enabled") and payload.get("points"):
+                sparklines[s_id] = payload
+    except Exception:
+        pass
+
     return {
         "ok": True,
         "low30d_codes": low30d_codes,
@@ -1115,6 +1139,10 @@ def compute_live_flags() -> dict:
         "spotlight_code": spotlight_code,
         "bundle_drops": bundle_drops,
         "auto_freeze": auto_freeze,
+        "amazon_price_tracking_approved": amazon_approved,
+        "sparklines": sparklines,
+        "price_gaps": price_gaps,
+        "watch_bot_username": watch_bot_username,
     }
 
 
@@ -1233,6 +1261,21 @@ def collect_weekly_ops_data() -> dict:
         bundle_drops = list(lf.get("bundle_drops") or [])
     except Exception:
         pass
+    media_health = _load_media_health_summary()
+    price_gaps_count = 0
+    ab_status = "advisory"
+    last_recon_month = ""
+    try:
+        from database import get_metadata
+        last_recon_month = str(get_metadata("last_monthly_recon_month", "") or "")
+    except Exception:
+        pass
+    try:
+        from database import _get_conn
+        from price_intel import SqlitePriceStore, find_cross_store_gaps
+        price_gaps_count = len(find_cross_store_gaps(SqlitePriceStore(_get_conn)) or [])
+    except Exception:
+        pass
     return {
         "cf_edge": {"requests_7d": 0, "errors_7d": 0, "d1_lag_hours": 0.0},
         "render": {
@@ -1246,12 +1289,16 @@ def collect_weekly_ops_data() -> dict:
             "r2_synced": 0,
         },
         "backlinks": backlinks,
+        "media_health": media_health,
         "store_winners": store_winners,
         "geo_shares_30d": geo_shares_30d,
         "bundle_drops": bundle_drops,
         "auto_freeze": auto_freeze,
         "auto_freeze_reason": auto_freeze_reason,
         "sleeping_pins_count": sleeping_pins_count,
+        "price_gaps_count": price_gaps_count,
+        "ab_status": ab_status,
+        "last_recon_month": last_recon_month,
     }
 
 
@@ -1279,3 +1326,350 @@ def send_monday_ops_card(notify_fn: Callable[[str], Any] | None = None) -> dict:
 
     _notify_safe(text, notify_fn=notify_fn, reply_markup=markup, parse_mode=None)
     return {"ok": True, "chars": len(text), "buttons": sum(len(r) for r in (kb_rows or [])), "ops": ops}
+
+
+# ── Pass 29 Growth, Privacy & Reconciliation Loops ───────────────────────────
+
+def _load_media_health_summary() -> dict[str, Any]:
+    """Read last POST /api/media_health summary from bot_metadata safely."""
+    default = {"ok": 0, "clear_and_heal": 0, "mirror_r2": 0, "warn_only": 0, "updated_at": ""}
+    try:
+        from database import get_metadata
+        raw = str(get_metadata("media_health_summary", "") or "").strip()
+        if not raw:
+            return default
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            return default
+        return {
+            "ok": int(parsed.get("ok") or 0),
+            "clear_and_heal": int(parsed.get("clear_and_heal") or 0),
+            "mirror_r2": int(parsed.get("mirror_r2") or 0),
+            "warn_only": int(parsed.get("warn_only") or 0),
+            "updated_at": str(parsed.get("updated_at") or "")[:32],
+        }
+    except Exception:
+        return default
+
+
+def _default_tg_user_send(chat_id: int | str, text: str) -> tuple[int, str]:
+    """Send a Telegram message to a subscriber chat_id; returns (http_status, description)."""
+    token = _cfg_or_env("TELEGRAM_BOT_TOKEN")
+    if not token:
+        return 0, "bot_token_not_configured"
+    import requests
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    try:
+        resp = requests.post(
+            url,
+            json={
+                "chat_id": chat_id,
+                "text": text,
+                "disable_web_page_preview": True,
+            },
+            timeout=10,
+        )
+        desc = ""
+        try:
+            body = resp.json() or {}
+            desc = str(body.get("description") or "")
+        except Exception:
+            desc = ""
+        return int(resp.status_code), desc
+    except Exception as exc:
+        return 0, _sanitize_secret(str(exc), token)
+
+
+def _format_watch_alert_text(alert: dict[str, Any]) -> str:
+    sku_id = str(alert.get("sku_id") or "").strip()
+    kind = str(alert.get("alert_type") or alert.get("reason") or "restock").strip().lower()
+    if kind == "price_drop" and alert.get("price") not in (None, ""):
+        headline = f"Price drop alert for {sku_id}: INR {float(alert['price']):,.0f}"
+    else:
+        headline = f"Back in stock alert for {sku_id}"
+    site_url = f"{_DEFAULT_SITE_BASE}/r/{urllib.parse.quote(sku_id, safe='')}"
+    return (
+        f"{headline}\n"
+        f"Check live store price: {site_url}\n"
+        "Manage alerts: /watchlist | /unwatch | /delete_my_data"
+    )
+
+
+def run_watchlist_sweep(
+    send_fn: Callable[[int | str, str], tuple[int, str]] | None = None,
+    store: Any = None,
+    current_states: dict[Any, dict[str, Any]] | list[dict[str, Any]] | None = None,
+    now_ts: float | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+) -> dict[str, Any]:
+    """
+    Periodic watchlist restock/alert check + 403 immediate hard-delete + 90d TTL
+    sweep (48h warning at 88d). Strictly paced <= MAX_PER_CHAT_PER_SEC per chat
+    and <= MAX_GLOBAL_PER_SEC globally.
+    """
+    from catalog_policy import amazon_price_tracking_approved
+    from price_intel import (
+        MAX_GLOBAL_PER_SEC,
+        MAX_PER_CHAT_PER_SEC,
+        SqlitePriceStore,
+        evaluate_watchlist_alerts,
+        handle_telegram_send_error,
+        run_watchlist_ttl_sweep,
+    )
+
+    if store is None:
+        from database import _get_conn
+        store = SqlitePriceStore(_get_conn)
+
+    if current_states is None:
+        states_map: dict[Any, dict[str, Any]] = {}
+        try:
+            from database import _get_conn
+            with _get_conn() as conn:
+                cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(tracked_links)").fetchall()}
+                has_archived = "archived" in cols
+                has_is_drop = "is_price_drop" in cols
+                sql = (
+                    "SELECT code, target_url, last_price, price_currency"
+                    + (", COALESCE(archived, 0)" if has_archived else ", 0")
+                    + (", COALESCE(is_price_drop, 0)" if has_is_drop else ", 0")
+                    + " FROM tracked_links WHERE target_url IS NOT NULL AND target_url != ''"
+                )
+                for code, target_url, last_price, cur, archived, is_drop in conn.execute(sql).fetchall():
+                    c_str = str(code or "").strip()
+                    if not c_str:
+                        continue
+                    url_low = str(target_url or "").lower()
+                    merch = "amazon_in" if "amazon.in" in url_low else ("flipkart" if "flipkart" in url_low else "amazon_in")
+                    prev_in_stock = None
+                    try:
+                        hist = store.get_history(c_str, merch, days=14) if hasattr(store, "get_history") else []
+                        if len(hist) >= 2:
+                            prev_in_stock = bool(hist[-2].get("in_stock", True))
+                    except Exception:
+                        prev_in_stock = None
+                    states_map[(c_str, merch)] = {
+                        "sku_id": c_str,
+                        "merchant": merch,
+                        "price": float(last_price) if last_price not in (None, "") else None,
+                        "currency": str(cur or "INR").strip().upper() or "INR",
+                        "in_stock": not bool(archived),
+                        "prev_in_stock": prev_in_stock,
+                        "is_price_drop": bool(is_drop),
+                    }
+        except Exception:
+            states_map = {}
+    elif isinstance(current_states, dict):
+        states_map = current_states
+    else:
+        states_map = {}
+        for item in current_states:
+            if not isinstance(item, dict):
+                continue
+            s_id = str(item.get("sku_id") or "").strip()
+            m_id = str(item.get("merchant") or "amazon_in").strip().lower()
+            if s_id:
+                states_map[(s_id, m_id)] = item
+
+    approved = bool(amazon_price_tracking_approved())
+    alerts = list(
+        evaluate_watchlist_alerts(store, states_map, approved=approved, now_ts=now_ts) or []
+    )
+    ttl_res = dict(run_watchlist_ttl_sweep(store, now_ts=now_ts) or {})
+    warn_chat_ids = list(ttl_res.get("warn_chat_ids") or [])
+
+    sender = send_fn if send_fn is not None else _default_tg_user_send
+    sleeper = sleep_fn if sleep_fn is not None else time.sleep
+    min_global_gap = 1.0 / max(1.0, float(MAX_GLOBAL_PER_SEC or 25.0))
+    min_chat_gap = 1.0 / max(0.1, float(MAX_PER_CHAT_PER_SEC or 1.0))
+
+    last_global_ts = 0.0
+    last_chat_ts: dict[str, float] = {}
+    sent = 0
+    deleted_403 = 0
+    ttl_warned = 0
+
+    def _paced_send(chat_id: int | str, text: str) -> bool:
+        nonlocal last_global_ts, deleted_403
+        ck = str(chat_id)
+        now_m = time.monotonic()
+        wait_global = max(0.0, (last_global_ts + min_global_gap) - now_m)
+        wait_chat = max(0.0, (last_chat_ts.get(ck, 0.0) + min_chat_gap) - now_m)
+        wait_s = max(wait_global, wait_chat)
+        if wait_s > 0:
+            sleeper(wait_s)
+        status, desc = sender(chat_id, text)
+        stamp = time.monotonic()
+        last_global_ts = stamp
+        last_chat_ts[ck] = stamp
+        if int(status or 0) == 403:
+            if handle_telegram_send_error(store, chat_id, 403, desc):
+                deleted_403 += 1
+            return False
+        return 200 <= int(status or 0) < 300
+
+    for alert in alerts:
+        if not isinstance(alert, dict):
+            continue
+        cid = alert.get("chat_id")
+        if cid in (None, ""):
+            continue
+        if _paced_send(cid, _format_watch_alert_text(alert)):
+            sent += 1
+
+    ttl_msg = (
+        "Your Animanoizing watchlist has been inactive for 88 days and will be "
+        "automatically deleted in 48 hours unless you check /watchlist. "
+        "You can delete immediately anytime with /delete_my_data."
+    )
+    for cid in warn_chat_ids:
+        if _paced_send(cid, ttl_msg):
+            ttl_warned += 1
+
+    return {
+        "ok": True,
+        "alerts_due": len(alerts),
+        "sent": sent,
+        "deleted_403": deleted_403,
+        "ttl_warned": ttl_warned,
+        "ttl_deleted": int(ttl_res.get("deleted_count") or 0),
+    }
+
+
+def run_ab_advisory_loop(notify_fn: Callable[[str], Any] | None = None) -> dict[str, Any]:
+    """Weekly advisory-only A/B significance check via ab_tester.run_ab_advisory_check()."""
+    from ab_tester import run_ab_advisory_check
+    res = run_ab_advisory_check()
+    if isinstance(res, dict) and notify_fn is not None and res.get("summary_text"):
+        _notify_safe(str(res["summary_text"]), notify_fn=notify_fn)
+    return res if isinstance(res, dict) else {"ok": True, "result": res}
+
+
+def run_weekly_top5_ping(notify_fn: Callable[[str], Any] | None = None) -> dict[str, Any]:
+    """Sunday 09:00 IST summary ping + trigger signal for /deals/weekly-top-5."""
+    items: list[dict[str, Any]] = []
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            rows = conn.execute(
+                "SELECT code, anime_name, title, last_price, price_currency "
+                "FROM tracked_links "
+                "WHERE target_url IS NOT NULL AND target_url != '' AND last_price > 0 "
+                "ORDER BY is_price_drop DESC, drop_pct DESC, id DESC LIMIT 5"
+            ).fetchall()
+        for code, anime, title, price, cur in rows:
+            c_str = str(code or "").strip()
+            if not c_str or c_str in EXCLUDED_LEGACY_CODES:
+                continue
+            items.append({
+                "code": c_str,
+                "anime_name": str(anime or "Anime"),
+                "title": str(title or c_str)[:70],
+                "last_price": float(price),
+                "currency": str(cur or "INR").upper(),
+            })
+    except Exception:
+        items = []
+
+    lines = [f"Weekly Top-5 SEO Snapshot ({len(items)} deal(s))"]
+    if items:
+        for idx, it in enumerate(items, 1):
+            sym = "₹" if it["currency"] == "INR" else f"{it['currency']} "
+            lines.append(f"{idx}. {it['title']} — {sym}{it['last_price']:,.0f} ({it['code']})")
+        lines.append(f"Page: {_DEFAULT_SITE_BASE}/deals/weekly-top-5")
+    else:
+        lines.append("Fewer than 3 priced items available — page stays noindex until replenished.")
+    summary_text = "\n".join(lines)
+    if notify_fn is not None:
+        _notify_safe(summary_text, notify_fn=notify_fn)
+    return {"ok": True, "count": len(items), "items": items, "summary_text": summary_text}
+
+
+def run_price_gap_digest(
+    notify_fn: Callable[[str], Any] | None = None,
+    store: Any = None,
+) -> dict[str, Any]:
+    """Daily factual ASCI-compliant cross-store price-gap digest (neutral wording only)."""
+    from price_intel import SqlitePriceStore, find_cross_store_gaps
+
+    if store is None:
+        from database import _get_conn
+        store = SqlitePriceStore(_get_conn)
+
+    gaps = list(find_cross_store_gaps(store) or [])
+    if not gaps:
+        return {"ok": True, "gaps_count": 0, "gaps": [], "summary_text": "No cross-store price gaps >= threshold today."}
+
+    lines = [f"Cross-Store Price-Gap Digest ({len(gaps)} SKU(s))"]
+    for g in gaps[:10]:
+        if not isinstance(g, dict):
+            continue
+        lbl = str(g.get("label") or "").strip()
+        if lbl:
+            lines.append(f"• {lbl}")
+    lines.append("Prices accurate as of timestamp shown; verify live checkout price at store.")
+    text = "\n".join(lines)
+    _notify_safe(text, notify_fn=notify_fn)
+    return {"ok": True, "gaps_count": len(gaps), "gaps": gaps, "summary_text": text}
+
+
+def run_monthly_recon_csv(
+    month_ist: str | None = None,
+    store: Any = None,
+    send_doc_fn: Callable[[bytes, str, str], bool] | None = None,
+    notify_fn: Callable[[str], Any] | None = None,
+) -> dict[str, Any]:
+    """
+    1st-of-month 10:00 IST payout reconciliation job.
+    Builds non-PII ledger + RFC 4180 CSV and sends strictly to ADMIN chat only.
+    """
+    from revenue_tracker import build_reconciliation_ledger, render_reconciliation_csv
+
+    ledger = build_reconciliation_ledger(month_ist=month_ist, store=store)
+    csv_text = render_reconciliation_csv(ledger)
+    csv_bytes = csv_text.encode("utf-8")
+    m_lbl = str(ledger.get("month_ist") or "unknown").strip()
+    filename = f"reconciliation_{m_lbl}.csv"
+
+    confirmed = float(ledger.get("confirmed_payout_inr") or 0.0)
+    manual = float(ledger.get("manual_logged_inr") or 0.0)
+    est = float(ledger.get("estimated_benchmark_inr") or 0.0)
+    rows_cnt = len(ledger.get("rows") or [])
+    caption = (
+        f"Monthly Payout Reconciliation ({m_lbl} IST)\n"
+        f"• Confirmed Payout: INR {confirmed:,.2f}\n"
+        f"• Manual Logged: INR {manual:,.2f}\n"
+        f"• Est. Benchmark (non-confirmed): INR {est:,.2f}\n"
+        f"• Rows: {rows_cnt} | Subscriber PII: ZERO"
+    )
+
+    sent = False
+    if send_doc_fn is not None:
+        sent = bool(send_doc_fn(csv_bytes, filename, caption))
+    else:
+        try:
+            from telegram_bot import send_admin_document
+            sent = bool(send_admin_document(csv_bytes, filename, caption=caption))
+        except Exception as exc:
+            logger.warning(f"[AutoLoop] Admin CSV send failed: {exc}")
+            sent = False
+
+    if not sent and notify_fn is not None:
+        _notify_safe(caption, notify_fn=notify_fn)
+
+    try:
+        from database import set_metadata
+        set_metadata("last_monthly_recon_month", m_lbl)
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "month_ist": m_lbl,
+        "filename": filename,
+        "csv_bytes": len(csv_bytes),
+        "rows_count": rows_cnt,
+        "sent": sent,
+        "ledger": ledger,
+        "caption": caption,
+    }

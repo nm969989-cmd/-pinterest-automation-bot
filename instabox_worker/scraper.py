@@ -80,20 +80,37 @@ MRP_SELECTORS = (
     ".a-price.a-text-price .a-offscreen",
     "#listPrice",
 )
-_TO_INR_RATES = {
-    "INR": 1.0,
-    "USD": float(os.environ.get("USD_TO_INR_RATE", "93.70")),
-    "EUR": 100.0,
-    "GBP": 118.0,
-    "CAD": 68.0,
-    "JPY": 0.62,
-}
+_ROOT_DIR = str(Path(__file__).resolve().parent.parent)
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
+try:
+    from catalog_policy import FX_TO_INR as _POLICY_FX_TO_INR
+    from catalog_policy import to_inr as _policy_to_inr
+except ImportError:
+    _POLICY_FX_TO_INR = {
+        "INR": 1.0,
+        "USD": 93.70,
+        "EUR": 99.45,
+        "GBP": 118.50,
+        "CAD": 68.50,
+        "JPY": 0.62,
+    }
+    _policy_to_inr = None
+
+_USD_INR_OVERRIDE = os.environ.get("USD_TO_INR_RATE", "").strip()
+_TO_INR_RATES = dict(_POLICY_FX_TO_INR)
+if _USD_INR_OVERRIDE:
+    _TO_INR_RATES["USD"] = float(_USD_INR_OVERRIDE)
 
 
 def estimate_inr_price(price: float | None, currency: str = "") -> float | None:
     if price is None or price <= 0:
         return None
     cur = (currency or "USD").strip().upper()
+    if cur == "USD" and _USD_INR_OVERRIDE:
+        return round(float(price) * _TO_INR_RATES["USD"], 2)
+    if _policy_to_inr is not None:
+        return _policy_to_inr(price, cur)
     rate = _TO_INR_RATES.get(cur)
     if not rate:
         return None

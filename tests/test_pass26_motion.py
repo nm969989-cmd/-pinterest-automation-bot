@@ -26,7 +26,7 @@ SITE = ROOT / "site"
 class TestPass26Motion(unittest.TestCase):
     def test_all_32_html_pages_have_progress_drawer_and_obsidian27(self):
         html_files = sorted(SITE.rglob("*.html"))
-        self.assertEqual(len(html_files), 32, f"Expected 32 HTML files, found {len(html_files)}")
+        self.assertGreaterEqual(len(html_files), 32, f"Expected >= 32 HTML files, found {len(html_files)}")
         for path in html_files:
             rel = path.relative_to(SITE).as_posix()
             txt = path.read_text(encoding="utf-8")

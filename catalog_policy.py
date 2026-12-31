@@ -1,18 +1,23 @@
 """
-catalog_policy.py — Pure Zero-I/O Policy Single Source of Truth (Pass 28)
-=========================================================================
+catalog_policy.py — Pure Zero-I/O Policy Single Source of Truth (Pass 28/29)
+============================================================================
 Centralizes affiliate tags, FX rates, partner links, trusted redirect host
 allowlists, code validators, category routing, pure decision thresholds,
-combo bundle definitions, and trending spotlight selection.
+combo bundle definitions, trending spotlight selection, sparkline bucketing/
+SVG rendering, cross-store gap evaluation, and the explicit opt-in
+`amazon_price_tracking_approved()` env gate.
 
-Zero network calls, zero database I/O, zero config/env side effects.
+Zero network calls, zero database I/O, zero import-time config/env side effects.
 """
 
 from __future__ import annotations
 
+import html
 import math
+import os
 import re
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 TAG_IN = "animeasthet06-21"
@@ -38,11 +43,19 @@ try:
     from lowprice_catalog import EXCLUDED_LEGACY_CODES as _LPC_EXCLUDED
     from lowprice_catalog import FX_RATES_INR as _LPC_FX
 
-    FX_RATES_INR: dict[str, float] = dict(_LPC_FX)
+    FX_RATES_INR: dict[str, float] = dict(_DEFAULT_FX_RATES_INR)
+    FX_RATES_INR.update({str(k).upper(): float(v) for k, v in _LPC_FX.items()})
     EXCLUDED_LEGACY_CODES: frozenset[str] = frozenset(_LPC_EXCLUDED)
 except Exception:
     FX_RATES_INR = dict(_DEFAULT_FX_RATES_INR)
     EXCLUDED_LEGACY_CODES = _DEFAULT_EXCLUDED_LEGACY_CODES
+
+# Canonical FX conversion table (Pass 29 alias covering INR, USD, EUR, GBP, CAD, JPY).
+FX_TO_INR: dict[str, float] = dict(FX_RATES_INR)
+
+_IST = timezone(timedelta(hours=5, minutes=30))
+_TRUTHY_ENV = frozenset({"1", "true", "yes"})
+_AMAZON_MAX_AGE_SECONDS = 24 * 3600
 
 PARTNER_URLS: dict[str, str] = {
     "earnkaro": "https://fktr.in/9VWVvVb",
@@ -496,3 +509,310 @@ def pick_trending_spotlight(
         return None
     matched.sort(key=lambda pair: pair[0], reverse=True)
     return matched[0][1]
+
+
+def amazon_price_tracking_approved() -> bool:
+    """
+    Return True only when AMAZON_PRICE_TRACKING_APPROVED is explicitly opted in
+    (truthy values: '1', 'true', 'yes'; default False per Amazon.in §31).
+    """
+    raw = os.environ.get("AMAZON_PRICE_TRACKING_APPROVED", "")
+    return str(raw).strip().lower() in _TRUTHY_ENV
+
+
+def to_inr(amount: Any, currency: str = "INR") -> float | None:
+    """Convert a positive finite price amount from currency to INR via FX_TO_INR."""
+    if amount is None or isinstance(amount, bool):
+        return None
+    if isinstance(amount, str) and not amount.strip():
+        return None
+    try:
+        val = float(amount)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val <= 0:
+        return None
+    cur = str(currency or "INR").strip().upper() or "INR"
+    rate = FX_TO_INR.get(cur)
+    if rate is None or not math.isfinite(rate) or rate <= 0:
+        return None
+    return round(val * rate, 2)
+
+
+def _parse_ts(ts: Any) -> datetime | None:
+    """Parse an ISO-8601 string, epoch seconds (or ms), or datetime to UTC datetime."""
+    if ts is None or isinstance(ts, bool):
+        return None
+    if isinstance(ts, datetime):
+        if ts.tzinfo is None:
+            return ts.replace(tzinfo=timezone.utc)
+        return ts.astimezone(timezone.utc)
+    if isinstance(ts, (int, float)):
+        val = float(ts)
+        if not math.isfinite(val):
+            return None
+        if abs(val) > 1e12:
+            val /= 1000.0
+        try:
+            return datetime.fromtimestamp(val, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(ts, str):
+        raw = ts.strip()
+        if not raw:
+            return None
+        try:
+            num = float(raw)
+            if math.isfinite(num):
+                if abs(num) > 1e12:
+                    num /= 1000.0
+                return datetime.fromtimestamp(num, tz=timezone.utc)
+        except ValueError:
+            pass
+        iso = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+        try:
+            dt = datetime.fromisoformat(iso)
+        except ValueError:
+            return None
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    return None
+
+
+def _format_ist(dt_utc: datetime) -> str:
+    return dt_utc.astimezone(_IST).strftime("%Y-%m-%d %H:%M IST")
+
+
+def _format_inr_label(val: float) -> str:
+    return f"₹{int(round(val)):,}"
+
+
+def _is_amazon_store(name: str) -> bool:
+    low = str(name or "").strip().lower()
+    return "amazon" in low or low in ("amzn", "amzn_in", "amzn_us", "amzn_de")
+
+
+def bucket_sparkline(
+    points: list[dict[str, Any]] | None,
+    days: int = 30,
+    width: int = 160,
+    height: int = 40,
+) -> dict[str, Any]:
+    """
+    Pure function normalizing [{"ts": iso_or_epoch, "price": float}, ...] into
+    daily IST buckets over the trailing `days` window (relative to latest point).
+    Safe for empty/invalid input.
+    """
+    empty: dict[str, Any] = {
+        "points": [],
+        "min": None,
+        "max": None,
+        "latest": None,
+        "checked_ist": "",
+        "svg_points": "",
+    }
+    if not points:
+        return empty
+
+    by_day: dict[str, tuple[datetime, float]] = {}
+    for item in points:
+        if not isinstance(item, dict):
+            continue
+        dt = _parse_ts(item.get("ts") if "ts" in item else item.get("checked_at"))
+        if dt is None:
+            continue
+        raw_price = item.get("price")
+        cur = item.get("currency")
+        if cur:
+            price = to_inr(raw_price, cur)
+        else:
+            price = to_inr(raw_price, "INR")
+        if price is None:
+            continue
+        day_key = dt.astimezone(_IST).strftime("%Y-%m-%d")
+        prev = by_day.get(day_key)
+        if prev is None or dt >= prev[0]:
+            by_day[day_key] = (dt, price)
+
+    if not by_day:
+        return empty
+
+    latest_dt = max(entry[0] for entry in by_day.values())
+    try:
+        span_days = max(1, int(days))
+    except (TypeError, ValueError):
+        span_days = 30
+
+    cutoff_date = latest_dt.astimezone(_IST).date() - timedelta(days=span_days - 1)
+    sorted_days = [
+        (day_key, val[0], val[1])
+        for day_key, val in sorted(by_day.items())
+        if datetime.strptime(day_key, "%Y-%m-%d").date() >= cutoff_date
+    ]
+    if not sorted_days:
+        return empty
+
+    prices = [row[2] for row in sorted_days]
+    min_p = round(min(prices), 2)
+    max_p = round(max(prices), 2)
+    latest_p = round(prices[-1], 2)
+    checked_ist = _format_ist(sorted_days[-1][1])
+
+    w = max(10.0, float(width))
+    h = max(10.0, float(height))
+    pad_x = 2.0
+    pad_y = 3.0
+    usable_w = max(1.0, w - 2.0 * pad_x)
+    usable_h = max(1.0, h - 2.0 * pad_y)
+    span_p = max_p - min_p
+    count = len(sorted_days)
+
+    coords: list[str] = []
+    for idx, (_, _, price) in enumerate(sorted_days):
+        if count == 1:
+            x = w / 2.0
+        else:
+            x = pad_x + (usable_w * idx) / (count - 1)
+        if span_p <= 1e-9:
+            y = h / 2.0
+        else:
+            y = pad_y + usable_h * (1.0 - (price - min_p) / span_p)
+        coords.append(f"{x:.1f},{y:.1f}")
+
+    return {
+        "points": [{"d": day_key, "p": round(price, 2)} for day_key, _, price in sorted_days],
+        "min": min_p,
+        "max": max_p,
+        "latest": latest_p,
+        "checked_ist": checked_ist,
+        "svg_points": " ".join(coords),
+    }
+
+
+def evaluate_cross_store_gap(
+    snapshots: list[dict[str, Any]] | None,
+    min_gap_pct: float = 8.0,
+    min_gap_inr: float = 50.0,
+    now_ts: Any = None,
+) -> dict[str, Any] | None:
+    """
+    Compare latest fresh store prices normalized to INR.
+    Drops stale Amazon.in snapshots (> 24h old per Amazon.in §11(13)).
+    Returns neutral factual ASCI-compliant gap metadata, or None.
+    """
+    if not snapshots:
+        return None
+
+    now_dt = _parse_ts(now_ts) or datetime.now(timezone.utc)
+    latest_by_store: dict[str, tuple[datetime | None, str, float]] = {}
+
+    for snap in snapshots:
+        if not isinstance(snap, dict):
+            continue
+        if snap.get("in_stock") in (0, False):
+            continue
+        raw_store = snap.get("merchant") or snap.get("store") or ""
+        store_label = str(raw_store).strip()
+        if not store_label:
+            continue
+        store_key = store_label.lower()
+        price_inr = to_inr(snap.get("price"), snap.get("currency") or "INR")
+        if price_inr is None:
+            continue
+
+        snap_dt = _parse_ts(snap.get("ts") if "ts" in snap else snap.get("checked_at"))
+        if _is_amazon_store(store_key):
+            if snap_dt is None:
+                continue
+            age_s = (now_dt - snap_dt).total_seconds()
+            if age_s > _AMAZON_MAX_AGE_SECONDS:
+                continue
+
+        existing = latest_by_store.get(store_key)
+        if existing is None:
+            latest_by_store[store_key] = (snap_dt, store_label, price_inr)
+        else:
+            prev_dt = existing[0]
+            if snap_dt is not None and (prev_dt is None or snap_dt >= prev_dt):
+                latest_by_store[store_key] = (snap_dt, store_label, price_inr)
+
+    if len(latest_by_store) < 2:
+        return None
+
+    entries = list(latest_by_store.values())
+    entries.sort(key=lambda row: (row[2], row[1].lower()))
+    low_dt, low_store, low_inr = entries[0]
+    high_dt, high_store, high_inr = entries[-1]
+
+    gap_inr = round(high_inr - low_inr, 2)
+    gap_pct = round((gap_inr / high_inr) * 100.0, 2) if high_inr > 0 else 0.0
+    if gap_inr < float(min_gap_inr) or gap_pct < float(min_gap_pct):
+        return None
+
+    ref_dts = [d for d in (low_dt, high_dt) if d is not None]
+    checked_dt = max(ref_dts) if ref_dts else now_dt
+    checked_ist = _format_ist(checked_dt)
+
+    return {
+        "low_store": low_store,
+        "low_inr": round(low_inr, 2),
+        "high_store": high_store,
+        "high_inr": round(high_inr, 2),
+        "gap_inr": gap_inr,
+        "gap_pct": gap_pct,
+        "checked_ist": checked_ist,
+        "label": f"{low_store} ₹{int(round(low_inr))} vs {high_store} ₹{int(round(high_inr))} (as of {checked_ist})",
+        "disclaimer": "Prices accurate as of timestamp shown; verify live checkout price at store.",
+    }
+
+
+def render_svg_sparkline(
+    sparkline_dict: dict[str, Any] | None,
+    label_prefix: str = "30-day price trend",
+    width: int = 160,
+    height: int = 40,
+) -> str:
+    """
+    Render an accessible inline SVG sparkline (role="img", explicit dimensions,
+    first-child <title>, matching aria-label, emerald #10B981 polyline).
+    Returns "" when fewer than 2 points are present.
+    """
+    if not isinstance(sparkline_dict, dict):
+        return ""
+    pts = sparkline_dict.get("points") or []
+    svg_points = str(sparkline_dict.get("svg_points") or "").strip()
+    if len(pts) < 2 or not svg_points:
+        return ""
+
+    min_p = sparkline_dict.get("min")
+    max_p = sparkline_dict.get("max")
+    latest_p = sparkline_dict.get("latest")
+    checked_ist = str(sparkline_dict.get("checked_ist") or "").strip()
+    prefix = str(label_prefix or "30-day price trend").strip()
+
+    parts = [prefix]
+    stats: list[str] = []
+    if min_p is not None:
+        stats.append(f"min {_format_inr_label(float(min_p))}")
+    if max_p is not None:
+        stats.append(f"max {_format_inr_label(float(max_p))}")
+    if latest_p is not None:
+        stats.append(f"latest {_format_inr_label(float(latest_p))}")
+    if stats:
+        parts.append(": " + ", ".join(stats))
+    if checked_ist:
+        parts.append(f" as of {checked_ist}")
+    accessible_label = html.escape("".join(parts), quote=True)
+    safe_points = html.escape(svg_points, quote=True)
+    w = max(10, int(width))
+    h = max(10, int(height))
+
+    return (
+        f'<svg role="img" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+        f'aria-label="{accessible_label}">'
+        f"<title>{accessible_label}</title>"
+        f'<polyline fill="none" stroke="#10B981" stroke-width="2" '
+        f'stroke-linecap="round" stroke-linejoin="round" points="{safe_points}" />'
+        f"</svg>"
+    )

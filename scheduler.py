@@ -834,6 +834,45 @@ class PinScheduler:
             res = send_monday_ops_card()
             logger.info(f"[MondayOpsCard] ok={res.get('ok')} chars={res.get('chars', 0)}")
 
+        def _p29_watchlist_sweep_job():
+            from automation_loops import run_watchlist_sweep
+            res = run_watchlist_sweep()
+            logger.info(
+                f"[P29Watchlist] sent={res.get('sent', 0)} del403={res.get('deleted_403', 0)} "
+                f"ttl_warn={res.get('ttl_warned', 0)} ttl_del={res.get('ttl_deleted', 0)}"
+            )
+
+        def _p29_ab_advisory_job():
+            from automation_loops import run_ab_advisory_loop
+            res = run_ab_advisory_loop()
+            logger.info(f"[P29ABAdvisory] ok={res.get('ok', True)}")
+
+        def _p29_weekly_top5_job():
+            from automation_loops import run_weekly_top5_ping
+            from telegram_bot import notify_admin
+            res = run_weekly_top5_ping(notify_fn=lambda msg: notify_admin(msg, parse_mode=None))
+            logger.info(f"[P29WeeklyTop5] count={res.get('count', 0)}")
+
+        def _p29_price_gap_digest_job():
+            from automation_loops import run_price_gap_digest
+            res = run_price_gap_digest()
+            logger.info(f"[P29PriceGap] gaps={res.get('gaps_count', 0)}")
+
+        def _p29_monthly_recon_csv_job():
+            ist_now = _ist_now()
+            if ist_now.day != 1:
+                return
+            first_of_this_month = ist_now.replace(day=1)
+            prev_month = (first_of_this_month - datetime.timedelta(days=1)).strftime("%Y-%m")
+            dedup_key = f"monthly_recon_sent_{prev_month}"
+            if get_metadata(dedup_key, ""):
+                return
+            from automation_loops import run_monthly_recon_csv
+            res = run_monthly_recon_csv(month_ist=prev_month)
+            if res.get("ok"):
+                set_metadata(dedup_key, "done")
+            logger.info(f"[P29MonthlyRecon] month={res.get('month_ist')} sent={res.get('sent', False)}")
+
         specs = [
             LoopSpec(id="d1_drain", schedule_kind="hourly", hour_ist=None, minute_ist=0, weekday=None, fn=_d1_drain_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="pin_enrich", schedule_kind="interval_hours", interval_hours=6, hour_ist=0, minute_ist=0, weekday=None, fn=_pin_enrich_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED"),
@@ -844,6 +883,11 @@ class PinScheduler:
             LoopSpec(id="demand_harvester", schedule_kind="weekly", hour_ist=5, minute_ist=0, weekday=6, fn=_demand_harvester_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="backlink_health", schedule_kind="weekly", hour_ist=6, minute_ist=0, weekday=6, fn=_backlink_health_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="monday_ops_card", schedule_kind="weekly", hour_ist=9, minute_ist=0, weekday=0, fn=_monday_ops_card_job, needs_instabox=False, enabled_flag="MONDAY_OPS_CARD_ENABLED"),
+            LoopSpec(id="p29_watchlist_sweep", schedule_kind="hourly", hour_ist=None, minute_ist=15, weekday=None, fn=_p29_watchlist_sweep_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
+            LoopSpec(id="p29_ab_advisory", schedule_kind="weekly", hour_ist=8, minute_ist=30, weekday=0, fn=_p29_ab_advisory_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
+            LoopSpec(id="p29_weekly_top5", schedule_kind="weekly", hour_ist=9, minute_ist=0, weekday=6, fn=_p29_weekly_top5_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
+            LoopSpec(id="p29_price_gap_digest", schedule_kind="daily", hour_ist=11, minute_ist=0, weekday=None, fn=_p29_price_gap_digest_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
+            LoopSpec(id="p29_monthly_recon_csv", schedule_kind="daily", hour_ist=10, minute_ist=0, weekday=None, fn=_p29_monthly_recon_csv_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
         ]
         for spec in specs:
             runner.register_loop(spec)

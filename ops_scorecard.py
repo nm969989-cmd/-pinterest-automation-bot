@@ -50,6 +50,15 @@ def collect_pulse(report_dict: dict[str, Any] | None) -> dict[str, Any]:
     if isinstance(rep.get("issues"), list) and not issues:
         issues = [str(i)[:160] for i in rep["issues"][:8]]
 
+    media_raw = rep.get("media_health") if isinstance(rep.get("media_health"), dict) else {}
+    media_health = {
+        "ok": int(media_raw.get("ok") or 0),
+        "clear_and_heal": int(media_raw.get("clear_and_heal") or 0),
+        "mirror_r2": int(media_raw.get("mirror_r2") or 0),
+        "warn_only": int(media_raw.get("warn_only") or 0),
+        "updated_at": str(media_raw.get("updated_at") or "")[:32],
+    }
+
     badge = {"green": "🟢 GREEN", "amber": "🟡 AMBER", "red": "🔴 RED"}[status]
     summary = str(rep.get("summary_text") or "").strip()
     if not summary:
@@ -57,6 +66,13 @@ def collect_pulse(report_dict: dict[str, Any] | None) -> dict[str, Any]:
             f"4-Platform Pulse: {badge} "
             f"(G:{counts['green']} A:{counts['amber']} R:{counts['red']})"
         )
+    if any(media_health[k] for k in ("ok", "clear_and_heal", "mirror_r2", "warn_only")):
+        media_line = (
+            f"Media: {media_health['ok']} ok | {media_health['clear_and_heal']} heal | "
+            f"{media_health['mirror_r2']} r2 | {media_health['warn_only']} warn"
+        )
+        if media_line not in summary:
+            summary = f"{summary}\n{media_line}"
 
     return {
         "status": status,
@@ -64,6 +80,7 @@ def collect_pulse(report_dict: dict[str, Any] | None) -> dict[str, Any]:
         "counts": counts,
         "checks": checks,
         "issues": issues,
+        "media_health": media_health,
         "summary_text": summary,
     }
 
@@ -78,6 +95,7 @@ def collect_weekly_ops(data_dict: dict[str, Any] | None) -> dict[str, Any]:
     geo = d.get("geo_shares_30d") if isinstance(d.get("geo_shares_30d"), dict) else {}
     store_winners = d.get("store_winners") if isinstance(d.get("store_winners"), dict) else {}
     bundle_drops = d.get("bundle_drops") if isinstance(d.get("bundle_drops"), list) else []
+    media_raw = d.get("media_health") if isinstance(d.get("media_health"), dict) else {}
 
     raw_top_series = ren.get("top_series_7d")
     top_series = list(raw_top_series[:5]) if isinstance(raw_top_series, list) else []
@@ -103,6 +121,13 @@ def collect_weekly_ops(data_dict: dict[str, Any] | None) -> dict[str, Any]:
             "total": int(blk.get("total") or 0),
             "broken": int(blk.get("broken") or 0),
         },
+        "media_health": {
+            "ok": int(media_raw.get("ok") or 0),
+            "clear_and_heal": int(media_raw.get("clear_and_heal") or 0),
+            "mirror_r2": int(media_raw.get("mirror_r2") or 0),
+            "warn_only": int(media_raw.get("warn_only") or 0),
+            "updated_at": str(media_raw.get("updated_at") or "")[:32],
+        },
         "store_winners": store_winners,
         "geo_shares_30d": {
             "IN": int(geo.get("IN") or 0),
@@ -114,6 +139,9 @@ def collect_weekly_ops(data_dict: dict[str, Any] | None) -> dict[str, Any]:
         "auto_freeze": bool(d.get("auto_freeze")),
         "auto_freeze_reason": str(d.get("auto_freeze_reason") or "")[:120],
         "sleeping_pins_count": int(d.get("sleeping_pins_count") or 0),
+        "price_gaps_count": int(d.get("price_gaps_count") or 0),
+        "ab_status": str(d.get("ab_status") or "advisory")[:32],
+        "last_recon_month": str(d.get("last_recon_month") or "")[:16],
     }
 
 
@@ -158,10 +186,20 @@ def render_monday_ops_card(ops: dict[str, Any] | None) -> tuple[str, list[list[d
         f"• Backlinks: {blk['healthy']}/{blk['total']} ok"
         + (f" ({blk['broken']} broken)" if blk["broken"] else "")
     )
+    mh = snap["media_health"]
+    if any(mh[k] for k in ("ok", "clear_and_heal", "mirror_r2", "warn_only")):
+        lines.append(
+            f"• Media: {mh['ok']} ok | {mh['clear_and_heal']} heal | "
+            f"{mh['mirror_r2']} r2 | {mh['warn_only']} warn"
+        )
     lines.append(
         f"• Geo 30d: IN {geo['IN']} | US {geo['US']} | Other {geo['OTHER']}"
     )
     lines.append(f"• Sleeping dp_* pins: {snap['sleeping_pins_count']}")
+    recon_lbl = snap["last_recon_month"] or "pending"
+    lines.append(
+        f"• P29: {snap['price_gaps_count']} gap(s) | A/B {snap['ab_status']} | Recon {recon_lbl}"
+    )
 
     if drops:
         drop_names = ", ".join(
@@ -211,6 +249,10 @@ def render_monday_ops_card(ops: dict[str, Any] | None) -> tuple[str, list[list[d
     rows.append([
         {"text": "🔗 Tag Audit", "callback_data": _safe_cb("p28:tag")},
         {"text": "🌐 Backlinks", "callback_data": _safe_cb("p28:blk")},
+    ])
+    rows.append([
+        {"text": "📊 A/B Adv", "callback_data": _safe_cb("p29:ab")},
+        {"text": "🧾 Recon CSV", "callback_data": _safe_cb("p29:recon")},
     ])
     action_row = [{"text": "💓 Pulse", "callback_data": _safe_cb("hub:pulse")}]
     if snap["auto_freeze"]:
