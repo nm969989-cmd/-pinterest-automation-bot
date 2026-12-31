@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=obsidian26">
+  <link rel="stylesheet" href="/styles.css?v=obsidian27">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://animanoizing.pages.dev/"},{"@type":"ListItem","position":2,"name":"Demon Slayer","item":"https://animanoizing.pages.dev/deals/demon-slayer"}]}</script>
 </head>
 <body data-nav-prefix="/">
@@ -38,10 +38,12 @@
           <button type="button" class="cur-btn" data-cur="USD" aria-pressed="false">$</button>
         </div>
         <span class="trust-pill"><span class="trust-dot"></span>India UPI · COD</span>
+        <button id="wishDrawerBtn" class="wish-header-btn" type="button" aria-label="Open saved deals" aria-expanded="false" aria-controls="wishDrawer">♥ <span id="wishHeaderCount">0</span></button>
         <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false" aria-controls="mobileDrawer">☰</button>
       </div>
     </div>
     <nav id="mobileDrawer" class="mobile-drawer" aria-label="Mobile"><a href="/">Home</a><a href="/deals/under-999">Under ₹999</a><a href="/deals/hoodies">Hoodies</a><a href="/deals/dresses">Dresses</a><a href="/deals/keychains">Keychains</a><a href="/deals/wall-stickers">Wall Stickers</a><a href="/deals/desk-setup">Desk Setup</a><a href="/gallery/">Gallery</a><a href="/deals/wall-paint">Wall Paint</a><a href="/deals/">All Deals</a><a href="/privacy/">Privacy</a></nav>
+    <div id="scrollProgress" class="scroll-progress" aria-hidden="true"></div>
   </header>
   <main class="wrap">
     <div class="disclosure-bar" role="note">
@@ -136,7 +138,23 @@
     </div>
   </div>
   <button id="bttBtn" class="btt-btn" type="button" aria-label="Back to top">↑</button>
+  <div id="wishDrawerBackdrop" class="wish-drawer-backdrop" hidden>
+    <aside id="wishDrawer" class="wish-drawer" role="dialog" aria-modal="true" aria-labelledby="wishDrawerTitle">
+      <div class="wish-drawer-head">
+        <h3 id="wishDrawerTitle">♥ Saved Deals</h3>
+        <button id="wishDrawerClose" class="modal-close" type="button" aria-label="Close saved deals">✕</button>
+      </div>
+      <div id="wishDrawerBody" class="wish-drawer-body"></div>
+      <div id="wishDrawerFoot" class="wish-drawer-foot">
+        <div class="wish-drawer-total"><span>Saved Total</span><strong id="wishDrawerTotal">₹0</strong></div>
+        <div class="wish-drawer-actions">
+          <a id="wishDrawerWa" class="cta" href="https://wa.me/?text=My%20Anime%20Deals%20Wishlist%20%E2%80%94%20https%3A%2F%2Fanimanoizing.pages.dev%2F" target="_blank" rel="noopener noreferrer">Share Wishlist on WhatsApp</a>
+          <button id="wishDrawerClear" class="btn-ghost" type="button">Clear All</button>
+        </div>
+      </div>
+    </aside>
+  </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v=obsidian26" defer></script>
+  <script src="/app.js?v=obsidian27" defer></script>
 </body>
 </html>

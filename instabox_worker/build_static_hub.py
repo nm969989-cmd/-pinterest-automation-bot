@@ -2690,10 +2690,12 @@ def _page_shell(
           <button type="button" class="cur-btn" data-cur="USD" aria-pressed="false">$</button>
         </div>
         <span class="trust-pill"><span class="trust-dot"></span>India UPI · COD</span>
+        <button id="wishDrawerBtn" class="wish-header-btn" type="button" aria-label="Open saved deals" aria-expanded="false" aria-controls="wishDrawer">♥ <span id="wishHeaderCount">0</span></button>
         <button id="menuToggle" class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false" aria-controls="mobileDrawer">☰</button>
       </div>
     </div>
     <nav id="mobileDrawer" class="mobile-drawer" aria-label="Mobile">{mobile_nav_items}</nav>
+    <div id="scrollProgress" class="scroll-progress" aria-hidden="true"></div>
   </header>
   <main class="wrap">
     {disclosure_bar_html}
@@ -2780,8 +2782,24 @@ def _page_shell(
     </div>
   </div>
   <button id="bttBtn" class="btt-btn" type="button" aria-label="Back to top">↑</button>
+  <div id="wishDrawerBackdrop" class="wish-drawer-backdrop" hidden>
+    <aside id="wishDrawer" class="wish-drawer" role="dialog" aria-modal="true" aria-labelledby="wishDrawerTitle">
+      <div class="wish-drawer-head">
+        <h3 id="wishDrawerTitle">♥ Saved Deals</h3>
+        <button id="wishDrawerClose" class="modal-close" type="button" aria-label="Close saved deals">✕</button>
+      </div>
+      <div id="wishDrawerBody" class="wish-drawer-body"></div>
+      <div id="wishDrawerFoot" class="wish-drawer-foot">
+        <div class="wish-drawer-total"><span>Saved Total</span><strong id="wishDrawerTotal">₹0</strong></div>
+        <div class="wish-drawer-actions">
+          <a id="wishDrawerWa" class="cta" href="https://wa.me/?text=My%20Anime%20Deals%20Wishlist%20%E2%80%94%20https%3A%2F%2Fanimanoizing.pages.dev%2F" target="_blank" rel="noopener noreferrer">Share Wishlist on WhatsApp</a>
+          <button id="wishDrawerClear" class="btn-ghost" type="button">Clear All</button>
+        </div>
+      </div>
+    </aside>
+  </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian26'}" defer></script>
+  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian27'}" defer></script>
 {cf_beacon_tag}</body>
 </html>
 """
@@ -3017,10 +3035,10 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     (site_dir / "gallery").mkdir(parents=True, exist_ok=True)
 
     _existing_css = (site_dir / "styles.css").read_text(encoding="utf-8") if (site_dir / "styles.css").is_file() else ""
-    if ".store-bar" not in _existing_css and ".disclosure-bar" not in _existing_css:
+    if ".scroll-progress" not in _existing_css and ".store-bar" not in _existing_css and ".disclosure-bar" not in _existing_css:
         (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
-    css_ver = "obsidian26"
+    css_ver = "obsidian27"
 
     sample_og = next((str(x.get("image_url")) for x in home_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(home_items[0], r_base, nav_prefix="") if home_items else ""
@@ -3046,7 +3064,8 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     bento_html = _bento_categories_html(items, prefix="")
 
     home_body = f"""
-    <section class="hero-split">
+    <section class="hero-split hero-ambient">
+      <canvas class="ambient-canvas" data-ambient="hero" aria-hidden="true"></canvas>
       <div>
         <span class="hero-badge">⚡ Low-Price Anime Merch · ₹89–₹1,999</span>
         <h1 class="hero-title">Anime <span>Stickers, Hoodies, Dresses &amp; Keychains</span></h1>
@@ -3208,7 +3227,8 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     )
     gallery_og = next((str(a.get("image_url")) for a in gallery_items if a.get("image_url")), sample_og)
     gallery_body = f"""
-    <section class="hero-simple">
+    <section class="hero-simple hero-ambient">
+      <canvas class="ambient-canvas" data-ambient="gallery" aria-hidden="true"></canvas>
       <span class="hero-badge">🖼️ Verified Public CDN Sources · Click to Zoom</span>
       <h1 class="hero-title" style="font-size:clamp(1.7rem,3vw,2.3rem);">4K Anime Gallery &amp; <span>Collected Images</span></h1>
       <p class="hero-sub">High-resolution anime artworks collected across ImageKit, ImgBB, Wallhaven, Bluesky, Mastodon &amp; more. Click any tile to download, copy link, save, or explore sources.</p>
@@ -3367,14 +3387,14 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian26 assets if already newer on disk
+    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian27 assets if already newer on disk
     _existing_js = (site_dir / "app.js").read_text(encoding="utf-8") if (site_dir / "app.js").is_file() else ""
-    if "js-combo-total" not in _existing_js:
+    if "wishDrawer" not in _existing_js and "js-combo-total" not in _existing_js:
         _js_body = re.sub(r"</?script>", "", INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")).strip() + "\n"
         (site_dir / "app.js").write_text(_js_body, encoding="utf-8")
     (site_dir / "sw.js").write_text(
-        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v26)\n'
-        f'const CACHE_NAME = "animanoizing-v26";\n'
+        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v27)\n'
+        f'const CACHE_NAME = "animanoizing-v27";\n'
         f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/icon-192.png","/apple-touch-icon.png","/manifest.json"];\n'
         'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
         'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'

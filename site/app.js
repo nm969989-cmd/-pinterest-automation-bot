@@ -19,6 +19,53 @@
 
   const USD_INR = 93.70;
   const SYMS = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', JPY: '¥', INR: '₹' };
+  const reducedMotionMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let prefersReducedMotion = Boolean(reducedMotionMq && reducedMotionMq.matches);
+  const finePointerMq = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+  const canHoverTilt = Boolean(finePointerMq && finePointerMq.matches);
+  const numValues = new WeakMap();
+  const numRafs = new WeakMap();
+
+  function animateNumber(el, targetValue, formatFn, unit) {
+    if (!el) return;
+    el.classList.add('num-roll');
+    const prevRaf = numRafs.get(el);
+    if (prevRaf) { cancelAnimationFrame(prevRaf); numRafs.delete(el); }
+    const prev = numValues.get(el);
+    const sameUnit = Boolean(prev && prev.unit === unit);
+    numValues.set(el, { val: targetValue, unit: unit || '' });
+    if (prefersReducedMotion || !prev) {
+      el.textContent = formatFn(targetValue);
+      return;
+    }
+    if (!sameUnit || Math.abs(prev.val - targetValue) < 0.005) {
+      el.textContent = formatFn(targetValue);
+      if (!sameUnit) {
+        el.classList.remove('is-rolling');
+        void el.offsetWidth;
+        el.classList.add('is-rolling');
+      }
+      return;
+    }
+    const from = prev.val;
+    el.classList.remove('is-rolling');
+    void el.offsetWidth;
+    el.classList.add('is-rolling');
+    const start = performance.now();
+    const duration = 240;
+    function tick(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const val = from + (targetValue - from) * eased;
+      el.textContent = formatFn(t >= 1 ? targetValue : val);
+      if (t < 1) {
+        numRafs.set(el, requestAnimationFrame(tick));
+      } else {
+        numRafs.delete(el);
+      }
+    }
+    numRafs.set(el, requestAnimationFrame(tick));
+  }
 
   function sendEv(t, q, c) {
     try {
@@ -92,8 +139,61 @@
   function saveWishlist(set) {
     try { localStorage.setItem('anim_wishlist', JSON.stringify(Array.from(set))); } catch (e) {}
   }
+  function loadWishMeta() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('anim_wishlist_meta') || '{}');
+      return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    } catch (e) { return {}; }
+  }
+  function saveWishMeta(meta) {
+    try { localStorage.setItem('anim_wishlist_meta', JSON.stringify(meta)); } catch (e) {}
+  }
+  function extractCardMeta(card) {
+    if (!card) return null;
+    const code = card.getAttribute('data-code') || '';
+    const hrefAttr = card.getAttribute('data-href') || (code ? ('/r/' + encodeURIComponent(code)) : '#');
+    return {
+      title: card.getAttribute('data-title') || 'Saved Anime Deal',
+      img: card.getAttribute('data-img') || '',
+      priceNum: parseFloat(card.getAttribute('data-price-num') || '0') || 0,
+      priceCur: (card.getAttribute('data-price-cur') || 'INR').toUpperCase(),
+      href: hrefAttr,
+      series: card.getAttribute('data-series') || 'ANIME',
+      mrp: parseFloat(card.getAttribute('data-mrp') || '0') || 0
+    };
+  }
   const wishSet = loadWishlist();
-  function syncWishUi() {
+  const wishMeta = loadWishMeta();
+  // Backfill metadata snapshot for already-saved items present on this page
+  let metaBackfilled = false;
+  cards.forEach(c => {
+    const code = c.getAttribute('data-code') || '';
+    if (code && wishSet.has(code) && !wishMeta[code]) {
+      const snap = extractCardMeta(c);
+      if (snap) { wishMeta[code] = snap; metaBackfilled = true; }
+    }
+  });
+  if (metaBackfilled) saveWishMeta(wishMeta);
+
+  const wishDrawerBtn = document.getElementById('wishDrawerBtn');
+  const wishHeaderCount = document.getElementById('wishHeaderCount');
+  const wishBackdrop = document.getElementById('wishDrawerBackdrop');
+  const wishDrawerClose = document.getElementById('wishDrawerClose');
+  const wishDrawerBody = document.getElementById('wishDrawerBody');
+  const wishDrawerTotal = document.getElementById('wishDrawerTotal');
+  const wishDrawerWa = document.getElementById('wishDrawerWa');
+  const wishDrawerClear = document.getElementById('wishDrawerClear');
+  let lastWishTrigger = null;
+  let wishHideTimer = null;
+
+  function triggerWishCountBump() {
+    if (!wishHeaderCount || prefersReducedMotion) return;
+    wishHeaderCount.classList.remove('wish-bump');
+    void wishHeaderCount.offsetWidth;
+    wishHeaderCount.classList.add('wish-bump');
+  }
+
+  function syncWishUi(bump) {
     document.querySelectorAll('.js-wish[data-code]').forEach(btn => {
       const code = btn.getAttribute('data-code') || '';
       const saved = wishSet.has(code);
@@ -103,6 +203,68 @@
     });
     const wc = document.getElementById('wishCount');
     if (wc) wc.textContent = String(wishSet.size);
+    if (wishHeaderCount) wishHeaderCount.textContent = String(wishSet.size);
+    if (bump) triggerWishCountBump();
+    if (wishBackdrop && wishBackdrop.classList.contains('open')) renderWishDrawer();
+  }
+
+  const chipSliders = [];
+  function updateChipSlider(container, slider, itemSel, isFirst) {
+    const items = Array.from(container.querySelectorAll(itemSel)).filter(el => el.offsetParent !== null && el.offsetWidth > 0);
+    if (!items.length) {
+      container.classList.remove('has-slider');
+      slider.style.opacity = '0';
+      return;
+    }
+    const firstTop = items[0].offsetTop;
+    const wrapped = items.some(el => Math.abs(el.offsetTop - firstTop) > 6);
+    const act = items.find(el => el.classList.contains('active'));
+    if (wrapped || !act || act.offsetWidth <= 0) {
+      container.classList.remove('has-slider');
+      slider.style.opacity = '0';
+      return;
+    }
+    container.classList.add('has-slider');
+    if (container.id === 'storeChips') {
+      const st = (act.getAttribute('data-store') || 'all').toLowerCase();
+      if (st === 'flipkart' || st === 'ajio') slider.setAttribute('data-tone', st);
+      else slider.removeAttribute('data-tone');
+    }
+    if (isFirst) slider.style.transition = 'none';
+    slider.style.width = act.offsetWidth + 'px';
+    slider.style.height = act.offsetHeight + 'px';
+    slider.style.transform = 'translate3d(' + act.offsetLeft + 'px,' + act.offsetTop + 'px,0)';
+    slider.style.opacity = '1';
+    if (isFirst) {
+      requestAnimationFrame(() => { slider.style.transition = ''; });
+    }
+  }
+  function initChipSlider(container) {
+    if (!container) return;
+    const itemSel = container.id === 'storeChips' ? '.store-chip' : '.budget-chip';
+    let slider = container.querySelector('.chip-pill-slider');
+    if (!slider) {
+      slider = document.createElement('span');
+      slider.className = 'chip-pill-slider';
+      slider.setAttribute('aria-hidden', 'true');
+      container.insertBefore(slider, container.firstChild);
+    }
+    let firstPaint = true;
+    const recompute = () => {
+      updateChipSlider(container, slider, itemSel, firstPaint);
+      firstPaint = false;
+    };
+    chipSliders.push(recompute);
+    if (window.ResizeObserver) {
+      try {
+        const ro = new ResizeObserver(() => recompute());
+        ro.observe(container);
+      } catch (e) {}
+    }
+    recompute();
+  }
+  function refreshAllChipSliders() {
+    chipSliders.forEach(fn => { try { fn(); } catch (e) {} });
   }
 
   function resetAllFilters() {
@@ -127,6 +289,7 @@
     });
     seriesFilterBtns.forEach(b => b.classList.toggle('active', (b.getAttribute('data-series-filter') || '') === 'all'));
     apply();
+    refreshAllChipSliders();
   }
 
   function ensureEmptyState(show) {
@@ -197,14 +360,27 @@
       e.stopPropagation();
       const code = btn.getAttribute('data-code') || '';
       if (!code) return;
-      if (wishSet.has(code)) wishSet.delete(code);
-      else wishSet.add(code);
+      if (wishSet.has(code)) {
+        wishSet.delete(code);
+        delete wishMeta[code];
+      } else {
+        wishSet.add(code);
+        const snap = extractCardMeta(btn.closest('.card'));
+        if (snap) wishMeta[code] = snap;
+      }
       saveWishlist(wishSet);
-      syncWishUi();
+      saveWishMeta(wishMeta);
+      if (!prefersReducedMotion) {
+        btn.classList.remove('wish-pop');
+        void btn.offsetWidth;
+        btn.classList.add('wish-pop');
+      }
+      syncWishUi(true);
+      refreshAllChipSliders();
       if (activeBudget === 'saved') apply();
     });
   });
-  syncWishUi();
+  syncWishUi(false);
 
   budgetBtns.forEach(b => b.addEventListener('click', () => {
     budgetBtns.forEach(x => x.classList.remove('active'));
@@ -222,6 +398,7 @@
       activeMaxInr = null;
     }
     apply();
+    refreshAllChipSliders();
   }));
 
   storeBtns.forEach(b => b.addEventListener('click', () => {
@@ -233,6 +410,7 @@
     b.setAttribute('aria-pressed', 'true');
     activeStore = (b.getAttribute('data-store') || 'all').toLowerCase();
     apply();
+    refreshAllChipSliders();
   }));
 
   seriesFilterBtns.forEach(b => b.addEventListener('click', () => {
@@ -441,10 +619,20 @@
     const saveEl = card.querySelector('.js-combo-save');
     const waEl = card.querySelector('.js-combo-wa');
     const countEl = card.querySelector('.js-combo-count');
-    if (totalEl) totalEl.textContent = formatAmount(total, activeCur);
+    const curSym = activeCur === 'USD' ? '$' : '₹';
+    if (totalEl) {
+      const targetTotal = activeCur === 'USD' ? (total / USD_INR) : total;
+      animateNumber(totalEl, targetTotal, v => curSym + (activeCur === 'USD' ? v.toFixed(2) : Math.round(v).toLocaleString('en-IN')), activeCur);
+    }
     if (saveEl) {
-      saveEl.textContent = savings > 0 ? ('Save ' + formatAmount(savings, activeCur)) : 'Select items';
-      saveEl.style.display = savings > 0 ? '' : 'none';
+      if (savings > 0) {
+        const targetSave = activeCur === 'USD' ? (savings / USD_INR) : savings;
+        saveEl.style.display = '';
+        animateNumber(saveEl, targetSave, v => 'Save ' + curSym + (activeCur === 'USD' ? v.toFixed(2) : Math.round(v).toLocaleString('en-IN')), activeCur);
+      } else {
+        saveEl.textContent = 'Select items';
+        saveEl.style.display = 'none';
+      }
     }
     if (countEl) countEl.textContent = picked.length + ' item' + (picked.length === 1 ? '' : 's');
     if (waEl) {
@@ -490,7 +678,10 @@
       if (txt) el.textContent = txt.replace(/\s*\(-\d+%\)$/, '');
     });
     updateBudgetAndBentoCurrency(cur);
+    refreshAllChipSliders();
     comboCards.forEach(updateComboCard);
+    if (wishHeaderCount) wishHeaderCount.textContent = String(wishSet.size);
+    if (wishBackdrop && wishBackdrop.classList.contains('open')) renderWishDrawer();
     if (modalBg && modalBg.classList.contains('open') && mPrice) {
       const mn = parseFloat(mPrice.getAttribute('data-price-num') || '0');
       const mbc = (mPrice.getAttribute('data-price-cur') || 'INR').toUpperCase();
@@ -593,14 +784,16 @@
   if (mClose) mClose.addEventListener('click', closeModal);
   if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });
 
-  // Track primary buy CTA, thumbnail, and WhatsApp share clicks anonymously
+  // Track primary buy CTA, thumbnail, wishlist drawer buy, and WhatsApp share clicks anonymously
   document.addEventListener('click', e => {
-    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .card .thumb, .card .wa-btn, .spotlight, #modalCta, .ek-link, .gc-link') : null;
+    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .card .thumb, .card .wa-btn, .spotlight, #modalCta, .ek-link, .gc-link, .wish-item-buy') : null;
     if (!a) return;
-    let code = '';
-    const card = a.closest('.card');
-    if (card) code = card.getAttribute('data-code') || '';
-    else {
+    let code = a.getAttribute('data-code') || '';
+    if (!code) {
+      const card = a.closest('.card');
+      if (card) code = card.getAttribute('data-code') || '';
+    }
+    if (!code) {
       const href = a.getAttribute('href') || '';
       const m = href.match(/\/r\/([^?#]+)/);
       if (m) code = decodeURIComponent(m[1]);
@@ -684,6 +877,36 @@
   const lbSources = document.getElementById('lbSources');
   let activeArtIdx = -1;
   let lastLbTrigger = null;
+  let kbEnabled = !prefersReducedMotion;
+  let lbKbBtn = null;
+
+  function syncKenBurns() {
+    const active = Boolean(kbEnabled && !prefersReducedMotion && lbBg && lbBg.classList.contains('open'));
+    if (lbImg) lbImg.classList.toggle('lb-kenburns', active);
+    if (lbKbBtn) {
+      lbKbBtn.classList.toggle('active', Boolean(kbEnabled && !prefersReducedMotion));
+      lbKbBtn.setAttribute('aria-pressed', (kbEnabled && !prefersReducedMotion) ? 'true' : 'false');
+      lbKbBtn.textContent = (kbEnabled && !prefersReducedMotion) ? '⏸ Pause' : '✦ Drift';
+    }
+  }
+  if (lbBg) {
+    const lbSide = lbBg.querySelector('.lightbox-side');
+    if (lbSide) {
+      lbKbBtn = document.createElement('button');
+      lbKbBtn.id = 'lbKbToggle';
+      lbKbBtn.type = 'button';
+      lbKbBtn.className = 'kb-btn';
+      lbKbBtn.setAttribute('aria-label', 'Toggle Ken Burns drift animation');
+      lbKbBtn.addEventListener('click', () => {
+        kbEnabled = !kbEnabled;
+        syncKenBurns();
+      });
+      const srcAnchor = lbSide.querySelector('.lb-sources');
+      if (srcAnchor) lbSide.insertBefore(lbKbBtn, srcAnchor);
+      else lbSide.appendChild(lbKbBtn);
+      syncKenBurns();
+    }
+  }
 
   function visibleArtTiles() {
     return artTiles.filter(t => t.style.display !== 'none');
@@ -759,6 +982,7 @@
     }
     const wasOpen = lbBg.classList.contains('open');
     lbBg.classList.add('open');
+    syncKenBurns();
     if (!wasOpen && lbClose && typeof lbClose.focus === 'function') {
       try { lbClose.focus(); } catch (err) {}
     }
@@ -766,6 +990,7 @@
   function closeLightbox() {
     if (!lbBg || !lbBg.classList.contains('open')) return;
     lbBg.classList.remove('open');
+    if (lbImg) lbImg.classList.remove('lb-kenburns');
     activeArtIdx = -1;
     if (lastLbTrigger && typeof lastLbTrigger.focus === 'function') {
       try { lastLbTrigger.focus(); } catch (e) {}
@@ -809,8 +1034,178 @@
     }
   });
 
+  // Slide-Over Wishlist Drawer
+  function getWishItemData(code) {
+    if (wishMeta[code] && wishMeta[code].title) return wishMeta[code];
+    const card = cards.find(c => (c.getAttribute('data-code') || '') === code);
+    if (card) {
+      const snap = extractCardMeta(card);
+      if (snap) { wishMeta[code] = snap; saveWishMeta(wishMeta); return snap; }
+    }
+    return {
+      title: 'Saved Anime Deal (' + code + ')',
+      img: '',
+      priceNum: 0,
+      priceCur: 'INR',
+      href: '/r/' + encodeURIComponent(code),
+      series: 'ANIME',
+      mrp: 0
+    };
+  }
+  function safeDealHref(href, code) {
+    const raw = String(href || '').trim();
+    if (raw.startsWith('/') || isSafeHttpUrl(raw)) return raw;
+    return '/r/' + encodeURIComponent(code);
+  }
+  function renderWishDrawer() {
+    if (!wishDrawerBody) return;
+    wishDrawerBody.innerHTML = '';
+    const codes = Array.from(wishSet);
+    let totalInr = 0;
+    const waLines = [];
+    if (!codes.length) {
+      const empty = document.createElement('div');
+      empty.className = 'wish-empty';
+      const strong = document.createElement('strong');
+      strong.textContent = 'No saved deals yet';
+      const p = document.createElement('span');
+      p.textContent = 'Tap ♡ on any hoodie, keychain, sticker pack, or wall art deal to compare prices here.';
+      empty.appendChild(strong);
+      empty.appendChild(p);
+      wishDrawerBody.appendChild(empty);
+    } else {
+      codes.forEach(code => {
+        const meta = getWishItemData(code);
+        const bc = (meta.priceCur || 'INR').toUpperCase();
+        const pNum = parseFloat(meta.priceNum) || 0;
+        if (pNum > 0) totalInr += (bc === 'USD' ? pNum * USD_INR : pNum);
+        const row = document.createElement('div');
+        row.className = 'wish-item';
+        const thumbWrap = document.createElement('div');
+        if (meta.img && isSafeHttpUrl(meta.img)) {
+          thumbWrap.className = 'wish-item-thumb';
+          const img = document.createElement('img');
+          img.src = meta.img;
+          img.alt = meta.title;
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          thumbWrap.appendChild(img);
+        } else {
+          thumbWrap.className = 'wish-item-thumb wish-thumb-fallback';
+          thumbWrap.setAttribute('aria-hidden', 'true');
+          thumbWrap.textContent = '♥';
+        }
+        const info = document.createElement('div');
+        info.className = 'wish-item-info';
+        const top = document.createElement('div');
+        top.className = 'wish-item-top';
+        const ser = document.createElement('span');
+        ser.className = 'wish-item-series';
+        ser.textContent = meta.series || 'ANIME';
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'wish-item-remove';
+        rm.setAttribute('aria-label', 'Remove ' + meta.title);
+        rm.textContent = '✕';
+        rm.addEventListener('click', () => {
+          wishSet.delete(code);
+          delete wishMeta[code];
+          saveWishlist(wishSet);
+          saveWishMeta(wishMeta);
+          syncWishUi(true);
+          if (activeBudget === 'saved') apply();
+          if (wishDrawerClose && typeof wishDrawerClose.focus === 'function') {
+            try { wishDrawerClose.focus(); } catch (e) {}
+          }
+        });
+        top.appendChild(ser);
+        top.appendChild(rm);
+        const ttl = document.createElement('p');
+        ttl.className = 'wish-item-title';
+        ttl.textContent = meta.title;
+        const bottom = document.createElement('div');
+        bottom.className = 'wish-item-bottom';
+        const priceEl = document.createElement('span');
+        priceEl.className = 'wish-item-price';
+        priceEl.textContent = pNum > 0 ? formatDisplayPrice(pNum, bc, activeCur).text : 'Live Price';
+        const buy = document.createElement('a');
+        buy.className = 'wish-item-buy';
+        buy.href = safeDealHref(meta.href, code);
+        buy.target = '_blank';
+        buy.rel = 'sponsored noopener';
+        buy.setAttribute('data-code', code);
+        buy.textContent = 'Buy →';
+        bottom.appendChild(priceEl);
+        bottom.appendChild(buy);
+        info.appendChild(top);
+        info.appendChild(ttl);
+        info.appendChild(bottom);
+        row.appendChild(thumbWrap);
+        row.appendChild(info);
+        wishDrawerBody.appendChild(row);
+        waLines.push('• ' + meta.title + ' — https://animanoizing.pages.dev/r/' + encodeURIComponent(code));
+      });
+    }
+    if (wishDrawerTotal) {
+      const sym = activeCur === 'USD' ? '$' : '₹';
+      const targetVal = activeCur === 'USD' ? (totalInr / USD_INR) : totalInr;
+      animateNumber(wishDrawerTotal, targetVal, v => sym + (activeCur === 'USD' ? v.toFixed(2) : Math.round(v).toLocaleString('en-IN')), activeCur);
+    }
+    if (wishDrawerWa) {
+      const msg = waLines.length
+        ? ('My Anime Deals Wishlist:\n' + waLines.join('\n'))
+        : 'My Anime Deals Wishlist — https://animanoizing.pages.dev/';
+      wishDrawerWa.href = 'https://wa.me/?text=' + encodeURIComponent(msg);
+    }
+    if (wishDrawerClear) wishDrawerClear.style.display = codes.length ? '' : 'none';
+  }
+  function openWishDrawer() {
+    if (!wishBackdrop) return;
+    if (wishHideTimer) { clearTimeout(wishHideTimer); wishHideTimer = null; }
+    lastWishTrigger = wishDrawerBtn || document.activeElement;
+    renderWishDrawer();
+    wishBackdrop.removeAttribute('hidden');
+    void wishBackdrop.offsetHeight;
+    wishBackdrop.classList.add('open');
+    if (wishDrawerBtn) wishDrawerBtn.setAttribute('aria-expanded', 'true');
+    if (wishDrawerClose && typeof wishDrawerClose.focus === 'function') {
+      try { wishDrawerClose.focus(); } catch (e) {}
+    }
+  }
+  function closeWishDrawer() {
+    if (!wishBackdrop || !wishBackdrop.classList.contains('open')) return;
+    wishBackdrop.classList.remove('open');
+    if (wishDrawerBtn) wishDrawerBtn.setAttribute('aria-expanded', 'false');
+    if (wishHideTimer) clearTimeout(wishHideTimer);
+    wishHideTimer = setTimeout(() => {
+      if (wishBackdrop && !wishBackdrop.classList.contains('open')) {
+        wishBackdrop.setAttribute('hidden', '');
+      }
+      wishHideTimer = null;
+    }, prefersReducedMotion ? 0 : 240);
+    if (lastWishTrigger && typeof lastWishTrigger.focus === 'function') {
+      try { lastWishTrigger.focus(); } catch (e) {}
+    }
+    lastWishTrigger = null;
+  }
+  if (wishDrawerBtn) wishDrawerBtn.addEventListener('click', () => {
+    if (wishBackdrop && wishBackdrop.classList.contains('open')) closeWishDrawer();
+    else openWishDrawer();
+  });
+  if (wishDrawerClose) wishDrawerClose.addEventListener('click', closeWishDrawer);
+  if (wishBackdrop) wishBackdrop.addEventListener('click', e => { if (e.target === wishBackdrop) closeWishDrawer(); });
+  if (wishDrawerClear) wishDrawerClear.addEventListener('click', () => {
+    wishSet.clear();
+    Object.keys(wishMeta).forEach(k => delete wishMeta[k]);
+    saveWishlist(wishSet);
+    saveWishMeta(wishMeta);
+    syncWishUi(true);
+    if (activeBudget === 'saved') apply();
+    showToast('Wishlist cleared');
+  });
+
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeModal(); closeLightbox(); closeDrawer(); }
+    if (e.key === 'Escape') { closeModal(); closeLightbox(); closeWishDrawer(); closeDrawer(); }
     if (lbBg && lbBg.classList.contains('open')) {
       if (e.key === 'ArrowLeft') renderLightboxAt(activeArtIdx - 1);
       if (e.key === 'ArrowRight') renderLightboxAt(activeArtIdx + 1);
@@ -829,11 +1224,303 @@
       if (firstGrid) firstGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   } catch (e) {}
+
+  // Top Reading / Scroll Progress Bar + Back-to-Top
   const btt = document.getElementById('bttBtn');
-  if (btt) {
-    window.addEventListener('scroll', () => {
-      btt.classList.toggle('show', window.scrollY > 500);
-    }, { passive: true });
-    btt.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  const scrollProgress = document.getElementById('scrollProgress');
+  let scrollRaf = 0;
+  function updateScrollUi() {
+    scrollRaf = 0;
+    const y = window.scrollY || window.pageYOffset || 0;
+    if (btt) btt.classList.toggle('show', y > 500);
+    if (scrollProgress) {
+      const docEl = document.documentElement;
+      const max = Math.max(0, (docEl.scrollHeight || 0) - (window.innerHeight || 0));
+      const ratio = max > 0 ? Math.min(1, Math.max(0, y / max)) : 0;
+      scrollProgress.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
+    }
+  }
+  function scheduleScrollUi() {
+    if (!scrollRaf) scrollRaf = requestAnimationFrame(updateScrollUi);
+  }
+  if (btt || scrollProgress) {
+    window.addEventListener('scroll', scheduleScrollUi, { passive: true });
+    window.addEventListener('resize', scheduleScrollUi, { passive: true });
+    updateScrollUi();
+  }
+  if (btt) btt.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+  // Animated Filter Chip Sliding Pill init
+  initChipSlider(document.getElementById('storeChips'));
+  initChipSlider(document.getElementById('budgetChips'));
+  window.addEventListener('resize', refreshAllChipSliders, { passive: true });
+
+  // High-Discount Badge Shimmer (>= 50% off)
+  document.querySelectorAll('.badge-drop').forEach(badge => {
+    const m = (badge.textContent || '').match(/(\d{1,2})\s*%/);
+    let pct = m ? parseInt(m[1], 10) : 0;
+    if (!pct) {
+      const card = badge.closest('.card');
+      if (card) pct = parseInt(card.getAttribute('data-drop-pct') || '0', 10) || 0;
+    }
+    if (pct >= 50) badge.classList.add('shimmer');
+  });
+
+  // Progressive-Enhancement Staggered Scroll Reveals
+  if (!prefersReducedMotion && 'IntersectionObserver' in window) {
+    const revealEls = Array.from(document.querySelectorAll('.card, .bento-card, .gift-card, .festival-card, .combo-card, .gallery-tile'));
+    if (revealEls.length) {
+      document.documentElement.classList.add('reveal-init');
+      const revealBatch = el => {
+        el.classList.add('in-view');
+        const delay = parseInt(el.getAttribute('data-rv-delay') || '0', 10) || 0;
+        if (delay > 0) el.style.transitionDelay = delay + 'ms';
+        setTimeout(() => {
+          el.style.transitionDelay = '';
+          el.removeAttribute('data-rv-delay');
+        }, delay + 460);
+      };
+      const vh = window.innerHeight || 800;
+      let initIdx = 0;
+      const toObserve = [];
+      revealEls.forEach(el => {
+        el.classList.add('reveal');
+        const r = el.getBoundingClientRect();
+        if (r.top < vh * 0.96 && r.bottom > 0) {
+          el.setAttribute('data-rv-delay', String(Math.min(initIdx, 6) * 45));
+          initIdx++;
+          requestAnimationFrame(() => revealBatch(el));
+        } else {
+          toObserve.push(el);
+        }
+      });
+      if (toObserve.length) {
+        const io = new IntersectionObserver(entries => {
+          let batchIdx = 0;
+          entries.forEach(entry => {
+            if (!entry.isIntersecting) return;
+            const target = entry.target;
+            target.setAttribute('data-rv-delay', String(Math.min(batchIdx, 6) * 45));
+            batchIdx++;
+            revealBatch(target);
+            io.unobserve(target);
+          });
+        }, { threshold: 0.05, rootMargin: '0px 0px -20px 0px' });
+        toObserve.forEach(el => io.observe(el));
+      }
+    }
+  }
+
+  // 3D Foil Tilt & Specular Glare (desktop hover + fine pointer only)
+  if (canHoverTilt && !prefersReducedMotion) {
+    document.querySelectorAll('.card, .spotlight').forEach(el => {
+      el.classList.add('tilt-ready');
+      let glare = el.querySelector(':scope > .tilt-glare');
+      if (!glare) {
+        glare = document.createElement('span');
+        glare.className = 'tilt-glare';
+        glare.setAttribute('aria-hidden', 'true');
+        el.appendChild(glare);
+      }
+      let tiltRaf = 0;
+      let lastX = 0;
+      let lastY = 0;
+      function applyTilt() {
+        tiltRaf = 0;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const px = Math.min(1, Math.max(0, (lastX - r.left) / r.width));
+        const py = Math.min(1, Math.max(0, (lastY - r.top) / r.height));
+        const ry = (px - 0.5) * 8;
+        const rx = (0.5 - py) * 8;
+        el.style.setProperty('--glare-x', (px * 100).toFixed(1) + '%');
+        el.style.setProperty('--glare-y', (py * 100).toFixed(1) + '%');
+        el.style.transform = 'perspective(900px) rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg) translateZ(0)';
+      }
+      el.addEventListener('pointermove', ev => {
+        if (prefersReducedMotion || ev.pointerType === 'touch') return;
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+        el.classList.add('is-tilting');
+        if (!tiltRaf) tiltRaf = requestAnimationFrame(applyTilt);
+      }, { passive: true });
+      function resetTilt() {
+        if (tiltRaf) { cancelAnimationFrame(tiltRaf); tiltRaf = 0; }
+        el.classList.remove('is-tilting');
+        el.style.transform = '';
+      }
+      el.addEventListener('pointerleave', resetTilt, { passive: true });
+      el.addEventListener('pointercancel', resetTilt, { passive: true });
+    });
+  }
+
+  // Ambient Motion Backdrop Canvas (zero video bytes)
+  const ambientControllers = [];
+  function createAmbientCanvas(canvas) {
+    const ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx) return null;
+    const theme = (canvas.getAttribute('data-ambient') || 'hero').toLowerCase();
+    let w = 0;
+    let h = 0;
+    let particles = [];
+    let rafId = 0;
+    let inView = true;
+
+    function targetCount() {
+      return (window.innerWidth || 1024) < 768 ? 16 : 26;
+    }
+    function makeParticle(randomY) {
+      const rand = () => Math.random();
+      if (theme === 'festival') {
+        const warm = rand() > 0.35;
+        return {
+          x: rand() * w,
+          y: randomY ? rand() * h : h + 10,
+          r: 1.8 + rand() * 3.2,
+          vx: (rand() - 0.5) * 0.25,
+          vy: -(0.22 + rand() * 0.42),
+          a: 0.22 + rand() * 0.42,
+          phase: rand() * Math.PI * 2,
+          color: warm ? '245,158,11' : '252,211,77'
+        };
+      }
+      if (theme === 'combo') {
+        const em = rand() > 0.48;
+        return {
+          x: rand() * w,
+          y: rand() * h,
+          r: 22 + rand() * 38,
+          vx: (rand() - 0.5) * 0.18,
+          vy: (rand() - 0.5) * 0.16,
+          a: 0.06 + rand() * 0.09,
+          phase: rand() * Math.PI * 2,
+          color: em ? '16,185,129' : '99,102,241'
+        };
+      }
+      // hero / gallery: drifting soft indigo/violet bokeh petals
+      const indigo = rand() > 0.45;
+      return {
+        x: rand() * w,
+        y: rand() * h,
+        r: 3.5 + rand() * 7.5,
+        vx: 0.08 + rand() * 0.22,
+        vy: -0.06 + rand() * 0.18,
+        a: 0.10 + rand() * 0.22,
+        angle: rand() * Math.PI * 2,
+        spin: (rand() - 0.5) * 0.012,
+        phase: rand() * Math.PI * 2,
+        color: indigo ? '99,102,241' : '139,92,246'
+      };
+    }
+    function resize() {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = Math.max(1, parent.clientWidth || 1);
+      h = Math.max(1, parent.clientHeight || 1);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const count = targetCount();
+      if (particles.length !== count) {
+        particles = [];
+        for (let i = 0; i < count; i++) particles.push(makeParticle(true));
+      }
+      if (prefersReducedMotion) drawFrame(false);
+    }
+    function drawFrame(step) {
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (step) {
+          p.phase += 0.016;
+          p.x += p.vx + (theme === 'festival' ? Math.sin(p.phase) * 0.18 : 0);
+          p.y += p.vy;
+          if (theme === 'festival') {
+            if (p.y < -12 || p.x < -16 || p.x > w + 16) particles[i] = makeParticle(false);
+          } else if (theme === 'combo') {
+            if (p.x < -p.r) p.x = w + p.r;
+            if (p.x > w + p.r) p.x = -p.r;
+            if (p.y < -p.r) p.y = h + p.r;
+            if (p.y > h + p.r) p.y = -p.r;
+          } else {
+            p.angle += p.spin;
+            if (p.x > w + 18) p.x = -18;
+            if (p.y < -18) p.y = h + 18;
+            if (p.y > h + 18) p.y = -18;
+          }
+        }
+        const alpha = p.a * (0.78 + 0.22 * Math.sin(p.phase));
+        if (theme === 'combo') {
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+          g.addColorStop(0, 'rgba(' + p.color + ',' + alpha.toFixed(3) + ')');
+          g.addColorStop(1, 'rgba(' + p.color + ',0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (theme === 'festival') {
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.6);
+          g.addColorStop(0, 'rgba(' + p.color + ',' + alpha.toFixed(3) + ')');
+          g.addColorStop(1, 'rgba(' + p.color + ',0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+          ctx.fillStyle = 'rgba(' + p.color + ',' + alpha.toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r * 1.15, p.r * 0.62, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+    function loop() {
+      rafId = 0;
+      if (prefersReducedMotion || document.hidden || !inView) return;
+      drawFrame(true);
+      rafId = requestAnimationFrame(loop);
+    }
+    function syncRun() {
+      if (prefersReducedMotion || document.hidden || !inView) {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        if (prefersReducedMotion) drawFrame(false);
+      } else if (!rafId) {
+        rafId = requestAnimationFrame(loop);
+      }
+    }
+    if ('IntersectionObserver' in window) {
+      const obs = new IntersectionObserver(entries => {
+        entries.forEach(en => { inView = en.isIntersecting; });
+        syncRun();
+      }, { threshold: 0.01 });
+      obs.observe(canvas);
+    }
+    resize();
+    syncRun();
+    return { resize, syncRun };
+  }
+  document.querySelectorAll('canvas.ambient-canvas[data-ambient]').forEach(cv => {
+    const ctrl = createAmbientCanvas(cv);
+    if (ctrl) ambientControllers.push(ctrl);
+  });
+  if (ambientControllers.length) {
+    document.addEventListener('visibilitychange', () => ambientControllers.forEach(c => c.syncRun()));
+    window.addEventListener('resize', () => ambientControllers.forEach(c => c.resize()), { passive: true });
+  }
+  if (reducedMotionMq && typeof reducedMotionMq.addEventListener === 'function') {
+    reducedMotionMq.addEventListener('change', ev => {
+      prefersReducedMotion = Boolean(ev.matches);
+      if (prefersReducedMotion) {
+        kbEnabled = false;
+        document.documentElement.classList.remove('reveal-init');
+      }
+      syncKenBurns();
+      ambientControllers.forEach(c => c.syncRun());
+    });
   }
 })();
