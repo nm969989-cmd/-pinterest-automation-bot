@@ -341,16 +341,43 @@ function scheduleD1Event(context, evt) {
   }
 }
 
-function scheduleRenderPing(context, code, merchant, src, country) {
-  let pingUrl =
-    RENDER_BASE +
-    encodeURIComponent(code) +
-    "?m=" +
-    encodeURIComponent(merchant) +
-    "&ping=1&src=" +
-    encodeURIComponent(src);
-  if (country) pingUrl += "&cc=" + encodeURIComponent(country);
-  const pingTask = fetch(pingUrl, { method: "GET", redirect: "manual" }).catch(() => {});
+function scheduleRenderPing(context, code, merchant, src, country, isBot) {
+  if (isBot) return;
+  const reqHeaders = (context && context.request && context.request.headers) || null;
+  const ua = reqHeaders ? String(reqHeaders.get("User-Agent") || "").slice(0, 300) : "";
+  const refRaw = reqHeaders ? String(reqHeaders.get("Referer") || "") : "";
+  const ip = reqHeaders ? String(reqHeaders.get("CF-Connecting-IP") || "") : "";
+  let refHost = "";
+  if (refRaw) {
+    try {
+      refHost = new URL(refRaw).hostname.slice(0, 64);
+    } catch (_) {
+      refHost = "";
+    }
+  }
+  const pingTask = (async () => {
+    try {
+      let pingUrl =
+        RENDER_BASE +
+        encodeURIComponent(code) +
+        "?m=" +
+        encodeURIComponent(merchant) +
+        "&ping=1&src=" +
+        encodeURIComponent(src);
+      if (country) pingUrl += "&cc=" + encodeURIComponent(country);
+      if (refHost) pingUrl += "&ref=" + encodeURIComponent(refHost);
+      const vk = await makeVisitorKey(ip);
+      if (vk) pingUrl += "&vk=" + encodeURIComponent(vk);
+      const headers = {};
+      if (ua) {
+        headers["User-Agent"] = ua;
+        headers["X-Visitor-UA"] = ua;
+      }
+      await fetch(pingUrl, { method: "GET", redirect: "manual", headers });
+    } catch (_) {
+      // Non-fatal: never block edge redirects
+    }
+  })();
   if (typeof context.waitUntil === "function") {
     context.waitUntil(pingTask);
   }
@@ -405,7 +432,7 @@ async function handleRedirect(context, isHead) {
       const fallbackUrl = safeStaticUrl || (RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || ""));
       if (!isHead && code) {
         const fbMerchant = safeStaticUrl ? fallbackStatic.m : partnerEntry.m;
-        scheduleRenderPing(context, code, fbMerchant, src, country);
+        scheduleRenderPing(context, code, fbMerchant, src, country, isBot);
         if (!isBot) {
           scheduleD1Event(context, {
             event_type: "redirect_click",
@@ -423,7 +450,7 @@ async function handleRedirect(context, isHead) {
       return new Response(null, { status: 302, headers });
     }
     if (!isHead && code) {
-      scheduleRenderPing(context, code, partnerEntry.m, src, country);
+      scheduleRenderPing(context, code, partnerEntry.m, src, country, isBot);
       if (!isBot) {
         scheduleD1Event(context, {
           event_type: "redirect_click",
@@ -445,7 +472,7 @@ async function handleRedirect(context, isHead) {
   const kvEntry = await lookupKvRoute(context.env, code);
   if (kvEntry && (!requestedMerchant || requestedMerchant === kvEntry.m)) {
     if (!isHead) {
-      scheduleRenderPing(context, code, kvEntry.m || "custom", src, country);
+      scheduleRenderPing(context, code, kvEntry.m || "custom", src, country, isBot);
       if (!isBot) {
         scheduleD1Event(context, {
           event_type: "redirect_click",
@@ -495,7 +522,7 @@ async function handleRedirect(context, isHead) {
 
   // Non-blocking analytics & Telegram click alert ping to Render (skip on HEAD to avoid duplicate counts)
   if (!isHead) {
-    scheduleRenderPing(context, code, staticEntry.m, src, country);
+    scheduleRenderPing(context, code, staticEntry.m, src, country, isBot);
     if (!isBot) {
       scheduleD1Event(context, {
         event_type: "redirect_click",

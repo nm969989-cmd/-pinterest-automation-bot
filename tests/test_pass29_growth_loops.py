@@ -36,6 +36,7 @@ def _import_with_stubs(module_name: str):
         fake_req = types.ModuleType("requests")
         fake_req.get = lambda *a, **k: None
         fake_req.post = lambda *a, **k: None
+        fake_req.head = lambda *a, **k: None
         sys.modules["requests"] = fake_req
     if "config" not in sys.modules:
         fake_cfg = types.ModuleType("config")
@@ -304,6 +305,61 @@ class TestPass29SiteTop5AndWiring(unittest.TestCase):
 
         al = (ROOT / "automation_loops.py").read_text(encoding="utf-8")
         self.assertIn("fetch_d1_delta", al)
+
+    def test_click_tracking_and_image_cleaner_fixes(self):
+        # 1. Edge redirect forwards visitor UA, vk, ref, and skips bots
+        fn_js = (ROOT / "functions" / "r" / "[code].js").read_text(encoding="utf-8")
+        self.assertIn("X-Visitor-UA", fn_js)
+        self.assertIn("if (isBot) return;", fn_js)
+        self.assertIn("&vk=", fn_js)
+        self.assertIn("&ref=", fn_js)
+
+        # 2. keep_alive handles X-Visitor-UA, cc, ref, vk, and confirms 404/410 before clearing
+        ka_txt = (ROOT / "keep_alive.py").read_text(encoding="utf-8")
+        self.assertIn("def _confirm_image_is_gone(", ka_txt)
+        self.assertIn("X-Visitor-UA", ka_txt)
+        self.assertIn("LEGACY_IMAGE_BACKFILL", ka_txt)
+        self.assertIn("_confirm_image_is_gone(img_u)", ka_txt)
+
+        # 3. funnel_smoke & thumbnail_sweep match merchant-row and confirm 404/410
+        fs_txt = (ROOT / "instabox_worker" / "funnel_smoke.py").read_text(encoding="utf-8")
+        self.assertIn("a.merchant-row", fs_txt)
+        self.assertIn("_is_http_dead_image", fs_txt)
+        ts_txt = (ROOT / "instabox_worker" / "thumbnail_sweep.py").read_text(encoding="utf-8")
+        self.assertIn("_is_http_dead_image", ts_txt)
+
+        # 4. Behavioral check of keep_alive._confirm_image_is_gone (AST-extracted, no Flask dep)
+        import ast
+        import urllib.error
+
+        tree = ast.parse(ka_txt)
+        fn_node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_confirm_image_is_gone")
+        ns = {}
+        exec(compile(ast.Module(body=[fn_node], type_ignores=[]), "keep_alive.py", "exec"), ns)
+        confirm_gone = ns["_confirm_image_is_gone"]
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("https://ex/a.jpg", 404, "Not Found", {}, None)):
+            self.assertTrue(confirm_gone("https://ex/a.jpg"))
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("https://ex/a.jpg", 410, "Gone", {}, None)):
+            self.assertTrue(confirm_gone("https://ex/a.jpg"))
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("https://ex/a.jpg", 403, "Forbidden", {}, None)):
+            self.assertFalse(confirm_gone("https://ex/a.jpg"))
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("https://ex/a.jpg", 429, "Too Many Requests", {}, None)):
+            self.assertFalse(confirm_gone("https://ex/a.jpg"))
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timeout")):
+            self.assertFalse(confirm_gone("https://ex/a.jpg"))
+
+        # 5. Behavioral check of funnel_smoke._is_http_dead_image
+        fs = _import_with_stubs("instabox_worker.funnel_smoke")
+        fake_404 = mock.Mock(status_code=404)
+        fake_403 = mock.Mock(status_code=403)
+        fake_200 = mock.Mock(status_code=200)
+        with mock.patch.object(fs.requests, "head", return_value=fake_404):
+            self.assertTrue(fs._is_http_dead_image("https://ex/a.jpg"))
+        with mock.patch.object(fs.requests, "head", return_value=fake_403), \
+             mock.patch.object(fs.requests, "get", return_value=fake_200):
+            self.assertFalse(fs._is_http_dead_image("https://ex/a.jpg"))
+        with mock.patch.object(fs.requests, "head", side_effect=TimeoutError("timeout")):
+            self.assertFalse(fs._is_http_dead_image("https://ex/a.jpg"))
 
 
 if __name__ == "__main__":

@@ -137,6 +137,38 @@ def health():
     except Exception as e:
         return jsonify({"status": "ok", "error": str(e)}), 200
 
+def _confirm_image_is_gone(url: str, timeout: float = 4.0) -> bool:
+    """
+    Confirm an image URL is truly deleted (HTTP 404 or 410) before clearing DB image_url.
+    Returns False on 200, 403, 429, 5xx, timeouts, or invalid URLs so transient blocks
+    never wipe live product thumbnails.
+    """
+    target = (url or "").strip()
+    if not target.startswith(("http://", "https://")):
+        return False
+    import urllib.request
+    import urllib.error
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; AnimanoizingImageCheck/1.0)"}
+    for method in ("HEAD", "GET"):
+        req_headers = dict(headers)
+        if method == "GET":
+            req_headers["Range"] = "bytes=0-0"
+        try:
+            req = urllib.request.Request(target, headers=req_headers, method=method)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                code = getattr(resp, "status", 200)
+                return code in (404, 410)
+        except urllib.error.HTTPError as he:
+            if he.code in (404, 410):
+                return True
+            if method == "HEAD" and he.code in (403, 405):
+                continue
+            return False
+        except Exception:
+            return False
+    return False
+
+
 def get_visitor_country(req) -> str:
     """
     Extracts visitor country code from reverse proxy / CDN headers (Cloudflare, Render, etc.).
@@ -325,16 +357,25 @@ def redirect_link(code):
             return bridge_page(code)
 
     merchant   = explicit_merchant or 'amazon'
-    user_agent = request.headers.get('User-Agent', '')
+    raw_ua     = request.headers.get('User-Agent', '')
+    visitor_ua = (request.headers.get('X-Visitor-UA') or '').strip() if is_ping else ''
+    user_agent = visitor_ua or raw_ua
     referrer   = request.referrer or ''
-    country    = get_visitor_country(request)
+    if is_ping and not referrer:
+        ref_host = (request.args.get('ref') or '').strip()[:64]
+        if ref_host and '.' in ref_host and ' ' not in ref_host and '/' not in ref_host:
+            referrer = f"https://{ref_host}/"
+    cc_param = (request.args.get('cc') or '').strip().upper()[:2] if is_ping else ''
+    country = cc_param if (len(cc_param) == 2 and cc_param.isalpha() and cc_param not in ("XX", "T1")) else get_visitor_country(request)
     client_ip  = (
         request.headers.get("CF-Connecting-IP")
         or request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
         or request.remote_addr
         or ""
     )
-    is_flood = _is_ip_rate_limited(client_ip, code, window_seconds=60.0)
+    vk_param = (request.args.get("vk") or "").strip().lower()[:16] if is_ping else ""
+    rate_key = f"vk:{vk_param}" if (vk_param and all(ch in "0123456789abcdef" for ch in vk_param)) else client_ip
+    is_flood = _is_ip_rate_limited(rate_key, code, window_seconds=60.0)
 
     try:
         from database import record_link_click, count_clicks_today, get_tracked_link_data
@@ -740,6 +781,20 @@ def bridge_page(code):
         anime_name = "Anime"
         title = "Anime Merchandise"
         image_url = ""
+
+    if not (image_url or "").strip():
+        try:
+            from lowprice_catalog import LOW_PRICE_ITEMS, LEGACY_IMAGE_BACKFILL
+            _fallback_img = LEGACY_IMAGE_BACKFILL.get(code, "")
+            if not _fallback_img:
+                for _it in LOW_PRICE_ITEMS:
+                    if _it.get("code") == code and _it.get("image_url"):
+                        _fallback_img = str(_it["image_url"]).strip()
+                        break
+            if _fallback_img:
+                image_url = _fallback_img
+        except Exception:
+            pass
 
     if not target_amazon_url:
         from config import AMAZON_AFFILIATE_TAG
@@ -2945,13 +3000,27 @@ def api_sync_deals():
             created += 1
 
         if dead_codes:
+            confirmed_dead = []
             with _get_conn() as conn:
-                cur = conn.executemany(
-                    "UPDATE tracked_links SET image_url = '' WHERE code = ? AND image_url != ''",
-                    [(c,) for c in dead_codes],
-                )
-                conn.commit()
-                dead_images_cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+                for dc in dead_codes:
+                    row_img = conn.execute(
+                        "SELECT image_url FROM tracked_links WHERE code = ?",
+                        (dc,),
+                    ).fetchone()
+                    img_u = (row_img[0] or "").strip() if row_img else ""
+                    if not img_u:
+                        continue
+                    if _confirm_image_is_gone(img_u):
+                        confirmed_dead.append((dc,))
+                    else:
+                        logger.info(f"[SyncDeals] Keeping image_url for {dc} — HTTP check did not confirm 404/410")
+                if confirmed_dead:
+                    cur = conn.executemany(
+                        "UPDATE tracked_links SET image_url = '' WHERE code = ? AND image_url != ''",
+                        confirmed_dead,
+                    )
+                    conn.commit()
+                    dead_images_cleared = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
         # Optional metadata counters for weekly reporting + AniList trending anime cache
         trending_saved = 0

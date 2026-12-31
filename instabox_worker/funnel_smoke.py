@@ -30,6 +30,33 @@ def _get_base_url() -> str:
     ).strip().rstrip("/")
 
 
+def _is_http_dead_image(url: str, timeout: float = 4.0) -> bool:
+    """Return True ONLY when the image URL explicitly returns HTTP 404 or 410."""
+    target = (url or "").strip()
+    if not target.startswith(("http://", "https://")):
+        return False
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; AnimanoizingImageCheck/1.0)"}
+    try:
+        r = requests.head(target, headers=headers, allow_redirects=True, timeout=timeout)
+        if r.status_code in (404, 410):
+            return True
+        if r.status_code in (403, 405):
+            r2 = requests.get(
+                target,
+                headers={**headers, "Range": "bytes=0-0"},
+                allow_redirects=True,
+                timeout=timeout,
+                stream=True,
+            )
+            try:
+                return r2.status_code in (404, 410)
+            finally:
+                r2.close()
+        return False
+    except Exception:
+        return False
+
+
 def _pick_sample_code(base: str) -> str:
     explicit = (os.environ.get("SAMPLE_CODE") or "").strip().strip("/")
     if explicit:
@@ -97,10 +124,12 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
                         src: i.getAttribute('src') || '',
                         natW: i.naturalWidth || 0
                     }));
-                    const hasAmazon = !!document.querySelector('.btn-amazon, a[href*="?m=amazon"]');
+                    const hasAmazon = !!document.querySelector('.btn-amazon, a.merchant-row[href*="?m=amazon"], a[href*="?m=amazon"]');
                     const secondaryBtns = Array.from(
                         document.querySelectorAll(
-                            '.btn-aliexpress, .btn-shopee, .btn-earnkaro, .btn-grabcash, '
+                            'a.merchant-row[href*="?m="]:not([href*="?m=amazon"]), '
+                            + 'a.merchant-row[href*="&m="]:not([href*="m=amazon"]), '
+                            + '.btn-aliexpress, .btn-shopee, .btn-earnkaro, .btn-grabcash, '
                             + '.btn-cuelinks, .btn-extrape, .btn-impact, .btn-displate'
                         )
                     ).map(b => b.className || '');
@@ -134,7 +163,10 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
         warnings.append(f"thumbnail failed to load ({len(imgs)} img(s), naturalWidth=0)")
         sync_url = (os.environ.get("RENDER_SYNC_URL") or "").strip()
         sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
-        if sync_url and sync_token and code:
+        http_dead = any(_is_http_dead_image(i.get("src") or "") for i in imgs)
+        if not http_dead:
+            warnings.append("skipped heal queue — image HTTP check did not return 404/410")
+        elif sync_url and sync_token and code:
             try:
                 hr = requests.post(
                     sync_url,

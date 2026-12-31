@@ -20,6 +20,33 @@ DEALS_CODE_RE = re.compile(r"/r/([A-Za-z0-9_.-]+)")
 MAX_THUMB_SWEEP = max(1, min(40, int(os.environ.get("MAX_THUMB_SWEEP", "20"))))
 
 
+def _is_http_dead_image(url: str, timeout: float = 4.0) -> bool:
+    """Return True ONLY when the image URL explicitly returns HTTP 404 or 410."""
+    target = (url or "").strip()
+    if not target.startswith(("http://", "https://")):
+        return False
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; AnimanoizingImageCheck/1.0)"}
+    try:
+        r = requests.head(target, headers=headers, allow_redirects=True, timeout=timeout)
+        if r.status_code in (404, 410):
+            return True
+        if r.status_code in (403, 405):
+            r2 = requests.get(
+                target,
+                headers={**headers, "Range": "bytes=0-0"},
+                allow_redirects=True,
+                timeout=timeout,
+                stream=True,
+            )
+            try:
+                return r2.status_code in (404, 410)
+            finally:
+                r2.close()
+        return False
+    except Exception:
+        return False
+
+
 def _get_base_url() -> str:
     return (
         os.environ.get("RENDER_BASE_URL")
@@ -733,12 +760,16 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
                     checked += 1
                     imgs = page.evaluate(
                         """() => Array.from(document.querySelectorAll('img')).map(i => ({
+                            src: i.getAttribute('src') || '',
                             natW: i.naturalWidth || 0
                         }))"""
                     ) or []
                     if imgs and not any((i.get("natW") or 0) > 0 for i in imgs):
-                        broken.append(code)
-                        print(f"[BROKEN] {code} ({len(imgs)} img(s), naturalWidth=0)")
+                        if any(_is_http_dead_image(i.get("src") or "") for i in imgs):
+                            broken.append(code)
+                            print(f"[BROKEN] {code} ({len(imgs)} img(s), confirmed HTTP 404/410)")
+                        else:
+                            print(f"[WARN] {code} naturalWidth=0 in Chromium, HTTP not 404/410 — keeping image")
                 except Exception as exc:
                     print(f"[WARN] {code} check failed: {exc}")
             dead_asins, oos_asins = _check_amazon_404_asins(browser, base, limit=12)
