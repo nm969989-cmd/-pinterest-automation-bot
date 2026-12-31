@@ -2625,12 +2625,7 @@ def _page_shell(
         '<div class="sync-badge"><span class="sync-dot"></span>'
         'Curated Ad-Free Anime Deals for India · Updated Daily</div>'
     )
-    disclosure_bar_html = (
-        '<div class="disclosure-bar" role="note">'
-        '<span><strong>Affiliate Disclosure:</strong> As an Amazon Associate I earn from qualifying purchases.</span>'
-        '<span class="verified-pill">Prices verified 30 Dec 2026 — check live price at store.</span>'
-        '</div>'
-    )
+    disclosure_bar_html = ""
     tg_chan = os.environ.get("TELEGRAM_PUBLIC_CHANNEL_URL", "").strip()
     wa_chan = os.environ.get("WHATSAPP_CHANNEL_URL", "").strip()
     chan_btns = ""

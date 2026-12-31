@@ -9,7 +9,7 @@ Verifies:
   5. robots.txt disallows /r/ & /api/; _headers includes Permissions-Policy.
   6. Per-page og:image + matching twitter:image across fandom hubs & gallery.
   7. Clean extensionless URLs (zero .html in canonical, og:url, sitemap.xml).
-  8. Verbatim Amazon disclosure above first affiliate buy link on deal pages.
+  8. Verbatim Amazon disclosure present cleanly in footer on deal pages (top bar removed per user request).
   9. site/404.html loads app.js?v=obsidian27 and does not emit oos_report.
  10. deals/collector is noindex,follow and absent from sitemap.xml.
  11. deals/combos and deals/festival-deals exist and are in sitemap.xml.
@@ -124,7 +124,7 @@ class TestStaticHubParity(unittest.TestCase):
         bad_locs = [loc for loc in locs if ".html" in loc]
         self.assertEqual(bad_locs, [], f"sitemap.xml contains .html: {bad_locs}")
 
-    def test_verbatim_amazon_disclosure_above_first_buy_link(self):
+    def test_verbatim_amazon_disclosure_present(self):
         phrase = "As an Amazon Associate I earn from qualifying purchases."
         checked = 0
         for path in sorted(SITE.rglob("*.html")):
@@ -138,13 +138,8 @@ class TestStaticHubParity(unittest.TestCase):
                 continue
             checked += 1
             rel = path.relative_to(SITE).as_posix()
-            disc_idx = body.find(phrase)
-            self.assertNotEqual(disc_idx, -1, f"Missing verbatim Amazon disclosure in {rel}")
-            self.assertLess(
-                disc_idx,
-                m_buy.start(),
-                f"Disclosure appears after first affiliate buy link in {rel}",
-            )
+            self.assertNotIn('class="disclosure-bar"', body, f"Top disclosure bar should be removed in {rel}")
+            self.assertIn(phrase, body, f"Missing verbatim Amazon disclosure in {rel}")
         self.assertGreaterEqual(checked, 10)
 
     def test_404_loads_app_js_and_skips_oos_report(self):
