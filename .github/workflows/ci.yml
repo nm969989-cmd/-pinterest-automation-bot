@@ -51,14 +51,30 @@ jobs:
             crosspost_dispatcher.py \
             backlink_waterfall.py \
             instabox_bridge.py \
-            instabox_worker/thumbnail_sweep.py \
-            instabox_worker/image_auditor.py \
-            instabox_worker/unified_pipeline.py \
+            instabox_worker/ad_checker.py \
+            instabox_worker/anilist_sync.py \
+            instabox_worker/anomaly_scanner.py \
+            instabox_worker/backup_sync.py \
             instabox_worker/build_static_hub.py \
-            instabox_worker/r2_wallpaper_sync.py
+            instabox_worker/funnel_smoke.py \
+            instabox_worker/ia_matcher.py \
+            instabox_worker/image_auditor.py \
+            instabox_worker/in_fashion_finder.py \
+            instabox_worker/og_validator.py \
+            instabox_worker/product_matcher.py \
+            instabox_worker/r2_wallpaper_sync.py \
+            instabox_worker/redirect_guard.py \
+            instabox_worker/region_checker.py \
+            instabox_worker/restore_sync.py \
+            instabox_worker/scraper.py \
+            instabox_worker/tag_sweep.py \
+            instabox_worker/thumbnail_sweep.py \
+            instabox_worker/title_cleaner.py \
+            instabox_worker/unified_pipeline.py
 
       - name: Check JS syntax (edge functions + site scripts)
         run: |
+          node --input-type=module --check < "functions/_shared/edge_utils.js"
           node --input-type=module --check < "functions/r/[code].js"
           node --input-type=module --check < "functions/api/event.js"
           node --check "site/app.js"
@@ -66,14 +82,15 @@ jobs:
 
       - name: Run stdlib unit test suites
         run: |
-          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch tests.test_pass29_growth_loops -v
+          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch tests.test_pass29_growth_loops tests.test_pass30_audit_fixes -v
 
-      - name: Verify catalog and edge route parity
+      - name: Verify catalog, edge route, and event contract parity
         run: |
           python - <<'PY'
           import re
           from pathlib import Path
           from lowprice_catalog import LOW_PRICE_ITEMS, EXCLUDED_LEGACY_CODES
+          from catalog_policy import ALLOWED_SITE_EVENT_TYPES
 
           cat_codes = {str(x["code"]) for x in LOW_PRICE_ITEMS}
           assert cat_codes.isdisjoint(EXCLUDED_LEGACY_CODES), "Catalog contains excluded legacy codes"
@@ -93,5 +110,12 @@ jobs:
           assert len(urls) == len(route_codes), f"Expected {len(route_codes)} URLs, found {len(urls)}"
           bad_tags = [u for u in urls if "tag=animeasthet06-21" not in u]
           assert not bad_tags, f"Edge URLs missing tag=animeasthet06-21: {bad_tags}"
-          print(f"Parity OK: {len(route_codes)}/{len(cat_codes)} routes verified with tag=animeasthet06-21")
+
+          edge_utils = Path("functions/_shared/edge_utils.js").read_text(encoding="utf-8")
+          m_ev = re.search(r"ALLOWED_EVENTS\s*=\s*new Set\(\[(.*?)\]\)", edge_utils, flags=re.S)
+          assert m_ev, "Missing ALLOWED_EVENTS in functions/_shared/edge_utils.js"
+          js_events = set(re.findall(r'"([^"]+)"', m_ev.group(1)))
+          py_events = set(ALLOWED_SITE_EVENT_TYPES)
+          assert js_events == py_events, f"Event parity mismatch: js={sorted(js_events)} py={sorted(py_events)}"
+          print(f"Parity OK: {len(route_codes)}/{len(cat_codes)} routes + {len(js_events)}/{len(py_events)} event types verified")
           PY

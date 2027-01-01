@@ -270,11 +270,12 @@ class TestPass29SiteTop5AndWiring(unittest.TestCase):
         small_spec = bsh.build_top5_seo_spec([{"code": "dp_A", "title": "A", "price_inr": 499}, {"code": "dp_B", "title": "B", "price_inr": 599}])
         self.assertTrue(small_spec["noindex"])
 
-        top5_path = SITE / "deals" / "weekly-top-5" / "index.html"
-        self.assertTrue(top5_path.is_file(), "Missing site/deals/weekly-top-5/index.html")
+        top5_path = SITE / "deals" / "weekly-top-5.html"
+        self.assertTrue(top5_path.is_file(), "Missing flat site/deals/weekly-top-5.html")
+        self.assertFalse((SITE / "deals" / "weekly-top-5" / "index.html").exists(), "Legacy directory weekly-top-5/index.html should be removed")
         txt = top5_path.read_text(encoding="utf-8")
         self.assertNotIn('class="disclosure-bar"', txt)
-        self.assertIn("obsidian29", txt)
+        self.assertRegex(txt, r"obsidian(?:29|3[0-9]|[4-9]\d)")
         self.assertIn("ItemList", txt)
         self.assertIn("FAQPage", txt)
         self.assertEqual(len(re.findall(r'fetchpriority="high"', txt)), 1)

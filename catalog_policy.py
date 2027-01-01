@@ -18,7 +18,7 @@ import os
 import re
 import urllib.parse
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 TAG_IN = "animeasthet06-21"
 TAG_US = "animeasthet-20"
@@ -88,6 +88,94 @@ TRUSTED_REDIRECT_HOSTS: frozenset[str] = frozenset({
 _DP_CODE_RE = re.compile(r"^dp_[A-Z0-9]{10}$")
 _ROUTE_CODE_RE = re.compile(r"^[a-zA-Z0-9_-]{3,40}$")
 _KV_KEY_RE = re.compile(r"^(?:__(?:partner|store):[a-z0-9_-]{2,32}|[a-zA-Z0-9_-]{3,40})$")
+_TEE_WORD_RE = re.compile(r"\btee(?:s)?\b")
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+# Canonical anonymous site event allowlist (matches Cloudflare D1 functions/_shared/edge_utils.js).
+ALLOWED_SITE_EVENT_TYPES: tuple[str, ...] = (
+    "pageview",
+    "search",
+    "zero_search",
+    "buy_click",
+    "oos_report",
+    "page_not_found",
+    "redirect_click",
+)
+
+_STORE_KEY_ALIASES: dict[str, str] = {
+    "amazon": "amazon",
+    "amazon_in": "amazon_in",
+    "amazonin": "amazon_in",
+    "amzn_in": "amazon_in",
+    "amazon_us": "amazon_us",
+    "amazonus": "amazon_us",
+    "amazon_com": "amazon_us",
+    "amzn_us": "amazon_us",
+    "amazon_de": "amazon_de",
+    "amzn_de": "amazon_de",
+    "amazon_uk": "amazon_uk",
+    "amazon_co_uk": "amazon_uk",
+    "amzn_uk": "amazon_uk",
+    "amazon_ca": "amazon_ca",
+    "amzn_ca": "amazon_ca",
+    "amazon_jp": "amazon_jp",
+    "amazon_co_jp": "amazon_jp",
+    "amzn_jp": "amazon_jp",
+    "flipkart": "flipkart",
+    "flipkart_com": "flipkart",
+    "fktr_in": "flipkart",
+    "ajio": "ajio",
+    "ajio_com": "ajio",
+    "myntra": "myntra",
+    "myntra_com": "myntra",
+    "bewakoof": "bewakoof",
+    "bewakoof_com": "bewakoof",
+    "thesouledstore": "thesouledstore",
+    "thesouledstore_com": "thesouledstore",
+    "displate": "displate",
+    "displate_com": "displate",
+    "grabcash": "grabcash",
+    "grabcash_in": "grabcash",
+    "grbcsh_in": "grabcash",
+    "earnkaro": "earnkaro",
+    "earnkaro_com": "earnkaro",
+    "extrape": "extrape",
+    "cuelinks": "cuelinks",
+}
+
+
+@runtime_checkable
+class MetadataStore(Protocol):
+    """Shared key-value metadata persistence protocol (used by loop_runner & edge_sync)."""
+
+    def get(self, key: str, default: str = "") -> str: ...
+    def set(self, key: str, value: str) -> None: ...
+
+
+def validate_site_event_type(event_type: str) -> bool:
+    """Return True if event_type is in ALLOWED_SITE_EVENT_TYPES."""
+    if not isinstance(event_type, str):
+        return False
+    return event_type.strip().lower() in ALLOWED_SITE_EVENT_TYPES
+
+
+def canonical_store_key(name: str) -> str:
+    """Normalize store/merchant names (e.g. 'Amazon IN', 'amazon.in', 'amazon_in' -> 'amazon_in')."""
+    raw = str(name or "").strip().lower()
+    if not raw:
+        return ""
+    slug = _NON_ALNUM_RE.sub("_", raw).strip("_")
+    if not slug:
+        return ""
+    if slug.startswith("www_"):
+        slug = slug[4:]
+    return _STORE_KEY_ALIASES.get(slug, slug)
+
+
+def is_amazon_merchant(merchant: str) -> bool:
+    """Return True if merchant refers to an Amazon storefront."""
+    key = canonical_store_key(merchant)
+    return key == "amazon" or key.startswith("amazon_") or key.startswith("amzn")
 
 CATEGORY_FALLBACK_PATHS: dict[str, str] = {
     "hoodies": "/deals/hoodies",
@@ -228,7 +316,7 @@ def infer_merch_category(title: str) -> str:
         return "wall-stickers"
     if any(k in t for k in ("framed", "wall art", "wall painting", "painting", "canvas", "poster")):
         return "wall-paint"
-    if any(k in t for k in ("t-shirt", "tshirt", "tee", "dress", "cosplay", "cloak", "kimono", "shirt")):
+    if any(k in t for k in ("t-shirt", "tshirt", "dress", "cosplay", "cloak", "kimono", "shirt")) or _TEE_WORD_RE.search(t):
         return "dresses"
     return "under-999"
 
@@ -589,8 +677,7 @@ def _format_inr_label(val: float) -> str:
 
 
 def _is_amazon_store(name: str) -> bool:
-    low = str(name or "").strip().lower()
-    return "amazon" in low or low in ("amzn", "amzn_in", "amzn_us", "amzn_de")
+    return is_amazon_merchant(name)
 
 
 def bucket_sparkline(
@@ -716,7 +803,9 @@ def evaluate_cross_store_gap(
         store_label = str(raw_store).strip()
         if not store_label:
             continue
-        store_key = store_label.lower()
+        store_key = canonical_store_key(store_label)
+        if not store_key:
+            continue
         price_inr = to_inr(snap.get("price"), snap.get("currency") or "INR")
         if price_inr is None:
             continue

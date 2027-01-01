@@ -2403,8 +2403,7 @@ def _render_card(item: dict, render_base: str, nav_prefix: str = "", site_base: 
     thumb_cls = "thumb thumb-studio" if is_studio else "thumb thumb-dark"
     if safe_img:
         img_el = (
-            f'<img src="{safe_img}" alt="{safe_title}" loading="lazy" '
-            f'onerror="this.parentElement.classList.remove(\'thumb-pedestal\');this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';">'
+            f'<img src="{safe_img}" alt="{safe_title}" loading="lazy" decoding="async">'
             + _monogram_html(anime, cat, hidden=True)
         )
         thumb_inner = f'<div class="thumb-pedestal">{img_el}</div>' if is_studio else img_el
@@ -2625,9 +2624,17 @@ def _page_shell(
         f'<a href="/gallery/"{_cls("gallery")}>Gallery</a>'
     )
     mobile_nav_items = (
-        nav_items
+        f'<a href="/"{_cls("home")}>Home</a>'
+        f'<a href="/deals/weekly-top-5"{_cls("weekly-top-5")}>Weekly Top 5</a>'
+        f'<a href="/deals/under-999"{_cls("under-999")}>Under ₹999</a>'
+        f'<a href="/deals/hoodies"{_cls("hoodies")}>Hoodies</a>'
+        f'<a href="/deals/dresses"{_cls("dresses")}>Dresses</a>'
+        f'<a href="/deals/keychains"{_cls("keychains")}>Keychains</a>'
+        f'<a href="/deals/wall-stickers"{_cls("wall-stickers")}>Wall Stickers</a>'
+        f'<a href="/deals/desk-setup"{_cls("desk-setup")}>Desk Setup</a>'
         + f'<a href="/deals/combos"{_cls("combos")}>Combos</a>'
         + f'<a href="/deals/festival-deals"{_cls("festival-deals")}>Festival Deals</a>'
+        + f'<a href="/gallery/"{_cls("gallery")}>Gallery</a>'
         + f'<a href="/deals/wall-paint"{_cls("wall-paint")}>Wall Paint</a>'
         + f'<a href="/deals/"{_cls("deals")}>All Deals</a>'
         + '<a href="/privacy/">Privacy</a>'
@@ -2711,6 +2718,7 @@ def _page_shell(
   <footer>
     <div class="wrap">
       <div class="seo-strip">
+        <a href="/deals/weekly-top-5">Weekly Top 5</a>
         <a href="/deals/hoodies">Anime Hoodies</a>
         <a href="/deals/dresses">Anime Dresses &amp; Tees</a>
         <a href="/deals/keychains">Anime Keychains</a>
@@ -2731,7 +2739,7 @@ def _page_shell(
         <a href="/gallery/">4K Anime Gallery</a>
       </div>
       {sync_badge_html}
-      <p>As an Amazon Associate I earn from qualifying purchases. Prices verified 30 Dec 2026 — check live price at store.</p>
+      <p>As an Amazon Associate I earn from qualifying purchases. Prices verified {_html.escape(updated_label) if updated_label else "30 Dec 2026"} — check live price at store.</p>
       <p>
         <a href="/">Home</a>
         <a href="/deals/">All Deals</a>
@@ -2745,7 +2753,7 @@ def _page_shell(
   <div id="dealModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal">
       <button id="modalClose" class="modal-close" type="button" aria-label="Close preview">✕</button>
-      <div class="modal-media"><img id="modalImg" src="{transparent_gif}" alt="Selected deal preview" width="400" height="300"></div>
+      <div id="modalMedia" class="modal-media"><img id="modalImg" src="{transparent_gif}" alt="Selected deal preview" width="400" height="300"></div>
       <div class="modal-body">
         <div class="card-meta"><span id="modalSeries" class="anime-tag"></span><span id="modalCat" class="stat-pill" style="padding:3px 8px;font-size:0.7rem;"></span></div>
         <h3 id="modalTitle" class="modal-title"></h3>
@@ -2808,7 +2816,7 @@ def _page_shell(
     </aside>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian29'}" defer></script>
+  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian30'}" defer></script>
 {cf_beacon_tag}</body>
 </html>
 """
@@ -2953,14 +2961,14 @@ def _series_pills_html() -> str:
 
 def _gift_finder_html(prefix: str = "") -> str:
     return (
-        f'<div class="gift-finder">'
-        f'<a class="gift-card" href="{prefix}deals/stickers-under-299.html">'
-        f'<strong>Gifts Under ₹299</strong><span>Vinyl decals &amp; pocket-friendly anime stickers →</span></a>'
-        f'<a class="gift-card" href="{prefix}deals/gifts-under-500.html">'
-        f'<strong>College Room Decor Under ₹499</strong><span>Wall art, collage kits &amp; gifts →</span></a>'
-        f'<a class="gift-card" href="{prefix}deals/hoodies.html">'
-        f'<strong>Winter Hoodies Under ₹999</strong><span>100% cotton anime streetwear →</span></a>'
-        f'</div>'
+        '<div class="gift-finder">'
+        '<a class="gift-card" href="/deals/stickers-under-299">'
+        '<strong>Gifts Under ₹299</strong><span>Vinyl decals &amp; pocket-friendly anime stickers →</span></a>'
+        '<a class="gift-card" href="/deals/gifts-under-500">'
+        '<strong>College Room Decor Under ₹499</strong><span>Wall art, collage kits &amp; gifts →</span></a>'
+        '<a class="gift-card" href="/deals/hoodies">'
+        '<strong>Winter Hoodies Under ₹999</strong><span>100% cotton anime streetwear →</span></a>'
+        '</div>'
     )
 
 
@@ -2969,7 +2977,7 @@ def build_top5_seo_spec(
     click_map: dict | None = None,
     render_base: str = DEFAULT_BASE,
     site_base: str = DEFAULT_SITE_BASE,
-    css_ver: str = "obsidian29",
+    css_ver: str = "obsidian30",
     updated_label: str = "",
     deals_count: int = 0,
     gallery_count: int = 0,
@@ -3056,24 +3064,108 @@ def build_top5_seo_spec(
     card_blocks = []
     for idx, it in enumerate(ranked, 1):
         code = str(it.get("code") or "").strip()
+        enc_code = urllib.parse.quote(code, safe="")
+        href = f"/r/{enc_code}"
         safe_code = _html.escape(code, quote=True)
-        # Reuse canonical _render_card; promote ONLY #1 hero <img> to fetchpriority="high" (no loading="lazy").
-        card_html = _render_card(it, r_base, nav_prefix="/", site_base=s_base)
-        card_html = card_html.replace("<img ", '<img width="400" height="300" ', 1)
+        safe_href = _html.escape(href, quote=True)
+        raw_anime = str(it.get("anime_name") or it.get("anime") or "Anime").strip()
+        title = str(it.get("title") or "Curated Anime Collectible").strip()
+        anime = _infer_series_name(raw_anime, title)
+        safe_anime = _html.escape(anime, quote=True)
+        safe_title = _html.escape(title, quote=True)
+        cat = str(it.get("category") or "").strip().lower() or _classify_category(title)
+        if cat not in CATEGORY_ICONS:
+            cat = _classify_category(title)
+        img = str(it.get("image_url") or "").strip()
+        has_img = img.startswith(("http://", "https://"))
+        safe_img = _html.escape(img if has_img else "", quote=True)
+        is_studio = has_img and _is_amazon_cutout(img)
+        badge, is_drop_flag = _badge_html(it)
+        inr_val = _effective_inr_price(it)
+        inr_attr = f"{inr_val:.0f}" if inr_val > 0 else "0"
+        raw_price = it.get("last_price")
+        price_num = ""
+        try:
+            p_val = float(raw_price) if raw_price is not None else 0.0
+            if p_val > 0:
+                price_num = f"{p_val:.2f}"
+        except (TypeError, ValueError):
+            price_num = ""
+        price_cur = _html.escape(str(it.get("price_currency") or "INR").strip().upper(), quote=True)
+        price_str = _html.escape(_format_price(it), quote=True)
+        price_html, mrp_attr, save_inr_attr, save_pct_val = _price_block_html(it, price_str, price_num, price_cur, spotlight=False)
+        try:
+            drop_pct_val = int(round(float(it.get("drop_pct") or 0)))
+        except (TypeError, ValueError):
+            drop_pct_val = 0
+        if save_pct_val > drop_pct_val:
+            drop_pct_val = save_pct_val
+        fk_url = str(it.get("earnkaro_url") or "").strip()
+        gc_url = str(it.get("grabcash_url") or "").strip()
+        resolved_fk = fk_url if fk_url.startswith(("http://", "https://")) else ("https://fktr.in/9VWVvVb" if cat in ("hoodies", "dresses") else "")
+        resolved_gc = gc_url if gc_url.startswith(("http://", "https://")) else ("https://grbcsh.in/f3louxs" if cat == "dresses" else "")
+        stores_list = ["amazon"]
+        partner_parts = []
+        if resolved_fk:
+            stores_list.append("flipkart")
+            partner_parts.append(f'<a class="ek-link" href="{_html.escape(resolved_fk, quote=True)}" target="_blank" rel="sponsored noopener noreferrer">Flipkart ↗</a>')
+        if resolved_gc:
+            stores_list.append("ajio")
+            partner_parts.append(f'<a class="gc-link" href="{_html.escape(resolved_gc, quote=True)}" target="_blank" rel="sponsored noopener noreferrer">AJIO Tees ↗</a>')
+        stores_attr = ",".join(stores_list)
+        partner_html = f'<div class="partner-links">{"".join(partner_parts)}</div>' if partner_parts else ""
+        fact_badge = _extract_micro_badge(title)
+        fact_html = (
+            f'<span class="fact-pill">{_html.escape(fact_badge)}</span>'
+            if fact_badge and fact_badge != "Curated Pick" else ""
+        )
+        rating_html = ""
+        try:
+            r_val = float(it.get("rating") or 0)
+            rc_val = int(it.get("rating_count") or 0)
+            if r_val > 0:
+                r_cnt = f" ({rc_val})" if rc_val > 0 else ""
+                rating_html = f'<span class="rating-pill">★ {r_val:.1f}{r_cnt}</span>'
+        except (TypeError, ValueError):
+            pass
         if idx == 1:
-            card_html = card_html.replace('loading="lazy"', 'loading="eager" fetchpriority="high" decoding="async"', 1)
+            img_load = 'loading="eager" fetchpriority="high" decoding="async"'
         elif idx == 2:
-            card_html = card_html.replace('loading="lazy"', 'loading="eager" decoding="async"', 1)
+            img_load = 'loading="eager" decoding="async"'
+        else:
+            img_load = 'loading="lazy" decoding="async"'
+        media_img = (
+            f'<img src="{safe_img}" alt="{safe_title}" width="400" height="300" {img_load}>'
+            if has_img else _monogram_html(anime, cat, hidden=False)
+        )
+        top5_price_html = price_html.replace('class="price"', 'class="price top5-price"', 1)
+        if '<div class="price-row">' in top5_price_html:
+            top5_price_html = top5_price_html.replace('<div class="price-row">', "", 1)
+            if top5_price_html.endswith("</div>"):
+                top5_price_html = top5_price_html[:-6]
         card_blocks.append(
-            f'<div class="top5-card" data-rank="{idx}" data-code="{safe_code}">'
+            f'<article class="top5-card" data-rank="{idx}" data-code="{safe_code}" data-cat="{cat}" data-stores="{stores_attr}" '
+            f'data-drop="{"1" if is_drop_flag else "0"}" data-drop-pct="{drop_pct_val}" data-in-stock="1" '
+            f'data-price-inr="{inr_attr}" data-mrp="{mrp_attr}" data-save-inr="{save_inr_attr}" '
+            f'data-series="{safe_anime}" data-title="{safe_title}" data-price="{price_str}" '
+            f'data-price-num="{price_num}" data-price-cur="{price_cur}" data-img="{safe_img}" '
+            f'data-studio="{"1" if is_studio else "0"}" data-href="{safe_href}">'
             f'<span class="top5-rank-pill" aria-label="Rank {idx}">#{idx}</span>'
-            f'<div class="top5-card-inner">{card_html}'
+            f'<a class="top5-media" href="{safe_href}" rel="sponsored noopener" target="_blank">{media_img}</a>'
+            f'<div class="top5-body">'
+            f'<div class="top5-meta"><span class="anime-tag">{safe_anime}</span>{badge}{fact_html}{rating_html}</div>'
+            f'<h2 class="top5-title">{safe_title}</h2>'
+            f'<div class="top5-price-row">{top5_price_html}<span class="top5-checked">Verified {_html.escape(checked_label)}</span></div>'
             f'<div class="top5-gap-slot" data-code="{safe_code}" hidden></div>'
-            f'</div></div>'
+            f'<div class="top5-actions">'
+            f'<a class="cta" href="{safe_href}" rel="sponsored noopener" target="_blank">Buy on Amazon India →</a>'
+            f'<button type="button" class="btn-ghost js-quick-view">Quick View</button>'
+            f'{partner_html}'
+            f'</div></div></article>'
         )
 
     list_html = (
-        f'<div class="top5-list">{"".join(card_blocks)}</div>'
+        f'<section class="top5-list" aria-label="Weekly Top 5 Ranked Deals">{"".join(card_blocks)}</section>'
         if card_blocks
         else '<div class="empty">Weekly Top 5 picks are refreshing — browse <a href="/deals/">all deals</a>.</div>'
     )
@@ -3140,7 +3232,7 @@ def build_top5_seo_spec(
         body_html,
         f"styles.css?v={css_ver}",
         "/",
-        "deals",
+        "weekly-top-5",
         og_image=hero_og,
         updated_label=checked_label,
         jsonld_html=jsonld_html,
@@ -3170,7 +3262,7 @@ def _bento_categories_html(items: list[dict], prefix: str = "") -> str:
         prices = [_effective_inr_price(x) for x in cat_items if _effective_inr_price(x) > 0]
         from_txt = f"From ₹{int(round(min(prices))):,}" if prices else "Explore deals"
         cards.append(
-            f'<a class="bento-card" href="{prefix}deals/{cat_key}.html">'
+            f'<a class="bento-card" href="/deals/{cat_key}">'
             f'<div class="bento-top"><span class="bento-icon">{icon}</span>'
             f'<span class="bento-count">{len(cat_items)}</span></div>'
             f'<div class="bento-title">{_html.escape(label)}</div>'
@@ -3244,7 +3336,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     if ".scroll-progress" not in _existing_css and ".store-bar" not in _existing_css and ".disclosure-bar" not in _existing_css:
         (site_dir / "styles.css").write_text(STYLES_CSS.strip() + "\n", encoding="utf-8")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
-    css_ver = "obsidian29"
+    css_ver = "obsidian30"
 
     sample_og = next((str(x.get("image_url")) for x in home_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(home_items[0], r_base, nav_prefix="") if home_items else ""
@@ -3259,7 +3351,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     chips_html = "\n".join(chip_items)
 
     genre_links_html = "\n".join(
-        f'<a class="chip" href="{{prefix}}deals/{g}.html">{g.capitalize()}</a>'
+        f'<a class="chip" href="/deals/{g}">{g.capitalize()}</a>'
         for g in GENRES
     )
 
@@ -3294,7 +3386,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     <section>
       <div class="section-head">
         <h2>Shop by Category</h2>
-        <a href="deals/under-999.html">All under ₹999 →</a>
+        <a href="/deals/under-999">All under ₹999 →</a>
       </div>
       {bento_html}
       {_gift_finder_html(prefix="")}
@@ -3307,7 +3399,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     <section>
       <div class="section-head">
         <h2>🔥 Verified Price Drops (≥15% Off)</h2>
-        <a href="drops/index.html">View all drops →</a>
+        <a href="/drops/">View all drops →</a>
       </div>
       <div class="grid">{home_drop_cards}</div>
     </section>"""
@@ -3316,7 +3408,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     <section>
       <div class="section-head">
         <h2>✨ Latest Low-Price Anime Merch</h2>
-        <a href="deals/index.html">Full catalog ({len(items)}) →</a>
+        <a href="/deals/">Full catalog ({len(items)}) →</a>
       </div>
       <div class="grid">{home_cards}</div>
     </section>"""
@@ -3325,7 +3417,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     <section>
       <div class="section-head">
         <h2>🖼️ 4K Anime Gallery &amp; Collected Images</h2>
-        <a href="gallery/index.html">Open Full Gallery →</a>
+        <a href="/gallery/">Open Full Gallery →</a>
       </div>
       <div class="gallery-grid">{home_gallery_tiles}</div>
     </section>"""
@@ -3553,8 +3645,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         deals_count=deals_cnt,
         gallery_count=gallery_cnt,
     )
-    (site_dir / "deals" / "weekly-top-5").mkdir(parents=True, exist_ok=True)
-    (site_dir / "deals" / "weekly-top-5" / "index.html").write_text(top5_spec["html"], encoding="utf-8")
+    (site_dir / "deals" / "weekly-top-5.html").write_text(top5_spec["html"], encoding="utf-8")
     if not top5_spec["noindex"]:
         sitemap_urls.append(f"{s_base}/deals/weekly-top-5")
 
@@ -3608,20 +3699,20 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian29 assets if already newer on disk
+    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian30 assets if already newer on disk
     _existing_js = (site_dir / "app.js").read_text(encoding="utf-8") if (site_dir / "app.js").is_file() else ""
     if "wishDrawer" not in _existing_js and "js-combo-total" not in _existing_js:
         _js_body = re.sub(r"</?script>", "", INTERACTIVE_JS.replace("__USD_TO_INR__", f"{USD_TO_INR_RATE:.2f}")).strip() + "\n"
         (site_dir / "app.js").write_text(_js_body, encoding="utf-8")
     (site_dir / "sw.js").write_text(
-        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v29)\n'
-        f'const CACHE_NAME = "animanoizing-v29";\n'
+        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v30)\n'
+        f'const CACHE_NAME = "animanoizing-v30";\n'
         f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/icon-192.png","/apple-touch-icon.png","/manifest.json"];\n'
-        'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
+        'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(new Request(u,{cache:"reload"})).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
         'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'
         'self.addEventListener("fetch",e=>{const r=e.request;if(r.method!=="GET")return;const u=new URL(r.url);if(u.origin!==self.location.origin||u.pathname.startsWith("/r/")||u.pathname.startsWith("/api/"))return;'
         'if(u.pathname.endsWith(".css")||u.pathname.endsWith(".js")||u.pathname.endsWith(".svg")||u.pathname.endsWith(".png")||u.pathname.endsWith("manifest.json")){e.respondWith(caches.match(r).then(h=>h||fetch(r).then(res=>{if(res&&res.ok){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;})));return;}'
-        'if(r.mode==="navigate"||(r.headers.get("Accept")||"").includes("text/html")){e.respondWith(fetch(r).then(res=>{if(res&&res.ok){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;}).catch(()=>caches.match(r).then(h=>h||caches.match("/index.html")||caches.match("/404.html"))));}});\n',
+        'if(r.mode==="navigate"||(r.headers.get("Accept")||"").includes("text/html")){e.respondWith(fetch(r).then(res=>{if(res&&res.ok&&!res.redirected){const cl=res.clone();caches.open(CACHE_NAME).then(c=>c.put(r,cl)).catch(()=>{});}return res;}).catch(()=>caches.match(r).then(h=>h||caches.match("/index.html")||caches.match("/404.html"))));}});\n',
         encoding="utf-8",
     )
 

@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 
 from image_auditor import audit_images
 from product_matcher import ASIN_RE, find_verified_replacement, is_generic_title
-from region_checker import verify_and_repair_tag
+from region_checker import get_region_tags, verify_and_repair_tag
 
 DB_PATH = os.environ.get("DB_PATH", "/data/prices.db")
 WATCHLIST_PATH = os.environ.get("WATCHLIST_PATH", "watchlist.json")
@@ -44,6 +44,11 @@ AMAZON_AFFILIATE_TAG = (
     or os.environ.get("AMAZON_AFFILIATE_TAG")
     or "animeasthet-20"
 ).strip()
+AMAZON_AFFILIATE_TAG_IN = (
+    os.environ.get("AMAZON_AFFILIATE_TAG_IN")
+    or os.environ.get("AMAZON_IN_TAG")
+    or "animeasthet06-21"
+).strip()
 PRICE_DROP_THRESHOLD = float(os.environ.get("PRICE_DROP_THRESHOLD", "15"))
 MIN_PRICE_USD = float(os.environ.get("MIN_PRICE_USD", "3"))
 LOW_PRICE_MAX_INR = float(os.environ.get("LOW_PRICE_MAX_INR", "2500"))
@@ -63,6 +68,12 @@ OUT_OF_STOCK_PATTERNS = (
     "sold out",
     "we couldn't find that page",
 )
+AVAILABILITY_SELECTORS = (
+    "#availability",
+    "#outOfStock",
+    "#desktop_buybox",
+    "#buybox",
+)
 PRICE_RE = re.compile(r"(?:\$|€|£|₹|USD|EUR|GBP|INR)\s*([0-9][0-9.,]*)|([0-9][0-9.,]*)\s*(?:€|EUR)")
 PRICE_SELECTORS = (
     "#corePriceDisplay_desktop_feature_div .a-offscreen",
@@ -76,8 +87,9 @@ PRICE_SELECTORS = (
 MRP_SELECTORS = (
     "#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen",
     "#corePrice_feature_div .basisPrice .a-offscreen",
-    ".basisPrice .a-price.a-text-price .a-offscreen",
-    ".a-price.a-text-price .a-offscreen",
+    "#apex_desktop .basisPrice .a-offscreen",
+    "#corePriceDisplay_desktop_feature_div .a-price.a-text-price .a-offscreen",
+    "#corePrice_feature_div .a-price.a-text-price .a-offscreen",
     "#listPrice",
 )
 _ROOT_DIR = str(Path(__file__).resolve().parent.parent)
@@ -134,6 +146,59 @@ def extract_mrp_from_page(page, live_price: float | None = None) -> float | None
     return None
 
 
+def _tag_for_region(region: str) -> str:
+    tags = get_region_tags()
+    reg = (region or "").strip().lower()
+    if reg == "in":
+        return tags.get("in") or AMAZON_AFFILIATE_TAG_IN or "animeasthet06-21"
+    if reg == "de" and tags.get("de"):
+        return tags["de"]
+    return tags.get("us") or AMAZON_AFFILIATE_TAG or "animeasthet-20"
+
+
+def _history_key(target_url: str, code: str = "", asin: str = "") -> str:
+    clean_asin = (asin or "").strip().upper()
+    if not clean_asin and target_url:
+        m = ASIN_RE.search(target_url)
+        if m:
+            clean_asin = m.group(1).upper()
+    if clean_asin:
+        return f"asin:{clean_asin}"
+    clean_code = (code or "").strip()
+    if clean_code:
+        return f"code:{clean_code}"
+    return (target_url or "").strip()
+
+
+def is_out_of_stock_page(page, body_text: str) -> bool:
+    """
+    Detect out-of-stock state by scoping checks to #availability / #outOfStock / buy-box
+    so customer reviews or related carousels cannot trigger false positives.
+    """
+    lower_top = (body_text or "")[:2000].lower()
+    try:
+        title_low = (page.title() or "").lower()
+    except Exception:
+        title_low = ""
+    if "we couldn't find that page" in title_low or "we couldn't find that page" in lower_top:
+        return True
+    scoped_texts: list[str] = []
+    for sel in AVAILABILITY_SELECTORS:
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                txt = (loc.first.text_content(timeout=1500) or "")[:1500].lower()
+                if txt.strip():
+                    scoped_texts.append(txt)
+        except Exception:
+            continue
+    oos_phrases = tuple(p for p in OUT_OF_STOCK_PATTERNS if p != "we couldn't find that page")
+    if scoped_texts:
+        return any(p in t for t in scoped_texts for p in oos_phrases)
+    # Fallback strictly to the top of the page (never full-page reviews/carousels)
+    return any(p in lower_top[:1500] for p in oos_phrases)
+
+
 def init_db(db_path: str) -> sqlite3.Connection:
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
@@ -142,6 +207,7 @@ def init_db(db_path: str) -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS price_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             target_url TEXT NOT NULL,
+            item_key TEXT,
             anime TEXT,
             title TEXT,
             price REAL,
@@ -150,6 +216,10 @@ def init_db(db_path: str) -> sqlite3.Connection:
         )
         """
     )
+    try:
+        conn.execute("ALTER TABLE price_history ADD COLUMN item_key TEXT")
+    except sqlite3.OperationalError:
+        pass
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS worker_state (
@@ -191,32 +261,34 @@ def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
     conn.commit()
 
 
-def get_previous_price(conn: sqlite3.Connection, target_url: str):
+def get_previous_price(conn: sqlite3.Connection, target_url: str, item_key: str = ""):
+    key = item_key or _history_key(target_url)
     row = conn.execute(
         """
         SELECT price FROM price_history
-        WHERE target_url = ? AND price IS NOT NULL AND price > 0
+        WHERE (item_key = ? OR target_url = ?) AND price IS NOT NULL AND price > 0
         ORDER BY id DESC LIMIT 1
         """,
-        (target_url,),
+        (key, target_url),
     ).fetchone()
     return row[0] if row else None
 
 
-def get_price_stats(conn: sqlite3.Connection, target_url: str) -> tuple:
+def get_price_stats(conn: sqlite3.Connection, target_url: str, item_key: str = "") -> tuple:
     """
     Return (high_price, low_price, prev_price, sample_count, window_days)
     over the last 30 days of price_history, falling back to 7 days if <2 samples.
     """
-    prev_price = get_previous_price(conn, target_url)
+    key = item_key or _history_key(target_url)
+    prev_price = get_previous_price(conn, target_url, item_key=key)
     for window_days in (30, 7):
         row = conn.execute(
             """
             SELECT MAX(price), MIN(price), COUNT(price) FROM price_history
-            WHERE target_url = ? AND price IS NOT NULL AND price > 0
+            WHERE (item_key = ? OR target_url = ?) AND price IS NOT NULL AND price > 0
               AND checked_at >= datetime('now', ?)
             """,
-            (target_url, f"-{window_days} days"),
+            (key, target_url, f"-{window_days} days"),
         ).fetchone()
         if row and int(row[2] or 0) >= 2:
             return (
@@ -345,7 +417,8 @@ def fetch_render_tracked_links(conn: sqlite3.Connection, limit: int = 10) -> tup
         links = data.get("links") or []
         total = int(data.get("total") or len(links))
         next_offset = int(data.get("next_offset") or 0)
-        set_state(conn, "cursor_offset", str(next_offset))
+        # Cursor offset is persisted in main() only AFTER check_products completes cleanly,
+        # so early CAPTCHA breaks never silently skip unvisited items.
         if decayed:
             seen_codes = {str(d.get("code") or "") for d in decayed if d.get("code")}
             combined = list(decayed) + [
@@ -363,28 +436,45 @@ def fetch_render_tracked_links(conn: sqlite3.Connection, limit: int = 10) -> tup
         return decayed[:MAX_CHECKS], offset
 
 
-def load_watchlist(path: str, conn: sqlite3.Connection) -> list[dict]:
+def load_watchlist_with_cursor(path: str, conn: sqlite3.Connection) -> tuple[list[dict], dict | None]:
     p = Path(path)
     if p.exists():
         data = json.loads(p.read_text(encoding="utf-8"))
         if data:
-            return data[:MAX_CHECKS]
-    live_links, _ = fetch_render_tracked_links(conn, limit=MAX_CHECKS)
+            return data[:MAX_CHECKS], None
+    try:
+        start_offset = int(get_state(conn, "cursor_offset", "0") or "0")
+    except ValueError:
+        start_offset = 0
+    live_links, next_offset = fetch_render_tracked_links(conn, limit=MAX_CHECKS)
     if live_links:
-        return live_links
+        cursor_info = (
+            {"start_offset": start_offset, "next_offset": next_offset}
+            if next_offset != start_offset
+            else None
+        )
+        return live_links, cursor_info
     example = Path("watchlist.example.json")
     if example.exists():
         print(f"[INFO] {path} not found and no live links loaded; falling back to {example}")
-        return json.loads(example.read_text(encoding="utf-8"))[:MAX_CHECKS]
+        return json.loads(example.read_text(encoding="utf-8"))[:MAX_CHECKS], None
     print(f"[ERROR] No watchlist file found at {path}")
-    return []
+    return [], None
 
 
-def get_stock_velocity(conn: sqlite3.Connection, target_url: str, window: int = 5) -> tuple[int, int]:
+def load_watchlist(path: str, conn: sqlite3.Connection) -> list[dict]:
+    items, _ = load_watchlist_with_cursor(path, conn)
+    return items
+
+
+def get_stock_velocity(
+    conn: sqlite3.Connection, target_url: str, window: int = 5, item_key: str = ""
+) -> tuple[int, int]:
     """Return (oos_count, total_checks) over the most recent `window` checks."""
+    key = item_key or _history_key(target_url)
     rows = conn.execute(
-        "SELECT in_stock FROM price_history WHERE target_url = ? ORDER BY id DESC LIMIT ?",
-        (target_url, window),
+        "SELECT in_stock FROM price_history WHERE (item_key = ? OR target_url = ?) ORDER BY id DESC LIMIT ?",
+        (key, target_url, window),
     ).fetchall()
     total = len(rows)
     oos = sum(1 for r in rows if int(r[0] or 0) == 0)
@@ -518,19 +608,20 @@ def check_products(
                     captcha_streak = 0
                     set_state(conn, "captcha_streak", "0")
 
-                in_stock = (200 <= status < 400) and not any(
-                    pat in lower for pat in OUT_OF_STOCK_PATTERNS
-                )
+                in_stock = (200 <= status < 400) and not is_out_of_stock_page(page, body_text)
                 price, price_currency = extract_price_and_currency(page, body_text)
                 mrp_price = extract_mrp_from_page(page, live_price=price)
-                high_price, low_price, prev_price, sample_count, window_days = get_price_stats(conn, url)
+                item_key = _history_key(url, code=code, asin=asin)
+                high_price, low_price, prev_price, sample_count, window_days = get_price_stats(
+                    conn, url, item_key=item_key
+                )
 
                 conn.execute(
                     """
-                    INSERT INTO price_history (target_url, anime, title, price, in_stock, checked_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO price_history (target_url, item_key, anime, title, price, in_stock, checked_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (url, anime, title, price, int(in_stock), now),
+                    (url, item_key, anime, title, price, int(in_stock), now),
                 )
                 conn.commit()
 
@@ -562,7 +653,7 @@ def check_products(
                     f"| price={price} | ref={ref_price} ({window_days}d) | drop={drop_pct}% | dup={is_duplicate_asin} | {load_ms}ms"
                 )
 
-                oos_hits, vel_checks = get_stock_velocity(conn, url, window=5)
+                oos_hits, vel_checks = get_stock_velocity(conn, url, window=5, item_key=item_key)
                 is_flaky = vel_checks >= 2 and oos_hits >= 2
                 replacement_img = ""
                 if code and (code in dead_set or not image_url):
@@ -596,8 +687,9 @@ def check_products(
                         swaps_used < MAX_SWAPS_PER_RUN
                         and ((needs_match and "/s?k=" in url) or low_ticket or refresh_title)
                     ):
+                        rep_tag = _tag_for_region(region)
                         rep = find_verified_replacement(
-                            page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
+                            page, anime, rep_tag, extract_price_from_page, exclude_url=url
                         )
                         if rep.get("direct"):
                             swaps_used += 1
@@ -615,8 +707,9 @@ def check_products(
                 elif code and swaps_used < MAX_SWAPS_PER_RUN:
                     reason = "DUP" if is_duplicate_asin else ("FLAKY" if is_flaky else "OOS")
                     swaps_used += 1
+                    rep_tag = _tag_for_region(region)
                     rep = find_verified_replacement(
-                        page, anime, AMAZON_AFFILIATE_TAG, extract_price_from_page, exclude_url=url
+                        page, anime, rep_tag, extract_price_from_page, exclude_url=url
                     )
                     if is_duplicate_asin and rep.get("direct"):
                         deduped_count += 1
@@ -636,7 +729,7 @@ def check_products(
                             "prev_price": None,
                             "is_price_drop": False,
                             "drop_pct": 0.0,
-                            "in_stock": True,
+                            "in_stock": bool(rep.get("direct")),
                             "swapped": True,
                         }
                     )
@@ -684,13 +777,24 @@ def sync_to_render(
 def main() -> int:
     conn = init_db(DB_PATH)
     try:
-        items = load_watchlist(WATCHLIST_PATH, conn)
+        items, cursor_info = load_watchlist_with_cursor(WATCHLIST_PATH, conn)
         if not items:
             return 1
+        valid_items_count = sum(
+            1 for it in items if str(it.get("target_url") or "").strip().startswith(("http://", "https://"))
+        )
         dead_image_codes, img_warnings = audit_images(items)
         deals, scan_warnings, region_summary, tags_fixed, deduped_count, checked_count = check_products(
             items, conn, dead_image_codes=set(dead_image_codes)
         )
+        if cursor_info:
+            if checked_count >= valid_items_count:
+                set_state(conn, "cursor_offset", str(cursor_info["next_offset"]))
+            else:
+                print(
+                    f"[INFO] Early stop ({checked_count}/{valid_items_count}) — "
+                    f"keeping cursor_offset={cursor_info['start_offset']}."
+                )
         all_warnings = (img_warnings + scan_warnings)[:20]
         rc = sync_to_render(deals, dead_image_codes, all_warnings, region_summary, deduped_count)
         swapped_cnt = sum(1 for d in deals if d.get("swapped"))

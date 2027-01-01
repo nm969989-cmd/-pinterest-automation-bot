@@ -159,10 +159,19 @@ def evaluate_ab_significance(
     cb = max(0, int(clicks_b))
     nb = max(0, int(imps_b))
 
-    if ca > na:
-        ca = na
-    if cb > nb:
-        cb = nb
+    if ca > na or cb > nb:
+        return {
+            "test": "invalid",
+            "p_value": 1.0,
+            "significant": False,
+            "underpowered": True,
+            "invalid_data": True,
+            "min_imps_required": min_required,
+            "ctr_a": None,
+            "ctr_b": None,
+            "winner": None,
+            "reason": "invalid_clicks_gt_imps",
+        }
 
     ctr_a = (ca / na) if na > 0 else 0.0
     ctr_b = (cb / nb) if nb > 0 else 0.0
@@ -547,6 +556,18 @@ def run_ab_advisory_check(
             "review before promoting manually."
         )
 
+    summary_lines = [
+        f"A/B Advisory ({'auto_switch' if should_auto else 'advisory_only'}): {recommendation}"
+    ]
+    for ev in evaluations[:3]:
+        w_days = ev.get("window_days", 0.0)
+        p_val = ev.get("p_value", 1.0)
+        summary_lines.append(
+            f"- {ev.get('hook_a')} vs {ev.get('hook_b')}: "
+            f"p={float(p_val):.4f}, window={float(w_days):.1f}d — {ev.get('reason', '')}"
+        )
+    summary_text = "\n".join(summary_lines)
+
     return {
         "auto_switch": should_auto,
         "mode": "auto_switch" if should_auto else "advisory_only",
@@ -554,6 +575,7 @@ def run_ab_advisory_check(
         "evaluations": evaluations,
         "applied_switches": applied_switches,
         "recommendation": recommendation,
+        "summary_text": summary_text,
     }
 
 
@@ -649,7 +671,8 @@ def maybe_enqueue_ab_test(
                 image_url=image_url,
             )
 
-            priority = 1 if variant == "A" else 0
+            # Equal priority so Variant A and Variant B are queued without launch-order bias.
+            priority = 1
             today_str = _ist_today()
 
             success = enqueue_pin(
@@ -728,7 +751,7 @@ def check_and_decide_ab_tests() -> int:
             mature_tests = conn.execute("""
                 SELECT DISTINCT test_id FROM ab_tests
                 WHERE status = 'running'
-                  AND datetime(created_at) <= ?
+                  AND datetime(COALESCE(posted_at, created_at)) <= ?
             """, (cutoff_dt.strftime("%Y-%m-%d %H:%M:%S"),)).fetchall()
 
         decided = 0
@@ -736,12 +759,14 @@ def check_and_decide_ab_tests() -> int:
             try:
                 with _get_conn() as conn:
                     variants = conn.execute("""
-                        SELECT variant, title, visits, clicks, anime_name FROM ab_tests
+                        SELECT variant, title, visits, clicks, anime_name, posted_at FROM ab_tests
                         WHERE test_id = ? ORDER BY variant
                     """, (test_id,)).fetchall()
 
                 if len(variants) < 2:
                     continue
+                if any(r[5] is None for r in variants):
+                    logger.debug(f"[A/B] Test {test_id} used legacy created_at fallback (posted_at NULL).")
 
                 results = {
                     r[0]: {"title": r[1], "visits": r[2], "clicks": r[3], "anime": r[4]}
@@ -812,10 +837,19 @@ def check_and_decide_ab_tests() -> int:
         return 0
 
 
-def format_ab_leaderboard(html: bool = False) -> str:
+def _escape_md(text: object) -> str:
+    """Escape legacy Telegram Markdown special characters."""
+    s = str(text or "")
+    for ch in ("\\", "_", "*", "`", "[", "]"):
+        s = s.replace(ch, f"\\{ch}")
+    return s
+
+
+def format_ab_leaderboard(html: bool = True) -> str:
     """
     Returns a summary of recent A/B title tests (and hook advisory) for /ab.
-    Defaults to Markdown to match existing Telegram caller; set html=True for HTML output.
+    Defaults to HTML (safe against unescaped underscores/asterisks); pass html=False
+    for legacy Markdown with escaping.
     """
     try:
         from database import _get_conn
@@ -852,20 +886,20 @@ def format_ab_leaderboard(html: bool = False) -> str:
             short_title = title[:50]
             if html:
                 seen[test_id].append(
-                    f"  {icon} Variant {variant}: <i>{_html.escape(short_title)}</i> | {visits}v {clicks}c ({ctr}% CTR)"
+                    f"  {icon} Variant {_html.escape(str(variant))}: <i>{_html.escape(short_title)}</i> | {visits}v {clicks}c ({ctr}% CTR)"
                 )
             else:
                 seen[test_id].append(
-                    f"  {icon} Variant {variant}: _{short_title}_ | {visits}v {clicks}c ({ctr}% CTR)"
+                    f"  {icon} Variant {_escape_md(variant)}: _{_escape_md(short_title)}_ | {visits}v {clicks}c ({ctr}% CTR)"
                 )
 
         for test_id, parts in list(seen.items())[:5]:
             if html:
                 lines.append(f"\n<b>{_html.escape(str(test_id))}</b>")
             else:
-                lines.append(f"\n*{test_id}*")
+                lines.append(f"\n*{_escape_md(test_id)}*")
             lines.extend(parts)
 
         return "\n".join(lines)
     except Exception as e:
-        return f"❌ Failed to generate A/B leaderboard: {_html.escape(str(e)) if html else e}"
+        return f"❌ Failed to generate A/B leaderboard: {_html.escape(str(e)) if html else _escape_md(e)}"

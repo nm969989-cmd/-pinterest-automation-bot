@@ -17,6 +17,7 @@ Safety defaults:
 
 import argparse
 import hashlib
+import ipaddress
 import os
 import posixpath
 import re
@@ -84,8 +85,24 @@ def is_allowed_wallpaper_url(url: str) -> tuple[bool, str, str]:
     host = (parts.hostname or "").strip().lower().rstrip(".")
     if not host:
         return False, "", "missing_host"
-    if host.endswith(".local") or any(b in host for b in BLOCKED_HOSTS):
+    if host.endswith(".local") or any(host == b or host.endswith("." + b) for b in BLOCKED_HOSTS):
         return False, "", f"blocked_host:{host}"
+    try:
+        ip_obj = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        ip_obj = None
+    if ip_obj is not None:
+        mapped = getattr(ip_obj, "ipv4_mapped", None)
+        check_ip = mapped if mapped is not None else ip_obj
+        if (
+            check_ip.is_private
+            or check_ip.is_loopback
+            or check_ip.is_link_local
+            or check_ip.is_reserved
+            or check_ip.is_multicast
+            or check_ip.is_unspecified
+        ):
+            return False, "", f"blocked_ip:{host}"
     ext = posixpath.splitext(parts.path or "")[1].lower()
     if ext not in ALLOWED_EXTS:
         return False, "", f"disallowed_ext:{ext or 'none'}"
@@ -277,6 +294,7 @@ def sync_wallpapers_to_r2(
             print(f"[WARN] head_object error for {key}: {_mask(str(exc))[:140]}")
             continue
 
+        img_resp = None
         try:
             img_resp = requests.get(entry["url"], timeout=20, stream=True)
             if not img_resp.ok:
@@ -316,8 +334,11 @@ def sync_wallpapers_to_r2(
         except Exception as exc:
             failed += 1
             print(f"[WARN] upload failed for {key}: {_mask(str(exc))[:160]}")
+        finally:
+            if img_resp is not None:
+                img_resp.close()
 
-    ok = failed == 0 or uploaded > 0 or skipped_existing > 0
+    ok = failed == 0
     print(
         f"[SUMMARY] ok={ok} mode=upload only_broken={only_broken} fetched={manifest['fetched']} "
         f"eligible={len(eligible)} skipped_healthy={skipped_healthy} uploaded={uploaded} "

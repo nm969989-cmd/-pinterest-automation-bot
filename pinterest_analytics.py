@@ -148,7 +148,7 @@ def get_analytics_summary(days: int = 7) -> dict:
     try:
         from database import _get_conn
         cutoff = (
-            datetime.datetime.utcnow() - datetime.timedelta(days=days)
+            datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
         ).strftime("%Y-%m-%d %H:%M:%S")
 
         with _get_conn() as conn:
@@ -179,7 +179,7 @@ def get_analytics_summary(days: int = 7) -> dict:
 
             # Today's counts (IST)
             today_ist = (
-                datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+                datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
             ).strftime("%Y-%m-%d")
             today_bv = conn.execute("""
                 SELECT COUNT(*) FROM bridge_visits
@@ -223,7 +223,7 @@ def get_top_pins(days: int = 7, metric: str = "visits", limit: int = 5) -> list[
     try:
         from database import _get_conn
         cutoff = (
-            datetime.datetime.utcnow() - datetime.timedelta(days=days)
+            datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
         ).strftime("%Y-%m-%d %H:%M:%S")
 
         sort_key = metric if metric in ("visits", "clicks", "ctr") else "visits"
@@ -270,7 +270,7 @@ def get_hourly_pattern(days: int = 7) -> list[tuple]:
     try:
         from database import _get_conn
         cutoff = (
-            datetime.datetime.utcnow() - datetime.timedelta(days=days)
+            datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
         ).strftime("%Y-%m-%d %H:%M:%S")
         with _get_conn() as conn:
             rows = conn.execute("""

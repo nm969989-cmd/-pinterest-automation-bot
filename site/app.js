@@ -118,10 +118,14 @@
           if (db !== da) return db - da;
         }
         if (mode === 'default') {
-          // "Newest": descending verified/catalog index (distinct from Featured ascending order)
-          const va = parseInt(a.getAttribute('data-verified-idx') || a.getAttribute('data-orig-idx') || '0', 10);
-          const vb = parseInt(b.getAttribute('data-verified-idx') || b.getAttribute('data-orig-idx') || '0', 10);
-          return vb - va;
+          // "Newest": prefer explicit data-verified-idx when present, else fall back to original DOM order
+          const rawA = a.hasAttribute('data-verified-idx') ? a.getAttribute('data-verified-idx') : a.getAttribute('data-orig-idx');
+          const rawB = b.hasAttribute('data-verified-idx') ? b.getAttribute('data-verified-idx') : b.getAttribute('data-orig-idx');
+          const va = parseInt(rawA || '0', 10);
+          const vb = parseInt(rawB || '0', 10);
+          const na = isNaN(va) ? 0 : va;
+          const nb = isNaN(vb) ? 0 : vb;
+          if (nb !== na) return nb - na;
         }
         return parseInt(a.getAttribute('data-orig-idx') || '0', 10) - parseInt(b.getAttribute('data-orig-idx') || '0', 10);
       });
@@ -717,7 +721,7 @@
   document.querySelectorAll('.js-quick-view').forEach(btn => {
     btn.addEventListener('click', e => {
       e.preventDefault();
-      const card = btn.closest('.card');
+      const card = btn.closest('.card, .top5-card');
       if (!card || !modalBg) return;
       lastModalTrigger = btn;
       const src = card.getAttribute('data-img') || '';
@@ -785,14 +789,14 @@
   if (mClose) mClose.addEventListener('click', closeModal);
   if (modalBg) modalBg.addEventListener('click', e => { if (e.target === modalBg) closeModal(); });
 
-  // Track primary buy CTA, thumbnail, wishlist drawer buy, and WhatsApp share clicks anonymously
+  // Track primary buy CTA, thumbnail, top-5, combo slot, wishlist drawer buy, and WhatsApp share clicks anonymously
   document.addEventListener('click', e => {
-    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .card .thumb, .card .wa-btn, .spotlight, #modalCta, .ek-link, .gc-link, .wish-item-buy') : null;
+    const a = e.target && e.target.closest ? e.target.closest('.card .cta, .card .thumb, .card .wa-btn, .top5-card .cta, .top5-card .top5-media, .combo-slot-meta a, .spotlight, #modalCta, .ek-link, .gc-link, .wish-item-buy') : null;
     if (!a) return;
     let code = a.getAttribute('data-code') || '';
     if (!code) {
-      const card = a.closest('.card');
-      if (card) code = card.getAttribute('data-code') || '';
+      const coded = a.closest('[data-code]');
+      if (coded) code = coded.getAttribute('data-code') || '';
     }
     if (!code) {
       const href = a.getAttribute('href') || '';
@@ -948,8 +952,10 @@
       else if (sLow.includes('demon slayer')) merchHref = '/deals/demon-slayer';
       else if (sLow.includes('jujutsu kaisen')) merchHref = '/deals/jujutsu-kaisen';
       else if (!merchHref || merchHref.includes('/deals/')) merchHref = '/deals/under-999';
-      const isInternal = merchHref.startsWith('/') && !merchHref.startsWith('/r/');
-      lbMerch.href = merchHref;
+      const rawMerch = String(merchHref || '').trim();
+      const isInternal = rawMerch.startsWith('/') && !rawMerch.startsWith('//') && !rawMerch.startsWith('/r/');
+      const safeMerchHref = (isInternal || isSafeHttpUrl(rawMerch) || (rawMerch.startsWith('/r/') && !rawMerch.startsWith('//'))) ? rawMerch : '/deals/under-999';
+      lbMerch.href = safeMerchHref;
       lbMerch.textContent = merchLabel;
       lbMerch.style.display = 'block';
       if (isInternal) {
@@ -1055,7 +1061,7 @@
   }
   function safeDealHref(href, code) {
     const raw = String(href || '').trim();
-    if (raw.startsWith('/') || isSafeHttpUrl(raw)) return raw;
+    if ((raw.startsWith('/') && !raw.startsWith('//')) || isSafeHttpUrl(raw)) return raw;
     return '/r/' + encodeURIComponent(code);
   }
   function renderWishDrawer() {
@@ -1207,6 +1213,27 @@
 
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { closeModal(); closeLightbox(); closeWishDrawer(); closeDrawer(); }
+    if (e.key === 'Tab') {
+      const trapRoot = (lbBg && lbBg.classList.contains('open')) ? lbBg
+        : (wishBackdrop && wishBackdrop.classList.contains('open')) ? wishBackdrop
+        : (modalBg && modalBg.classList.contains('open')) ? modalBg
+        : null;
+      if (trapRoot) {
+        const focusable = Array.from(trapRoot.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+          .filter(el => el.offsetParent !== null && !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true');
+        if (focusable.length) {
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    }
     if (lbBg && lbBg.classList.contains('open')) {
       if (e.key === 'ArrowLeft') renderLightboxAt(activeArtIdx - 1);
       if (e.key === 'ArrowRight') renderLightboxAt(activeArtIdx + 1);

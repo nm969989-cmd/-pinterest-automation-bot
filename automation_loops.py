@@ -139,8 +139,13 @@ def drain_d1_events_to_sqlite(timeout_sec: int = 15, d1_adapter: Any = None) -> 
     from edge_sync import fetch_d1_delta
 
     cursor = (get_metadata("d1_drain_cursor", "") or "").strip()
+    try:
+        cursor_id = max(0, int(get_metadata("d1_drain_cursor_id", "0") or 0))
+    except (TypeError, ValueError):
+        cursor_id = 0
     delta = fetch_d1_delta(
         cursor=cursor,
+        cursor_id=cursor_id,
         d1_adapter=d1_adapter,
         timeout_sec=max(5, min(int(timeout_sec or 15), 45)),
         limit=200,
@@ -165,13 +170,67 @@ def drain_d1_events_to_sqlite(timeout_sec: int = 15, d1_adapter: Any = None) -> 
             "rows_read": rows_read,
             "duration_ms": duration_ms,
             "cursor": cursor,
+            "cursor_id": cursor_id,
         }
 
-    imported = int(import_d1_edge_events(rows) or 0)
-    new_cursor = str(delta.get("cursor") or "").strip()
-    if new_cursor and (not cursor or new_cursor > cursor):
+    try:
+        raw_res = import_d1_edge_events(rows)
+    except Exception as exc:
+        logger.warning(f"[AutoLoop] D1 import error — cursor NOT advanced: {exc}")
+        return {
+            "ok": False,
+            "reason": "d1_import_error",
+            "error": str(exc)[:160],
+            "imported": 0,
+            "rows_read": rows_read,
+            "duration_ms": duration_ms,
+            "cursor": cursor,
+            "cursor_id": cursor_id,
+        }
+
+    if isinstance(raw_res, dict):
+        imported = int(raw_res.get("inserted") or raw_res.get("imported") or 0)
+        failed = int(raw_res.get("failed") or 0)
+        if not raw_res.get("ok", True) or failed > 0:
+            logger.warning(f"[AutoLoop] D1 partial import failure (failed={failed}) — cursor NOT advanced")
+            return {
+                "ok": False,
+                "reason": "d1_import_partial_failure",
+                "imported": imported,
+                "failed": failed,
+                "rows_read": rows_read,
+                "duration_ms": duration_ms,
+                "cursor": cursor,
+                "cursor_id": cursor_id,
+            }
+    else:
+        imported = int(raw_res or 0)
+        if imported < 0:
+            logger.warning("[AutoLoop] D1 import returned negative count — cursor NOT advanced")
+            return {
+                "ok": False,
+                "reason": "d1_import_failed",
+                "imported": 0,
+                "rows_read": rows_read,
+                "duration_ms": duration_ms,
+                "cursor": cursor,
+                "cursor_id": cursor_id,
+            }
+
+    new_cursor = str(delta.get("next_cursor_ts") or delta.get("cursor") or "").strip()
+    try:
+        new_cursor_id = max(0, int(delta.get("next_cursor_id") or 0))
+    except (TypeError, ValueError):
+        new_cursor_id = 0
+    if new_cursor and (
+        not cursor
+        or new_cursor > cursor
+        or (new_cursor == cursor and new_cursor_id > cursor_id)
+    ):
         set_metadata("d1_drain_cursor", new_cursor)
+        set_metadata("d1_drain_cursor_id", str(new_cursor_id))
         cursor = new_cursor
+        cursor_id = new_cursor_id
 
     return {
         "ok": True,
@@ -179,6 +238,7 @@ def drain_d1_events_to_sqlite(timeout_sec: int = 15, d1_adapter: Any = None) -> 
         "rows_read": rows_read,
         "duration_ms": duration_ms,
         "cursor": cursor,
+        "cursor_id": cursor_id,
     }
 
 
@@ -1112,9 +1172,10 @@ def compute_live_flags() -> dict:
         with _get_conn() as conn:
             try:
                 hist_rows = conn.execute(
-                    "SELECT DISTINCT sku_id, merchant FROM sku_price_history LIMIT 60"
+                    "SELECT DISTINCT code, COALESCE(merchant, 'amazon_in') FROM sku_price_history LIMIT 60"
                 ).fetchall()
-            except Exception:
+            except Exception as exc:
+                logger.warning(f"[AutoLoop] sku_price_history query failed: {exc}")
                 hist_rows = []
         for sku_id, merch in hist_rows:
             s_id = str(sku_id or "").strip()
@@ -1383,8 +1444,11 @@ def _default_tg_user_send(chat_id: int | str, text: str) -> tuple[int, str]:
 def _format_watch_alert_text(alert: dict[str, Any]) -> str:
     sku_id = str(alert.get("sku_id") or "").strip()
     kind = str(alert.get("alert_type") or alert.get("reason") or "restock").strip().lower()
-    if kind == "price_drop" and alert.get("price") not in (None, ""):
-        headline = f"Price drop alert for {sku_id}: INR {float(alert['price']):,.0f}"
+    price_val = alert.get("price_inr")
+    if price_val in (None, ""):
+        price_val = alert.get("price")
+    if kind == "price_drop" and price_val not in (None, ""):
+        headline = f"Price drop alert for {sku_id}: INR {float(price_val):,.0f}"
     else:
         headline = f"Back in stock alert for {sku_id}"
     site_url = f"{_DEFAULT_SITE_BASE}/r/{urllib.parse.quote(sku_id, safe='')}"
@@ -1443,7 +1507,14 @@ def run_watchlist_sweep(
                     merch = "amazon_in" if "amazon.in" in url_low else ("flipkart" if "flipkart" in url_low else "amazon_in")
                     prev_in_stock = None
                     try:
-                        hist = store.get_history(c_str, merch, days=14) if hasattr(store, "get_history") else []
+                        since_iso = (
+                            datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=14)
+                        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        hist = (
+                            store.list_snapshots(c_str, merchant=merch, since_iso=since_iso)
+                            if hasattr(store, "list_snapshots")
+                            else []
+                        )
                         if len(hist) >= 2:
                             prev_in_stock = bool(hist[-2].get("in_stock", True))
                     except Exception:
@@ -1488,9 +1559,28 @@ def run_watchlist_sweep(
     sent = 0
     deleted_403 = 0
     ttl_warned = 0
+    stopped_429 = False
+
+    def _parse_retry_after(desc_val: Any) -> float:
+        if isinstance(desc_val, dict):
+            params = desc_val.get("parameters") or {}
+            ra = params.get("retry_after", desc_val.get("retry_after"))
+            if ra is not None:
+                try:
+                    return max(0.0, float(ra))
+                except (TypeError, ValueError):
+                    pass
+        s = str(desc_val or "")
+        m = re.search(r"retry[_\s-]*after[:=\s]+(\d+(?:\.\d+)?)", s, re.IGNORECASE)
+        if m:
+            try:
+                return max(0.0, float(m.group(1)))
+            except ValueError:
+                pass
+        return 1.0
 
     def _paced_send(chat_id: int | str, text: str) -> bool:
-        nonlocal last_global_ts, deleted_403
+        nonlocal last_global_ts, deleted_403, stopped_429
         ck = str(chat_id)
         now_m = time.monotonic()
         wait_global = max(0.0, (last_global_ts + min_global_gap) - now_m)
@@ -1502,13 +1592,22 @@ def run_watchlist_sweep(
         stamp = time.monotonic()
         last_global_ts = stamp
         last_chat_ts[ck] = stamp
-        if int(status or 0) == 403:
-            if handle_telegram_send_error(store, chat_id, 403, desc):
+        code_int = int(status or 0)
+        if code_int == 429:
+            ra_sec = min(_parse_retry_after(desc), 30.0)
+            logger.warning(f"[WatchlistSweep] HTTP 429 received — sleeping {ra_sec:.1f}s and stopping sweep cleanly")
+            sleeper(ra_sec)
+            stopped_429 = True
+            return False
+        if code_int == 403:
+            if handle_telegram_send_error(store, chat_id, 403, str(desc or "")):
                 deleted_403 += 1
             return False
-        return 200 <= int(status or 0) < 300
+        return 200 <= code_int < 300
 
     for alert in alerts:
+        if stopped_429:
+            break
         if not isinstance(alert, dict):
             continue
         cid = alert.get("chat_id")
@@ -1523,6 +1622,8 @@ def run_watchlist_sweep(
         "You can delete immediately anytime with /delete_my_data."
     )
     for cid in warn_chat_ids:
+        if stopped_429:
+            break
         if _paced_send(cid, ttl_msg):
             ttl_warned += 1
 
@@ -1533,6 +1634,7 @@ def run_watchlist_sweep(
         "deleted_403": deleted_403,
         "ttl_warned": ttl_warned,
         "ttl_deleted": int(ttl_res.get("deleted_count") or 0),
+        "stopped_429": stopped_429,
     }
 
 
@@ -1540,9 +1642,26 @@ def run_ab_advisory_loop(notify_fn: Callable[[str], Any] | None = None) -> dict[
     """Weekly advisory-only A/B significance check via ab_tester.run_ab_advisory_check()."""
     from ab_tester import run_ab_advisory_check
     res = run_ab_advisory_check()
-    if isinstance(res, dict) and notify_fn is not None and res.get("summary_text"):
-        _notify_safe(str(res["summary_text"]), notify_fn=notify_fn)
-    return res if isinstance(res, dict) else {"ok": True, "result": res}
+    if isinstance(res, dict):
+        summary = str(res.get("summary_text") or "").strip()
+        if not summary:
+            evals = res.get("evaluations") or []
+            rec = str(res.get("recommendation") or "").strip()
+            mode = "auto" if res.get("auto_switch") else "advisory-only"
+            lines = [f"A/B Advisory ({mode}) — {len(evals)} comparison(s)"]
+            if rec:
+                lines.append(rec)
+            for ev in evals[:5]:
+                if isinstance(ev, dict):
+                    w = ev.get("winner_hook") or "none"
+                    pv = ev.get("p_value")
+                    pv_str = f"p={float(pv):.4f}" if isinstance(pv, (int, float)) else "p=n/a"
+                    lines.append(f"• {ev.get('hook_a', '?')} vs {ev.get('hook_b', '?')}: winner={w} ({pv_str})")
+            summary = "\n".join(lines)
+        if notify_fn is not None and summary:
+            _notify_safe(summary, notify_fn=notify_fn)
+        return res
+    return {"ok": True, "result": res}
 
 
 def run_weekly_top5_ping(notify_fn: Callable[[str], Any] | None = None) -> dict[str, Any]:

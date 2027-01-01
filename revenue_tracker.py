@@ -19,6 +19,7 @@ import html as _html
 import io
 
 import config
+from catalog_policy import FX_TO_INR, to_inr
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -137,15 +138,30 @@ def _build_default_ledger_rows(month_ist: str, benchmark_rate: float) -> list[di
         if has_api_credentials():
             ia = fetch_conversions(days=30)
             if ia.get("ok"):
-                cur = str(ia.get("currency", "USD")).upper()
+                cur = str(ia.get("currency", "USD")).strip().upper() or "USD"
                 approved = float(ia.get("approved_commission", 0.0) or 0.0)
+                scope_note = "[rolling_30d_source]"
+                if month_ist != _ist_now().strftime("%Y-%m"):
+                    scope_note = f"[rolling_30d_source not filtered to {month_ist}]"
                 if cur == "INR":
-                    confirmed_inr = round(approved, 2)
-                    note = f"Approved conversions={ia.get('conversions', 0)} (INR)"
+                    confirmed_inr: float | None = round(approved, 2)
+                    note = f"{scope_note} Approved conversions={ia.get('conversions', 0)} (INR)"
+                elif approved == 0.0 and cur in FX_TO_INR:
+                    confirmed_inr = 0.0
+                    note = f"{scope_note} Approved=0.00 {cur}"
                 else:
-                    fx = float(getattr(config, "USD_TO_INR", 84.0))
-                    confirmed_inr = round(approved * fx, 2)
-                    note = f"Approved={approved:.2f} {cur} converted @ {fx:.2f}"
+                    converted = to_inr(approved, cur)
+                    if converted is not None:
+                        fx = float(FX_TO_INR[cur])
+                        confirmed_inr = converted
+                        note = f"{scope_note} Approved={approved:.2f} {cur} converted @ {fx:.2f}"
+                    else:
+                        # Unsupported FX currency (e.g. MYR/SGD/THB) — never multiply by USD FX.
+                        confirmed_inr = None
+                        note = (
+                            f"{scope_note} UNSUPPORTED_FX={cur} "
+                            f"(approved={approved:.2f} {cur} NOT converted; manual FX required)"
+                        )
                 rows.append(
                     {
                         "month_ist": month_ist,
@@ -169,6 +185,11 @@ def _build_default_ledger_rows(month_ist: str, benchmark_rate: float) -> list[di
         for partner in ("earnkaro", "grabcash", "extrape", "cuelinks"):
             amount, logged_at = profits.get(partner, (None, ""))
             if amount is not None:
+                logged_str = str(logged_at or "").strip()
+                scope_note = "[cumulative_manual_source]"
+                if logged_str and not logged_str.startswith(month_ist):
+                    scope_note = f"[cumulative_manual_source not scoped to {month_ist}]"
+                note = f"{scope_note} Manually logged {logged_str}".strip()
                 rows.append(
                     {
                         "month_ist": month_ist,
@@ -178,7 +199,7 @@ def _build_default_ledger_rows(month_ist: str, benchmark_rate: float) -> list[di
                         "confirmed_payout_inr": 0.0,
                         "manual_logged_inr": round(float(amount), 2),
                         "estimated_benchmark_inr": 0.0,
-                        "notes": f"Manually logged {logged_at}".strip(),
+                        "notes": note,
                     }
                 )
     except Exception as e:
@@ -193,12 +214,15 @@ def _sanitize_row(raw: dict, month_ist: str) -> dict:
     if pii_found:
         raise ValueError(f"PII column(s) forbidden in revenue ledger: {sorted(pii_found)}")
 
+    raw_confirmed = raw.get("confirmed_payout_inr", 0.0)
+    confirmed_val = None if raw_confirmed is None else round(float(raw_confirmed or 0.0), 2)
+
     return {
         "month_ist": str(raw.get("month_ist") or month_ist),
         "source": str(raw.get("source") or "unknown"),
         "category": str(raw.get("category") or "general"),
         "clicks": max(0, int(raw.get("clicks", 0) or 0)),
-        "confirmed_payout_inr": round(float(raw.get("confirmed_payout_inr", 0.0) or 0.0), 2),
+        "confirmed_payout_inr": confirmed_val,
         "manual_logged_inr": round(float(raw.get("manual_logged_inr", 0.0) or 0.0), 2),
         "estimated_benchmark_inr": round(float(raw.get("estimated_benchmark_inr", 0.0) or 0.0), 2),
         "notes": str(raw.get("notes") or ""),
@@ -282,7 +306,10 @@ def build_reconciliation_ledger(month_ist: str | None = None, store=None) -> dic
 
     rows = [_sanitize_row(r, target_month) for r in raw_rows]
 
-    confirmed_total = round(sum(r["confirmed_payout_inr"] for r in rows), 2)
+    confirmed_total = round(
+        sum(r["confirmed_payout_inr"] for r in rows if r["confirmed_payout_inr"] is not None), 2
+    )
+    unconverted_count = sum(1 for r in rows if r["confirmed_payout_inr"] is None)
     manual_total = round(sum(r["manual_logged_inr"] for r in rows), 2)
     benchmark_total = round(sum(r["estimated_benchmark_inr"] for r in rows), 2)
 
@@ -291,6 +318,7 @@ def build_reconciliation_ledger(month_ist: str | None = None, store=None) -> dic
         "currency": "INR",
         "generated_at_ist": now_ist.isoformat(),
         "confirmed_payout_inr": confirmed_total,
+        "unconverted_payout_rows": unconverted_count,
         "manual_logged_inr": manual_total,
         "estimated_benchmark_inr": benchmark_total,
         "rows": rows,

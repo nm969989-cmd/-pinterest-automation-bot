@@ -15,16 +15,13 @@ import os
 import threading
 from typing import Any, Callable, Protocol
 
+from catalog_policy import MetadataStore
 from logger import get_logger
 
 logger = get_logger(__name__)
 
 _IST_OFFSET = datetime.timedelta(hours=5, minutes=30)
-
-
-class MetadataStore(Protocol):
-    def get(self, key: str, default: str = "") -> str: ...
-    def set(self, key: str, value: str) -> None: ...
+RETRY_COOLDOWN_SECONDS = 15 * 60
 
 
 class Clock(Protocol):
@@ -135,6 +132,7 @@ class LoopRunner:
         self._clock: Clock = clock if clock is not None else _SystemClock()
         self._mutex: WorkerMutex = worker_mutex if worker_mutex is not None else SHARED_INSTABOX_MUTEX
         self._loops: dict[str, LoopSpec] = {}
+        self._in_flight: set[str] = set()
         self._lock = threading.RLock()
 
     def register_loop(self, spec: LoopSpec) -> None:
@@ -176,7 +174,8 @@ class LoopRunner:
                 return False
         elif kind == "interval_hours":
             step = max(1, int(spec.interval_hours or 1))
-            if (now_ist.hour % step) != 0 or now_ist.minute < minute:
+            bucket_hour = (now_ist.hour // step) * step
+            if (now_ist.hour, now_ist.minute) < (bucket_hour, minute):
                 return False
         elif kind == "daily":
             if spec.hour_ist is None:
@@ -198,7 +197,21 @@ class LoopRunner:
             existing = str(self._meta.get(key, "") or "").strip()
         except Exception:
             existing = ""
-        return not bool(existing)
+        if existing:
+            return False
+
+        # Respect transient retry cooldown so failures don't hammer every tick
+        # without burning the permanent day/week/bucket slot.
+        retry_key = f"{key}:retry_until"
+        try:
+            retry_raw = str(self._meta.get(retry_key, "") or "").strip()
+            if retry_raw:
+                now_ts = (now_ist - _IST_OFFSET).replace(tzinfo=datetime.timezone.utc).timestamp()
+                if now_ts < float(retry_raw):
+                    return False
+        except Exception:
+            pass
+        return True
 
     def _is_frozen(self) -> bool:
         try:
@@ -228,20 +241,36 @@ class LoopRunner:
                 }
 
         try:
-            if slot_key:
-                try:
-                    self._meta.set(slot_key, self._clock.now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"))
-                except Exception as exc:
-                    logger.warning(f"[LoopRunner] failed to mark slot {slot_key}: {exc}")
             result = spec.fn()
+            succeeded = not (isinstance(result, dict) and result.get("ok") is False)
+            if slot_key:
+                now_dt = self._clock.now_utc()
+                if succeeded:
+                    try:
+                        self._meta.set(slot_key, now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"))
+                        self._meta.set(f"{slot_key}:retry_until", "")
+                    except Exception as exc:
+                        logger.warning(f"[LoopRunner] failed to mark slot {slot_key}: {exc}")
+                else:
+                    try:
+                        retry_until = now_dt.timestamp() + RETRY_COOLDOWN_SECONDS
+                        self._meta.set(f"{slot_key}:retry_until", f"{retry_until:.3f}")
+                    except Exception as exc:
+                        logger.warning(f"[LoopRunner] failed to mark retry cooldown {slot_key}: {exc}")
             return {
-                "ok": True,
+                "ok": succeeded,
                 "skipped": False,
                 "loop_id": spec.id,
                 "result": result,
             }
         except Exception as exc:
             logger.error(f"[LoopRunner] loop '{spec.id}' failed: {exc}")
+            if slot_key:
+                try:
+                    retry_until = self._clock.now_utc().timestamp() + RETRY_COOLDOWN_SECONDS
+                    self._meta.set(f"{slot_key}:retry_until", f"{retry_until:.3f}")
+                except Exception as meta_exc:
+                    logger.warning(f"[LoopRunner] failed to mark retry cooldown {slot_key}: {meta_exc}")
             return {
                 "ok": False,
                 "skipped": False,
@@ -251,6 +280,8 @@ class LoopRunner:
         finally:
             if acquired:
                 self._mutex.release()
+            with self._lock:
+                self._in_flight.discard(spec.id)
 
     def tick(
         self,
@@ -275,15 +306,31 @@ class LoopRunner:
                 continue
 
             if async_spawn:
-                t = threading.Thread(
-                    target=self._execute_spec,
-                    args=(spec, key, "cron"),
-                    daemon=True,
-                    name=f"loop-{spec.id}",
-                )
-                t.start()
-                ran.append({"loop_id": spec.id, "spawned": True, "slot": key})
+                with self._lock:
+                    if spec.id in self._in_flight:
+                        skipped.append({"loop_id": spec.id, "reason": "in_flight"})
+                        continue
+                    self._in_flight.add(spec.id)
+                try:
+                    t = threading.Thread(
+                        target=self._execute_spec,
+                        args=(spec, key, "cron"),
+                        daemon=True,
+                        name=f"loop-{spec.id}",
+                    )
+                    t.start()
+                    ran.append({"loop_id": spec.id, "spawned": True, "slot": key})
+                except Exception as exc:
+                    with self._lock:
+                        self._in_flight.discard(spec.id)
+                    logger.error(f"[LoopRunner] failed to spawn thread for '{spec.id}': {exc}")
+                    skipped.append({"loop_id": spec.id, "reason": "spawn_failed"})
             else:
+                with self._lock:
+                    if spec.id in self._in_flight:
+                        skipped.append({"loop_id": spec.id, "reason": "in_flight"})
+                        continue
+                    self._in_flight.add(spec.id)
                 res = self._execute_spec(spec, slot_key=key, owner="cron")
                 if res.get("skipped"):
                     skipped.append(res)

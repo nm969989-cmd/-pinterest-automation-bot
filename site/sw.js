@@ -1,13 +1,13 @@
-// Animanoizing Deals — Lightweight Offline PWA Service Worker (v29)
+// Animanoizing Deals — Lightweight Offline PWA Service Worker (v30)
 // Cache-first for static assets; network-first for HTML; strictly bypasses /r/ and /api/.
 
-const CACHE_NAME = "animanoizing-v29";
+const CACHE_NAME = "animanoizing-v30";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
   "/404.html",
-  "/styles.css?v=obsidian29",
-  "/app.js?v=obsidian29",
+  "/styles.css?v=obsidian30",
+  "/app.js?v=obsidian30",
   "/icon.svg",
   "/icon-192.png",
   "/apple-touch-icon.png",
@@ -18,7 +18,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
       Promise.all(
-        PRECACHE_URLS.map((u) => cache.add(u).catch(() => {}))
+        PRECACHE_URLS.map((u) => cache.add(new Request(u, { cache: "reload" })).catch(() => {}))
       )
     ).then(() => self.skipWaiting())
   );
@@ -63,7 +63,7 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate" || (req.headers.get("Accept") || "").includes("text/html")) {
     event.respondWith(
       fetch(req).then((res) => {
-        if (res && res.ok) {
+        if (res && res.ok && !res.redirected) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
         }

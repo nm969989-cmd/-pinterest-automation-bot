@@ -287,7 +287,7 @@ def audit_affiliate_hops(
     max_hops: int = 6,
 ) -> dict:
     """
-    Multi-hop audit across CF edge -> partner shorteners (fktr.in / grbcsh.in) -> Amazon.in tag.
+    Multi-hop audit across CF edge -> partner shorteners (fktr.in->flipkart.com / grbcsh.in->ajio.com) -> Amazon.in tag.
     Reuses edge_sync.audit_redirect_hops when available, falling back standalone on InstaBox.
     """
     base = (
@@ -329,8 +329,8 @@ def audit_affiliate_hops(
 
     specs = [
         ("amazon_in", f"{base}/r/{urllib.parse.quote(clean_code, safe='')}", expected_tag, "amazon.in"),
-        ("earnkaro", f"{base}/r/{urllib.parse.quote(clean_code, safe='')}?m=earnkaro", "", "fktr.in"),
-        ("grabcash", f"{base}/r/{urllib.parse.quote(clean_code, safe='')}?m=grabcash", "", "grbcsh.in"),
+        ("earnkaro", f"{base}/r/{urllib.parse.quote(clean_code, safe='')}?m=earnkaro", "", "flipkart.com"),
+        ("grabcash", f"{base}/r/{urllib.parse.quote(clean_code, safe='')}?m=grabcash", "", "ajio.com"),
     ]
     results: dict[str, dict] = {}
     all_ok = True

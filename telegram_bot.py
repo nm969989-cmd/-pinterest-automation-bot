@@ -40,12 +40,14 @@ logger = get_logger(__name__)
 
 try:
     from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+    from telegram.error import RetryAfter
     from telegram.ext import (
         Application, CommandHandler, CallbackQueryHandler,
         ChatMemberHandler, MessageHandler, ContextTypes, filters
     )
     _TG_AVAILABLE = True
 except ImportError:
+    RetryAfter = None
     _TG_AVAILABLE = False
     logger.warning("python-telegram-bot not installed. Run: pip install python-telegram-bot")
 
@@ -330,6 +332,7 @@ def format_crosspost_status_block(results: dict) -> str:
         ("imgpile",    "IMGPILE_ENABLED",    "🗄️ ImgPile"),
         ("nostr",      "NOSTR_ENABLED",      "🟣 Nostr"),
         ("diigo",      "DIIGO_ENABLED",      "🔖 Diigo"),
+        ("tumblr",     "TUMBLR_ENABLED",     "📝 Tumblr"),
     ]
 
 
@@ -1647,7 +1650,7 @@ async def cmd_stockstats(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
     try:
         from database import get_stock_stats_today, get_stock_stats_alltime
         import datetime as _dt
-        today_str = (_dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+        today_str = (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
         today  = get_stock_stats_today(today_str)
         alltime = get_stock_stats_alltime()
 
@@ -1812,7 +1815,7 @@ async def _send_daily_report(chat_id):
             PIXELFED_ENABLED, PIXELFED_INSTANCE_URL,
             FREEIMAGE_ENABLED)
         # Use IST date for consistent timezone-aware reporting
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_ist_str = now_ist.strftime("%Y-%m-%d")
         today_display = now_ist.strftime("%d %b %Y")
 
@@ -1955,7 +1958,7 @@ async def _send_daily_morning_schedule(chat_id: str):
         details = get_queue_detail()
         upcoming = get_upcoming_queued_pins(limit=5)
 
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%d %b %Y")
 
         slot_times = []
@@ -2026,33 +2029,38 @@ def _start_daily_summary_thread(token: str, admin_chat_id: str):
         )
 
     def _loop():
+        from database import get_metadata, set_metadata
         logger.info("[TG BOT] Daily summary & 8 AM Schedule scheduler started.")
-        sent_today = None
-        sent_schedule_today = None
+        sent_today = (get_metadata("last_tg_nightly_summary_ist_date", "") or "").strip() or None
+        sent_schedule_today = (get_metadata("last_tg_morning_schedule_ist_date", "") or "").strip() or None
         sent_health_today = None    # BUG-FIX: prevent repeated health-check firing
         sent_repair_today = None    # BUG-FIX: prevent repeated link-repair firing
         # BUG-FIX: Track if the 8 AM window was missed while _loop_ref was None,
-        # so we can send it as soon as the bot is ready (within the same UTC day).
-        missed_schedule_utc_date = None
+        # so we can send it as soon as the bot is ready (within the same IST day).
+        missed_schedule_ist_date = None
         while True:
-            now_utc = datetime.datetime.utcnow()
+            now_utc = datetime.datetime.now(datetime.timezone.utc)
+            today_ist_str = (now_utc + datetime.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
 
             # 08:00 AM IST = 02:30 UTC -> Daily Morning Schedule
-            # BUG-FIX: Widened from ±2 min (28-32) to ±10 min (20-40) so that the
-            # 20-second _loop_ref initialization delay cannot silently skip the window.
-            # Root cause of missing morning messages on restart days.
-            if now_utc.hour == 2 and 20 <= now_utc.minute <= 40 and now_utc.date() != sent_schedule_today:
+            # Persisted in bot_metadata so Render restarts never double-send.
+            if now_utc.hour == 2 and 20 <= now_utc.minute <= 40 and today_ist_str != sent_schedule_today:
                 chat_id = _get_chat_id()
                 if _app_ref and chat_id and _loop_ref:
-                    sent_schedule_today = now_utc.date()
-                    missed_schedule_utc_date = None  # cleared — no longer missed
-                    logger.info(f"[TG BOT] Sending 8:00 AM daily schedule to {chat_id}...")
-                    asyncio.run_coroutine_threadsafe(
-                        _send_daily_morning_schedule(chat_id), _loop_ref
-                    )
+                    persisted_sched = (get_metadata("last_tg_morning_schedule_ist_date", "") or "").strip()
+                    if persisted_sched == today_ist_str:
+                        sent_schedule_today = today_ist_str
+                    else:
+                        sent_schedule_today = today_ist_str
+                        set_metadata("last_tg_morning_schedule_ist_date", today_ist_str)
+                        missed_schedule_ist_date = None  # cleared — no longer missed
+                        logger.info(f"[TG BOT] Sending 8:00 AM daily schedule to {chat_id}...")
+                        asyncio.run_coroutine_threadsafe(
+                            _send_daily_morning_schedule(chat_id), _loop_ref
+                        )
                 else:
                     # BUG-FIX: Mark as missed so catch-up fires when bot becomes ready.
-                    missed_schedule_utc_date = now_utc.date()
+                    missed_schedule_ist_date = today_ist_str
                     logger.warning(
                         "[TG BOT] 8 AM schedule window hit but bot not ready yet "
                         "(_app_ref/_loop_ref not set) — will send as soon as ready."
@@ -2060,35 +2068,42 @@ def _start_daily_summary_thread(token: str, admin_chat_id: str):
 
             # BUG-FIX: Missed-window catch-up: if the 8 AM window passed while the
             # bot was still initializing, send the morning message as soon as possible
-            # (within the same UTC day, before 10:00 UTC = 3:30 PM IST).
+            # (within the same IST day, before 10:00 UTC = 3:30 PM IST).
             if (
-                missed_schedule_utc_date == now_utc.date()
-                and now_utc.date() != sent_schedule_today
+                missed_schedule_ist_date == today_ist_str
+                and today_ist_str != sent_schedule_today
                 and now_utc.hour < 10  # only catch up before 3:30 PM IST
                 and _app_ref and _loop_ref
             ):
                 chat_id = _get_chat_id()
                 if chat_id:
-                    sent_schedule_today = now_utc.date()
-                    missed_schedule_utc_date = None
-                    logger.info(
-                        f"[TG BOT] Sending missed 8:00 AM morning schedule (catch-up) to {chat_id}..."
-                    )
-                    asyncio.run_coroutine_threadsafe(
-                        _send_daily_morning_schedule(chat_id), _loop_ref
-                    )
+                    persisted_sched = (get_metadata("last_tg_morning_schedule_ist_date", "") or "").strip()
+                    sent_schedule_today = today_ist_str
+                    missed_schedule_ist_date = None
+                    if persisted_sched != today_ist_str:
+                        set_metadata("last_tg_morning_schedule_ist_date", today_ist_str)
+                        logger.info(
+                            f"[TG BOT] Sending missed 8:00 AM morning schedule (catch-up) to {chat_id}..."
+                        )
+                        asyncio.run_coroutine_threadsafe(
+                            _send_daily_morning_schedule(chat_id), _loop_ref
+                        )
 
             # 10:00 PM IST = 16:30 UTC -> Daily Nightly Summary Report
-            # At 10 PM IST all 5 posting slots (9AM/1PM/4PM/6PM/8PM IST) are fully done.
-            # BUG-FIX: Use ±2 min window + add missing _loop_ref guard (was crashing if loop not ready)
-            if now_utc.hour == 16 and 28 <= now_utc.minute <= 32 and now_utc.date() != sent_today:
+            # Persisted in bot_metadata so Render restarts never double-send.
+            if now_utc.hour == 16 and 28 <= now_utc.minute <= 32 and today_ist_str != sent_today:
                 chat_id = _get_chat_id()
                 if _app_ref and chat_id and _loop_ref:  # BUG-FIX: was missing _loop_ref check
-                    sent_today = now_utc.date()
-                    logger.info(f"[TG BOT] Sending nightly daily report to {chat_id} (10 PM IST)...")
-                    asyncio.run_coroutine_threadsafe(
-                        _send_daily_report(chat_id), _loop_ref
-                    )
+                    persisted_nightly = (get_metadata("last_tg_nightly_summary_ist_date", "") or "").strip()
+                    if persisted_nightly == today_ist_str:
+                        sent_today = today_ist_str
+                    else:
+                        sent_today = today_ist_str
+                        set_metadata("last_tg_nightly_summary_ist_date", today_ist_str)
+                        logger.info(f"[TG BOT] Sending nightly daily report to {chat_id} (10 PM IST)...")
+                        asyncio.run_coroutine_threadsafe(
+                            _send_daily_report(chat_id), _loop_ref
+                        )
                 else:
                     logger.warning("[TG BOT] Nightly report skipped — admin chat ID not set yet.")
 
@@ -2242,9 +2257,11 @@ async def cmd_removechannel(update: "Update", context: "ContextTypes.DEFAULT_TYP
         return
     channels.remove(channel)
     _state["channels"] = channels
+    os.environ["TELEGRAM_CHANNELS"] = ",".join(channels)
     await update.message.reply_text(
         f"Removed {channel}.\n"
-        f"Now watching {len(channels)} channel(s)."
+        f"Now watching {len(channels)} channel(s).\n"
+        f"Note: Update TELEGRAM_CHANNELS={','.join(channels)} in Render env vars to persist after restart."
     )
     logger.info(f"[TG BOT] Channel removed: {channel}")
 
@@ -2473,7 +2490,7 @@ async def cmd_schedule(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         details = get_queue_detail()
         upcoming = get_upcoming_queued_pins(limit=5)
 
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%d %b %Y")
 
         # ── Always show today's 5 actual slot times ────────────────────────
@@ -3031,7 +3048,8 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
             anime_name=pin["anime_name"],
             board_id=pin.get("board_id", ""),
         )
-        success = bool(pin_status)  # tri-state: "live" / "queued" / False
+        cap_reached = (pin_status == "ifttt_cap_reached")
+        success = bool(pin_status) and not cap_reached  # tri-state: "live" / "queued" / False / "ifttt_cap_reached"
 
         if success:
             uploaded = True
@@ -3109,7 +3127,7 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
                     await msg.reply_text(confirm_text)
             logger.info(f"[TG BOT] /post_now: posted '{pin['title']}' (skipped {stale_dropped} stale)")
         else:
-            # Upload failed — re-queue this pin
+            # Upload failed or IFTTT daily cap reached — re-queue this pin
             enqueue_pin(
                 post_id=pin["post_id"], image_path=image_path,
                 title=pin["title"], description=pin["description"],
@@ -3118,11 +3136,17 @@ async def cmd_postnow(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
                 board_id=pin.get("board_id", ""),
                 priority=pin["priority"], scheduled_date="",
             )
-            await msg.reply_text(
-                f"❌ Upload failed — pin re-queued.{stale_note}\n"
-                f"Check /logs for details."
-            )
-            logger.warning(f"[TG BOT] /post_now: upload failed for '{pin['title']}' — re-queued.")
+            if cap_reached:
+                await msg.reply_text(
+                    f"⏸️ IFTTT daily cap reached — pin kept in queue.{stale_note}"
+                )
+                logger.warning(f"[TG BOT] /post_now: IFTTT daily cap reached for '{pin['title']}' — kept in queue.")
+            else:
+                await msg.reply_text(
+                    f"❌ Upload failed — pin re-queued.{stale_note}\n"
+                    f"Check /logs for details."
+                )
+                logger.warning(f"[TG BOT] /post_now: upload failed for '{pin['title']}' — re-queued.")
 
     except Exception as e:
         if pin and not uploaded:
@@ -3297,7 +3321,8 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                 anime_name=draft["anime_name"],
                 board_id=draft.get("board_id", ""),
             )
-            success = bool(uploaded_status)
+            cap_reached = (uploaded_status == "ifttt_cap_reached")
+            success = bool(uploaded_status) and not cap_reached
             if success:
                 fn = os.path.basename(draft["image_path"])
                 mark_file_uploaded(
@@ -3362,8 +3387,13 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                     priority=1,
                     is_organic=0,
                 )
+                cap_msg = (
+                    f"⏸️ *IFTTT daily cap reached — pin kept in queue!*\n\n📝 *Title:* {draft['title']}"
+                    if cap_reached
+                    else f"⚠️ *Direct upload had an issue — pin queued as Priority #1 instead!*\n\n📝 *Title:* {draft['title']}"
+                )
                 await query.edit_message_caption(
-                    caption=f"⚠️ *Direct upload had an issue — pin queued as Priority #1 instead!*\n\n📝 *Title:* {draft['title']}",
+                    caption=cap_msg,
                     reply_markup=get_queue_keyboard(),
                     parse_mode="Markdown"
                 )
@@ -3399,7 +3429,8 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                 anime_name=draft["anime_name"],
                 board_id=draft.get("board_id", ""),
             )
-            success = bool(uploaded_status)
+            cap_reached = (uploaded_status == "ifttt_cap_reached")
+            success = bool(uploaded_status) and not cap_reached
             if success:
                 fn = os.path.basename(draft["image_path"])
                 mark_file_uploaded(
@@ -3465,8 +3496,13 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
                     priority=1,
                     is_organic=1,
                 )
+                org_cap_msg = (
+                    f"⏸️ *IFTTT daily cap reached — organic pin kept in queue!*\n\n📝 *Title:* {draft['title']}"
+                    if cap_reached
+                    else f"⚠️ *Direct upload had an issue — pin enqueued as Priority #1 Organic Pin!*\n\n📝 *Title:* {draft['title']}"
+                )
                 await query.edit_message_caption(
-                    caption=f"⚠️ *Direct upload had an issue — pin enqueued as Priority #1 Organic Pin!*\n\n📝 *Title:* {draft['title']}",
+                    caption=org_cap_msg,
                     reply_markup=get_queue_keyboard(),
                     parse_mode="Markdown"
                 )
@@ -3653,13 +3689,14 @@ async def handle_approval_callback(update: "Update", context: "ContextTypes.DEFA
             if not row or not row[0]:
                 await query.message.reply_text("ℹ️ No clicked winners recorded in the last 30 days yet.")
             else:
+                import html as _html
                 top_code, top_cnt = str(row[0]), int(row[1] or 0)
                 from viral_radar import generate_spinoff_pins
                 res = generate_spinoff_pins(top_code, count=1)
                 reply = (
                     f"🔁 <b>Top Winner Re-Queued!</b>\n"
-                    f"• Source: <code>{top_code}</code> ({top_cnt} click{'s' if top_cnt != 1 else ''}, 30d)\n"
-                    f"• Anime: <b>{res.get('anime_name', 'Anime')}</b>\n"
+                    f"• Source: <code>{_html.escape(top_code)}</code> ({top_cnt} click{'s' if top_cnt != 1 else ''}, 30d)\n"
+                    f"• Anime: <b>{_html.escape(str(res.get('anime_name', 'Anime')))}</b>\n"
                     f"• Boosted: <b>{res.get('boosted', 0)}</b> | Fresh SEO Variant: <b>{res.get('generated', 0)}</b>\n"
                     f"• Total Queued: <b>{res.get('total', 0)}</b>"
                 )
@@ -3814,6 +3851,11 @@ def send_admin_document(content_bytes: bytes, filename: str, caption: str = "", 
                 fut.result(timeout=timeout)
                 return True
             except Exception as exc:
+                if RetryAfter is not None and isinstance(exc, RetryAfter):
+                    wait_s = min(float(getattr(exc, "retry_after", 1) or 1), 30.0)
+                    logger.warning(f"[TG BOT] send_admin_document rate-limited (RetryAfter {wait_s:.1f}s) — skipping")
+                    time.sleep(wait_s)
+                    return False
                 logger.warning(f"[TG BOT] send_admin_document failed via bot: {exc}")
                 return False
     # Direct Bot API fallback when called outside active polling loop
@@ -3828,6 +3870,15 @@ def send_admin_document(content_bytes: bytes, filename: str, caption: str = "", 
             files={"document": (safe_name, data, "text/csv")},
             timeout=timeout,
         )
+        if resp.status_code == 429:
+            ra = 1.0
+            try:
+                ra = float((resp.json().get("parameters") or {}).get("retry_after", 1.0))
+            except Exception:
+                pass
+            logger.warning(f"[TG BOT] send_admin_document HTTP 429 (retry_after={ra:.1f}s) — skipping")
+            time.sleep(min(max(0.0, ra), 30.0))
+            return False
         return 200 <= resp.status_code < 300
     except Exception as exc:
         logger.warning(f"[TG BOT] send_admin_document HTTP fallback failed: {str(exc).replace(token, '***')}")
@@ -3841,18 +3892,27 @@ def notify_admin(message: str, parse_mode: str = "Markdown"):
     admin_id = _state.get("admin_chat_id") or os.getenv("TELEGRAM_ADMIN_CHAT_ID")
     if not _app_ref or not admin_id or not _loop_ref:
         return
-    try:
-        asyncio.run_coroutine_threadsafe(
-            _app_ref.bot.send_message(
+
+    async def _send():
+        try:
+            await _app_ref.bot.send_message(
                 chat_id=admin_id,
                 text=message,
                 parse_mode=parse_mode,
                 disable_web_page_preview=True,
-            ),
-            _loop_ref
-        )
+            )
+        except Exception as exc:
+            if RetryAfter is not None and isinstance(exc, RetryAfter):
+                wait_s = min(float(getattr(exc, "retry_after", 1) or 1), 30.0)
+                logger.warning(f"[TG BOT] notify_admin rate-limited (RetryAfter {wait_s:.1f}s) — skipping")
+                await asyncio.sleep(wait_s)
+                return
+            logger.warning(f"[TG BOT] Could not notify admin: {exc}")
+
+    try:
+        asyncio.run_coroutine_threadsafe(_send(), _loop_ref)
     except Exception as e:
-        logger.warning(f"[TG BOT] Could not notify admin: {e}")
+        logger.warning(f"[TG BOT] Could not schedule notify_admin: {e}")
 
 
 def notify_admin_confirmed(message: str, parse_mode: str = "Markdown", timeout: float = 20.0, reply_markup=None) -> bool:
@@ -3890,6 +3950,11 @@ def notify_admin_confirmed(message: str, parse_mode: str = "Markdown", timeout: 
         _send(parse_mode)
         return True
     except Exception as e:
+        if RetryAfter is not None and isinstance(e, RetryAfter):
+            wait_s = min(float(getattr(e, "retry_after", 1) or 1), 30.0)
+            logger.warning(f"[TG BOT] notify_admin_confirmed rate-limited (RetryAfter {wait_s:.1f}s) — skipping")
+            time.sleep(wait_s)
+            return False
         if parse_mode:
             logger.warning(f"[TG BOT] Formatted send failed ({e}); retrying as plain text.")
             try:
@@ -3909,19 +3974,28 @@ def notify_admin_with_keyboard(message: str, reply_markup=None, parse_mode: str 
     admin_id = _state.get("admin_chat_id") or os.getenv("TELEGRAM_ADMIN_CHAT_ID")
     if not _app_ref or not admin_id or not _loop_ref:
         return
-    try:
-        asyncio.run_coroutine_threadsafe(
-            _app_ref.bot.send_message(
+
+    async def _send():
+        try:
+            await _app_ref.bot.send_message(
                 chat_id=admin_id,
                 text=message,
                 parse_mode=parse_mode,
                 reply_markup=reply_markup,
                 disable_web_page_preview=True,
-            ),
-            _loop_ref
-        )
+            )
+        except Exception as exc:
+            if RetryAfter is not None and isinstance(exc, RetryAfter):
+                wait_s = min(float(getattr(exc, "retry_after", 1) or 1), 30.0)
+                logger.warning(f"[TG BOT] notify_admin_with_keyboard rate-limited (RetryAfter {wait_s:.1f}s) — skipping")
+                await asyncio.sleep(wait_s)
+                return
+            logger.warning(f"[TG BOT] Could not notify admin with keyboard: {exc}")
+
+    try:
+        asyncio.run_coroutine_threadsafe(_send(), _loop_ref)
     except Exception as e:
-        logger.warning(f"[TG BOT] Could not notify admin with keyboard: {e}")
+        logger.warning(f"[TG BOT] Could not schedule notify_admin_with_keyboard: {e}")
 
 
 _alert_throttle_lock = threading.Lock()
@@ -4007,6 +4081,11 @@ def notify_link_clicked(anime_name: str, title: str, today_count: int, source: s
         try:
             await _app_ref.bot.send_message(chat_id=admin_id, text=text)
         except Exception as e:
+            if RetryAfter is not None and isinstance(e, RetryAfter):
+                wait_s = min(float(getattr(e, "retry_after", 1) or 1), 30.0)
+                logger.warning(f"[TG BOT] Link click notification rate-limited (RetryAfter {wait_s:.1f}s) — skipping")
+                await asyncio.sleep(wait_s)
+                return
             logger.warning(f"[TG BOT] Link click notification failed: {e}")
 
     try:
@@ -4297,6 +4376,7 @@ def notify_admin_pin_posted(title: str, anime_name: str, link: str,
                              imgpile_ok=None, imgpile_url: str = "",
                              nostr_ok=None, nostr_url: str = "",
                              diigo_ok=None, diigo_url: str = "",
+                             tumblr_ok=None, tumblr_url: str = "",
                              pin_live: bool = True,
 
                              image_url: str = ""):
@@ -4345,6 +4425,7 @@ def notify_admin_pin_posted(title: str, anime_name: str, link: str,
         "imgpile_ok": imgpile_ok,
         "nostr_ok": nostr_ok,
         "diigo_ok": diigo_ok,
+        "tumblr_ok": tumblr_ok,
     }
 
     cross_lines = format_crosspost_status_block(results_map)
@@ -4694,7 +4775,7 @@ async def cmd_crosspost(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         from raindrop_uploader import verify_raindrop_token, get_raindrop_collection_info
         from mastodon_uploader import verify_mastodon_token, get_mastodon_profile_info
 
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%Y-%m-%d")
 
         # Pinterest status
@@ -4983,7 +5064,7 @@ async def cmd_deviantart(update: "Update", context: "ContextTypes.DEFAULT_TYPE")
         from deviantart_uploader import verify_deviantart_token
         from database import get_deviantart_stats
         
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%Y-%m-%d")
         
         enabled_str = "🟢 ENABLED" if DEVIANTART_ENABLED else "🔴 DISABLED"
@@ -5024,7 +5105,7 @@ async def cmd_nostr(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         from nostr_uploader import verify_nostr_key
         from database import get_nostr_stats
 
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%Y-%m-%d")
 
         enabled_str = "🟢 ENABLED" if NOSTR_ENABLED else "🔴 DISABLED"
@@ -5054,7 +5135,7 @@ async def cmd_diigo(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         from diigo_uploader import verify_diigo_credentials
         from database import get_diigo_stats
 
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%Y-%m-%d")
 
         enabled_str = "🟢 ENABLED" if DIIGO_ENABLED else "🔴 DISABLED"
@@ -5086,7 +5167,7 @@ async def cmd_imgbb(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         from imgbb_uploader import verify_imgbb_token
         from database import get_imgbb_stats
         
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%Y-%m-%d")
         
         enabled_str = "🟢 ENABLED" if IMGBB_ENABLED else "🔴 DISABLED"
@@ -5119,7 +5200,7 @@ async def cmd_imagekit(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         from imagekit_uploader import verify_imagekit_token, get_imagekit_info
         from database import get_imagekit_stats
         
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%Y-%m-%d")
         
         enabled_str = "🟢 ENABLED" if IMAGEKIT_ENABLED else "🔴 DISABLED"
@@ -5156,7 +5237,7 @@ async def cmd_imgpile(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         from imgpile_uploader import verify_imgpile_token, get_imgpile_info
         from database import get_imgpile_stats
         
-        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
         today_str = now_ist.strftime("%Y-%m-%d")
         
         enabled_str = "🟢 ENABLED" if IMGPILE_ENABLED else "🔴 DISABLED"
@@ -5861,7 +5942,7 @@ async def cmd_ab(update: "Update", context: "ContextTypes.DEFAULT_TYPE"):
         return
     try:
         from ab_tester import format_ab_leaderboard
-        await update.message.reply_text(format_ab_leaderboard(), parse_mode="Markdown")
+        await update.message.reply_text(format_ab_leaderboard(), parse_mode="HTML")
     except Exception as e:
         logger.error(f"[TG BOT] cmd_ab error: {e}", exc_info=True)
         await update.message.reply_text(f"❌ A/B error: {e}")

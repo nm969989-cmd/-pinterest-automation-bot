@@ -105,6 +105,60 @@ def _safe_db_call(fn_name: str, *args, **kwargs):
     return None
 
 
+def _fetch_tracked_links_paginated(
+    links_url: str,
+    sync_token: str,
+    page_size: int = 100,
+    max_pages: int = 5,
+) -> list[dict]:
+    """Fetch /api/tracked_links across pages up to a safety cap."""
+    rows: list[dict] = []
+    offset = 0
+    headers = {
+        "Authorization": f"Bearer {sync_token}",
+        "X-Sync-Token": sync_token,
+        "Accept": "application/json",
+    }
+    for _ in range(max_pages):
+        r = requests.get(
+            f"{links_url}?limit={page_size}&offset={offset}",
+            headers=headers,
+            timeout=15,
+        )
+        if not r.ok:
+            if offset == 0:
+                print(f"[WARN] tracked_links fetch HTTP {r.status_code}")
+            break
+        body = r.json()
+        if not isinstance(body, dict):
+            break
+        batch = body.get("links") or body.get("items") or []
+        if not isinstance(batch, list) or not batch:
+            break
+        rows.extend(x for x in batch if isinstance(x, dict))
+        total_raw = body.get("total")
+        next_raw = body.get("next_offset")
+        if next_raw is not None:
+            try:
+                next_offset = int(next_raw)
+            except (TypeError, ValueError):
+                next_offset = offset + len(batch)
+            if next_offset <= offset:
+                break
+            offset = next_offset
+        else:
+            offset += len(batch)
+        if total_raw is not None:
+            try:
+                if offset >= int(total_raw):
+                    break
+            except (TypeError, ValueError):
+                pass
+        elif len(batch) < page_size:
+            break
+    return rows
+
+
 def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[dict], list[dict]]:
     """
     Lightweight read-only check of up to `limit` direct Amazon /dp/ URLs.
@@ -117,19 +171,7 @@ def _check_amazon_404_asins(browser, base: str, limit: int = 12) -> tuple[list[d
 
     links_url = (os.environ.get("RENDER_LINKS_URL") or f"{base}/api/tracked_links").strip()
     try:
-        r = requests.get(
-            f"{links_url}?limit=40&offset=0",
-            headers={
-                "Authorization": f"Bearer {sync_token}",
-                "X-Sync-Token": sync_token,
-                "Accept": "application/json",
-            },
-            timeout=15,
-        )
-        if not r.ok:
-            return [], []
-        body = r.json()
-        rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
+        rows = _fetch_tracked_links_paginated(links_url, sync_token, page_size=40, max_pages=5)
     except Exception:
         return [], []
 
@@ -421,20 +463,7 @@ def enrich_generic_pin_links(
         tracked_rows: list[dict] = []
         links_url = (os.environ.get("RENDER_LINKS_URL") or f"{base_url}/api/tracked_links").strip()
         try:
-            r = requests.get(
-                f"{links_url}?limit=100&offset=0",
-                headers={
-                    "Authorization": f"Bearer {sync_token}",
-                    "X-Sync-Token": sync_token,
-                    "Accept": "application/json",
-                },
-                timeout=15,
-            )
-            if r.ok:
-                body = r.json()
-                tracked_rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
-            else:
-                print(f"[WARN] pin enrichment tracked_links fetch HTTP {r.status_code}")
+            tracked_rows = _fetch_tracked_links_paginated(links_url, sync_token, page_size=100, max_pages=5)
         except Exception as exc:
             print(f"[WARN] pin enrichment tracked_links fetch failed: {exc}")
 
@@ -494,10 +523,14 @@ def enrich_generic_pin_links(
             try:
                 resp = page.goto(amz_url, wait_until="domcontentloaded", timeout=15000)
                 status = resp.status if resp else 0
-                if status >= 400:
-                    continue
-                body_low = (page.inner_text("body") or "")[:6000].lower()
-                title_low = (page.title() or "").lower()
+                try:
+                    body_low = (page.inner_text("body") or "")[:6000].lower()
+                except Exception:
+                    body_low = ""
+                try:
+                    title_low = (page.title() or "").lower()
+                except Exception:
+                    title_low = ""
                 combined = f"{title_low}\n{body_low}"
                 if any(marker in combined for marker in CAPTCHA_MARKERS):
                     print(f"[WARN] CAPTCHA encountered on {code} — stopping pin enrichment early.")
@@ -506,13 +539,16 @@ def enrich_generic_pin_links(
                         stats_out["captcha_stopped"] = True
                     break
                 if status == 503:
+                    print(f"[WARN] HTTP 503 (soft) on {code} — recording soft strike.")
                     _safe_db_call("record_sku_strike", code, "http_503", is_soft_error=True)
                     continue
-                if any(marker in combined for marker in DEAD_ASIN_MARKERS):
+                if status == 404 or any(marker in combined for marker in DEAD_ASIN_MARKERS):
                     print(f"[PIN_ENRICH_SKIP] {code} 404")
                     _safe_db_call("record_sku_strike", code, "404", is_soft_error=False)
                     if stats_out is not None:
                         stats_out["skipped"] = stats_out.get("skipped", 0) + 1
+                    continue
+                if status >= 400:
                     continue
                 if any(marker in combined for marker in OOS_ASIN_MARKERS):
                     print(f"[PIN_ENRICH_SKIP] {code} unavailable")
@@ -783,7 +819,7 @@ def run_thumbnail_sweep(base_url: str, limit: int = MAX_THUMB_SWEEP) -> dict:
             browser.close()
 
     queued = 0
-    sync_url = (os.environ.get("RENDER_SYNC_URL") or "").strip()
+    sync_url = (os.environ.get("RENDER_SYNC_URL") or f"{base}/api/sync_deals").strip()
     sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
     if broken and sync_url and sync_token:
         try:

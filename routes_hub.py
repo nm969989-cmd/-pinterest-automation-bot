@@ -16,6 +16,12 @@ hub_bp = Blueprint("hub_bp", __name__)
 
 _SITE_EVENT_RATE_LOCK = threading.Lock()
 _SITE_EVENT_RATE: dict[str, list[float]] = {}
+_SITE_EVENT_GLOBAL_TIMES: list[float] = []
+_SITE_EVENT_GLOBAL_CAP = 600
+_SITE_EVENT_FALLBACK_TYPES = frozenset({
+    "pageview", "search", "zero_search", "buy_click", "oos_report",
+    "page_not_found", "redirect_click",
+})
 
 
 def push_kv_route_override(code: str, target_url: str, merchant: str = "amazon_in") -> dict:
@@ -169,18 +175,26 @@ def api_site_event():
     if not isinstance(payload, dict):
         return "", 204
     ev = str(payload.get("event_type") or "").strip().lower()
-    if ev not in ("pageview", "search", "zero_search", "buy_click", "oos_report"):
+    try:
+        from catalog_policy import ALLOWED_SITE_EVENT_TYPES as _allowed_ev
+    except Exception:
+        _allowed_ev = _SITE_EVENT_FALLBACK_TYPES
+    if ev not in _allowed_ev:
         return "", 204
     vkey = str(payload.get("visitor_key") or "").strip()[:16]
     rate_key = vkey or "anon"
     rate_cap = 30 if vkey else 60
     now_t = time.monotonic()
     with _SITE_EVENT_RATE_LOCK:
+        _SITE_EVENT_GLOBAL_TIMES[:] = [t for t in _SITE_EVENT_GLOBAL_TIMES if now_t - t < 60.0]
+        if len(_SITE_EVENT_GLOBAL_TIMES) >= _SITE_EVENT_GLOBAL_CAP:
+            return "", 204
         bucket = [t for t in _SITE_EVENT_RATE.get(rate_key, []) if now_t - t < 60.0]
         if len(bucket) >= rate_cap:
             return "", 204
         bucket.append(now_t)
         _SITE_EVENT_RATE[rate_key] = bucket
+        _SITE_EVENT_GLOBAL_TIMES.append(now_t)
         if len(_SITE_EVENT_RATE) > 2000:
             stale = [k for k, v in _SITE_EVENT_RATE.items() if not v or now_t - v[-1] >= 60.0]
             for k in stale[:1000]:

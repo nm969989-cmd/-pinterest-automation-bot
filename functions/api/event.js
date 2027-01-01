@@ -1,27 +1,18 @@
 // Cloudflare Pages Function: privacy-friendly edge event relay (/api/event -> Render site_events)
-// Optional D1 (env.EVENTS_DB) async buffer so events survive Render cold starts.
+// D1 (env.EVENTS_DB) async buffer via shared helpers so events survive Render cold starts.
+// Accepts page_not_found & redirect_click (matching catalog_policy.ALLOWED_SITE_EVENT_TYPES).
 // Zero cookies, zero raw IP stored — only a daily rotating SHA-256 12-char hash prefix + country code.
 
+import {
+  ALLOWED_EVENTS,
+  ALLOWED_SRC_RE,
+  BOT_UA_RE,
+  makeVisitorKey,
+  sanitizeMerchant,
+  scheduleD1Event,
+} from "../_shared/edge_utils.js";
+
 const RENDER_EVENT_URL = "https://pinterest-automation-bot.onrender.com/api/site_event";
-const ALLOWED_EVENTS = new Set(["pageview", "search", "zero_search", "buy_click", "oos_report"]);
-const ALLOWED_SRC_RE = /^[a-z]{2,8}$/;
-const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|facebookexternalhit|twitterbot|whatsapp|telegrambot|uptimerobot/i;
-
-async function makeVisitorKey(ip) {
-  const day = new Date().toISOString().slice(0, 10);
-  const raw = `${day}|${ip || "anon"}|animanoizing-edge`;
-  try {
-    const buf = new TextEncoder().encode(raw);
-    const hash = await crypto.subtle.digest("SHA-256", buf);
-    const hex = Array.from(new Uint8Array(hash))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    return hex.slice(0, 12);
-  } catch (_) {
-    return "";
-  }
-}
-
 const MAX_PAYLOAD_BYTES = 4096;
 
 export async function onRequestOptions() {
@@ -99,31 +90,20 @@ export async function onRequestPost(context) {
     context.waitUntil(forward);
   }
 
-  // Optional durable D1 buffer (zero errors when env.EVENTS_DB is not bound yet)
-  const db = context.env && context.env.EVENTS_DB;
-  if (db && typeof db.prepare === "function") {
-    const merchant = String((body && body.merchant) || "")
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, "")
-      .slice(0, 32);
-    const rawSrc = String((body && body.src) || "").trim().toLowerCase();
-    const src = ALLOWED_SRC_RE.test(rawSrc) ? rawSrc : "web";
-    const ts = new Date().toISOString();
-    const d1Task = Promise.resolve()
-      .then(() =>
-        db
-          .prepare(
-            "INSERT INTO edge_events (ts, event_type, path, query, code, merchant, src, country, visitor_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-          )
-          .bind(ts, eventType, path, query, code, merchant, src, country, visitorKey)
-          .run()
-      )
-      .catch(() => {});
-    if (typeof context.waitUntil === "function") {
-      context.waitUntil(d1Task);
-    }
-  }
+  // Durable D1 buffer via shared helper (env.EVENTS_DB)
+  const merchant = sanitizeMerchant(body && body.merchant);
+  const rawSrc = String((body && body.src) || "").trim().toLowerCase();
+  const src = ALLOWED_SRC_RE.test(rawSrc) ? rawSrc : "web";
+  scheduleD1Event(context, {
+    event_type: eventType,
+    path,
+    query,
+    code,
+    merchant,
+    src,
+    country,
+    visitor_key: visitorKey,
+  });
 
   return new Response(null, { status: 204, headers });
 }

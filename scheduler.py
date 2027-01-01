@@ -36,7 +36,11 @@ def _get_max_posts() -> int:
 _last_empty_queue_alert_ts = 0.0
 _last_daily_limit_notice_day = ""
 
-MAX_POSTS_PER_DAY = _get_max_posts()
+
+def __getattr__(name: str):
+    if name == "MAX_POSTS_PER_DAY":
+        return _get_max_posts()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # Base IST posting times: 9:00 AM, 1:00 PM, 4:00 PM, 6:00 PM, 8:00 PM
 # IST = UTC+5:30, so in UTC: 3:30, 7:30, 10:30, 12:30, 14:30
@@ -1152,6 +1156,10 @@ class PinScheduler:
                         set_metadata("last_instabox_backup_try_ts", str(now_ts_loop))
 
                         def _daily_ib_backup(_day=_today_ib):
+                            from loop_runner import SHARED_INSTABOX_MUTEX
+                            if not SHARED_INSTABOX_MUTEX.acquire("legacy_ib_backup"):
+                                logger.info(f"[InstaBox Backup] {_day} skipped — mutex busy ({SHARED_INSTABOX_MUTEX.holder})")
+                                return
                             try:
                                 from instabox_bridge import run_daily_backup
                                 from telegram_bot import notify_admin
@@ -1169,6 +1177,8 @@ class PinScheduler:
                                     )
                             except Exception as _be:
                                 logger.warning(f"[InstaBox Backup] {_day} failed: {_be}")
+                            finally:
+                                SHARED_INSTABOX_MUTEX.release()
 
                         self._instabox_backup_thread = threading.Thread(
                             target=_daily_ib_backup, daemon=True, name="DailyInstaBoxBackup"
@@ -1182,12 +1192,18 @@ class PinScheduler:
                             set_metadata("last_instabox_slot", _ib_slot)
 
                             def _auto_instabox(_slot=_ib_slot):
+                                from loop_runner import SHARED_INSTABOX_MUTEX
+                                if not SHARED_INSTABOX_MUTEX.acquire("legacy_ib_scan"):
+                                    logger.info(f"[InstaBox Auto] Slot {_slot} skipped — mutex busy ({SHARED_INSTABOX_MUTEX.holder})")
+                                    return
                                 try:
                                     from instabox_bridge import trigger_worker_scan
                                     res = trigger_worker_scan(timeout_sec=150)
                                     logger.info(f"[InstaBox Auto] Slot {_slot} done: ok={res.get('ok')} exit={res.get('exit_code')}")
                                 except Exception as _ie:
                                     logger.warning(f"[InstaBox Auto] Slot {_slot} failed: {_ie}")
+                                finally:
+                                    SHARED_INSTABOX_MUTEX.release()
 
                             self._instabox_thread = threading.Thread(
                                 target=_auto_instabox, daemon=True, name="AutoInstaBoxScan"
@@ -1210,6 +1226,10 @@ class PinScheduler:
                         set_metadata("last_anomaly_try_ts", str(now_ts_loop))
 
                         def _daily_ib_anomaly(_day=_today_ib):
+                            from loop_runner import SHARED_INSTABOX_MUTEX
+                            if not SHARED_INSTABOX_MUTEX.acquire("legacy_ib_anomaly"):
+                                logger.info(f"[InstaBox Anomaly] {_day} skipped — mutex busy ({SHARED_INSTABOX_MUTEX.holder})")
+                                return
                             try:
                                 from instabox_bridge import run_anomaly_scan
                                 from telegram_bot import notify_admin
@@ -1221,6 +1241,8 @@ class PinScheduler:
                                     notify_admin(f"InstaBox Anomaly Alert:\n{(res.get('stdout') or res.get('error') or '')[:1000]}")
                             except Exception as _ae:
                                 logger.warning(f"[InstaBox Anomaly] Failed: {_ae}")
+                            finally:
+                                SHARED_INSTABOX_MUTEX.release()
 
                         self._instabox_anomaly_thread = threading.Thread(
                             target=_daily_ib_anomaly, daemon=True, name="DailyInstaBoxAnomaly"
@@ -1243,6 +1265,10 @@ class PinScheduler:
                         set_metadata("last_smoke_test_try_ts", str(now_ts_loop))
 
                         def _daily_ib_smoke(_day=_today_ib):
+                            from loop_runner import SHARED_INSTABOX_MUTEX
+                            if not SHARED_INSTABOX_MUTEX.acquire("legacy_ib_smoke"):
+                                logger.info(f"[InstaBox Smoke] {_day} skipped — mutex busy ({SHARED_INSTABOX_MUTEX.holder})")
+                                return
                             try:
                                 from instabox_bridge import run_funnel_smoke
                                 from telegram_bot import notify_admin
@@ -1257,6 +1283,8 @@ class PinScheduler:
                                     )
                             except Exception as _se:
                                 logger.warning(f"[InstaBox Smoke] Failed: {_se}")
+                            finally:
+                                SHARED_INSTABOX_MUTEX.release()
 
                         self._instabox_smoke_thread = threading.Thread(
                             target=_daily_ib_smoke, daemon=True, name="DailyInstaBoxSmoke"
@@ -1279,6 +1307,10 @@ class PinScheduler:
                         set_metadata("last_static_hub_build_try_ts", str(now_ts_loop))
 
                         def _daily_ib_hub_build(_day=_today_ib):
+                            from loop_runner import SHARED_INSTABOX_MUTEX
+                            if not SHARED_INSTABOX_MUTEX.acquire("legacy_ib_hub_build"):
+                                logger.info(f"[InstaBox UnifiedPipeline] {_day} skipped — mutex busy ({SHARED_INSTABOX_MUTEX.holder})")
+                                return
                             try:
                                 from instabox_bridge import run_unified_pipeline
                                 from telegram_bot import notify_admin
@@ -1300,6 +1332,8 @@ class PinScheduler:
                                     )
                             except Exception as _he:
                                 logger.warning(f"[InstaBox UnifiedPipeline] Failed: {_he}")
+                            finally:
+                                SHARED_INSTABOX_MUTEX.release()
 
                         self._instabox_hub_thread = threading.Thread(
                             target=_daily_ib_hub_build, daemon=True, name="DailyInstaBoxStaticHub"
@@ -1353,12 +1387,18 @@ class PinScheduler:
                         set_metadata("last_thumb_sweep_week", _iso_week)
 
                         def _weekly_ib_thumbsweep(_wk=_iso_week):
+                            from loop_runner import SHARED_INSTABOX_MUTEX
+                            if not SHARED_INSTABOX_MUTEX.acquire("legacy_ib_thumbsweep"):
+                                logger.info(f"[InstaBox ThumbSweep] {_wk} skipped — mutex busy ({SHARED_INSTABOX_MUTEX.holder})")
+                                return
                             try:
                                 from instabox_bridge import run_thumbnail_sweep
                                 res = run_thumbnail_sweep(timeout_sec=90)
                                 logger.info(f"[InstaBox ThumbSweep] {_wk} done: ok={res.get('ok')}")
                             except Exception as _te:
                                 logger.warning(f"[InstaBox ThumbSweep] Failed: {_te}")
+                            finally:
+                                SHARED_INSTABOX_MUTEX.release()
 
                         self._instabox_thumbsweep_thread = threading.Thread(
                             target=_weekly_ib_thumbsweep, daemon=True, name="WeeklyInstaBoxThumbSweep"
@@ -1377,6 +1417,10 @@ class PinScheduler:
                         set_metadata("last_instabox_digest_week", _iso_week)
 
                         def _weekly_ib_digest(_wk=_iso_week):
+                            from loop_runner import SHARED_INSTABOX_MUTEX
+                            if not SHARED_INSTABOX_MUTEX.acquire("legacy_ib_digest"):
+                                logger.info(f"[InstaBox Digest] {_wk} skipped — mutex busy ({SHARED_INSTABOX_MUTEX.holder})")
+                                return
                             try:
                                 from instabox_bridge import fetch_weekly_price_digest
                                 from telegram_bot import notify_admin
@@ -1385,6 +1429,8 @@ class PinScheduler:
                                     notify_admin(res["summary"])
                             except Exception as _de:
                                 logger.warning(f"[InstaBox Digest] Failed: {_de}")
+                            finally:
+                                SHARED_INSTABOX_MUTEX.release()
 
                         self._instabox_digest_thread = threading.Thread(
                             target=_weekly_ib_digest, daemon=True, name="WeeklyInstaBoxDigest"

@@ -9,6 +9,7 @@ Runs in sequence with graceful per-step error isolation:
   5. Optional auto-commit/push site/ ONLY when GITHUB_SYNC_TOKEN is set (never logged)
 """
 
+import base64
 import datetime
 import os
 import re
@@ -108,42 +109,70 @@ def _step_thumbnail_sweep(base_url: str) -> tuple[int, int, int, int, int]:
 
 
 def _step_audit_over_budget(base_url: str, sync_token: str) -> int:
-    """Flag tracked_links whose conservative INR price exceeds LOW_PRICE_MAX_INR."""
+    """Flag tracked_links whose conservative INR price exceeds LOW_PRICE_MAX_INR (paginated)."""
     if not sync_token:
         return 0
     flagged = 0
+    headers = {
+        "Authorization": f"Bearer {sync_token}",
+        "X-Sync-Token": sync_token,
+        "Accept": "application/json",
+    }
     try:
-        r = requests.get(
-            f"{base_url}/api/tracked_links?limit=100&offset=0",
-            headers={
-                "Authorization": f"Bearer {sync_token}",
-                "X-Sync-Token": sync_token,
-                "Accept": "application/json",
-            },
-            timeout=15,
-        )
-        if not r.ok:
-            return 0
-        body = r.json()
-        rows = body.get("links") or body.get("items") or [] if isinstance(body, dict) else []
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            raw_p = row.get("last_price")
-            if raw_p in (None, "", 0):
-                continue
-            try:
-                price = float(raw_p)
-            except (TypeError, ValueError):
-                continue
-            cur = str(row.get("price_currency") or "USD").strip().upper()
-            rate = _TO_INR_RATES.get(cur)
-            if not rate:
-                continue
-            inr_est = price * rate
-            if inr_est > LOW_PRICE_MAX_INR:
-                flagged += 1
-                print(f"[OVER_BUDGET] {row.get('code', '?')} ~INR {inr_est:.0f} > {LOW_PRICE_MAX_INR:.0f}")
+        offset = 0
+        page_size = 100
+        for _ in range(5):
+            r = requests.get(
+                f"{base_url}/api/tracked_links?limit={page_size}&offset={offset}",
+                headers=headers,
+                timeout=15,
+            )
+            if not r.ok:
+                break
+            body = r.json()
+            if not isinstance(body, dict):
+                break
+            rows = body.get("links") or body.get("items") or []
+            if not isinstance(rows, list) or not rows:
+                break
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                raw_p = row.get("last_price")
+                if raw_p in (None, "", 0):
+                    continue
+                try:
+                    price = float(raw_p)
+                except (TypeError, ValueError):
+                    continue
+                cur = str(row.get("price_currency") or "USD").strip().upper()
+                rate = _TO_INR_RATES.get(cur)
+                if not rate:
+                    continue
+                inr_est = price * rate
+                if inr_est > LOW_PRICE_MAX_INR:
+                    flagged += 1
+                    print(f"[OVER_BUDGET] {row.get('code', '?')} ~INR {inr_est:.0f} > {LOW_PRICE_MAX_INR:.0f}")
+            next_raw = body.get("next_offset")
+            total_raw = body.get("total")
+            if next_raw is not None:
+                try:
+                    next_offset = int(next_raw)
+                except (TypeError, ValueError):
+                    next_offset = offset + len(rows)
+                if next_offset <= offset:
+                    break
+                offset = next_offset
+            else:
+                offset += len(rows)
+            if total_raw is not None:
+                try:
+                    if offset >= int(total_raw):
+                        break
+                except (TypeError, ValueError):
+                    pass
+            elif len(rows) < page_size:
+                break
     except Exception as e:
         print(f"[WARN] over_budget audit skipped: {e}")
     return flagged
@@ -161,7 +190,11 @@ def _step_discover_in_fashion(base_url: str = "", sync_token: str = "") -> int:
         count = len(items)
         submitted = 0
         if base_url and sync_token and items:
-            headers = {"X-Sync-Token": sync_token, "Content-Type": "application/json"}
+            headers = {
+                "Authorization": f"Bearer {sync_token}",
+                "X-Sync-Token": sync_token,
+                "Content-Type": "application/json",
+            }
             for it in items[:10]:
                 if not isinstance(it, dict):
                     continue
@@ -181,7 +214,9 @@ def _step_discover_in_fashion(base_url: str = "", sync_token: str = "") -> int:
                             "image_url": str(it.get("image_url") or ""),
                             "last_price": it.get("last_price"),
                             "prev_price": it.get("prev_price"),
-                            "price_currency": "INR",
+                            "price_currency": str(
+                                it.get("price_currency") or it.get("currency") or "INR"
+                            ).strip().upper(),
                             "source": "instabox",
                         },
                         headers=headers,
@@ -281,10 +316,17 @@ def _step_optional_git_push() -> bool:
             bare = repo_url[len("https://"):]
             if "@" in bare:
                 bare = bare.split("@", 1)[1]
-            auth_url = f"https://x-access-token:{token}@{bare}"
+            clean_url = f"https://{bare}"
+            basic_b64 = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+            push_env = os.environ.copy()
+            push_env["GIT_TERMINAL_PROMPT"] = "0"
+            push_env["GIT_CONFIG_COUNT"] = "1"
+            push_env["GIT_CONFIG_KEY_0"] = "http.extraheader"
+            push_env["GIT_CONFIG_VALUE_0"] = f"AUTHORIZATION: basic {basic_b64}"
             push_res = subprocess.run(
-                ["git", "push", auth_url, "HEAD:master"],
+                ["git", "push", clean_url, "HEAD:master"],
                 cwd=str(REPO_ROOT),
+                env=push_env,
                 capture_output=True,
                 text=True,
                 timeout=45,
@@ -334,9 +376,9 @@ def _step_redirect_guard(base_url: str) -> bool:
             from redirect_guard import check_redirect_chain
         except ImportError:
             from instabox_worker.redirect_guard import check_redirect_chain
-        res = check_redirect_chain(base_url, "dp_B0C3H8LDQR", expected_tag="animeasthet06-21") or {}
+        res = check_redirect_chain(base_url, "dp_B0G3PDDZ7P", expected_tag="animeasthet06-21") or {}
         ok = bool(res.get("ok"))
-        print(f"[{'OK' if ok else 'WARN'}] redirect_guard dp_B0C3H8LDQR ok={ok}")
+        print(f"[{'OK' if ok else 'WARN'}] redirect_guard dp_B0G3PDDZ7P ok={ok}")
         return ok
     except Exception as e:
         print(f"[WARN] redirect_guard skipped: {e}")
@@ -353,7 +395,7 @@ def _step_probe_cloudflare_edge() -> bool:
     try:
         home = requests.get(f"{edge_base}/", timeout=15)
         home_ok = home.status_code == 200
-        redir = requests.get(f"{edge_base}/r/dp_B0C3H8LDQR", allow_redirects=False, timeout=15)
+        redir = requests.get(f"{edge_base}/r/dp_B0G3PDDZ7P", allow_redirects=False, timeout=15)
         loc = (redir.headers.get("Location") or "")
         redir_ok = redir.status_code == 302 and "animeasthet06-21" in loc
         sm = requests.get(f"{edge_base}/sitemap.xml", timeout=15)

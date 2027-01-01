@@ -120,6 +120,10 @@ def _sniff_format(data: bytes) -> str | None:
         return "jpeg"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "webp"
+    if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis"):
+        return "avif"
+    if len(data) >= 2 and data[:2] == b"BM":
+        return "bmp"
     return None
 
 
@@ -150,7 +154,7 @@ def _parse_total_length(headers, body_len: int) -> int | None:
     content_length = headers.get("Content-Length") if headers else None
     if content_length and str(content_length).strip().isdigit():
         return int(str(content_length).strip())
-    return body_len if body_len > 0 else None
+    return None
 
 
 def _default_urllib_probe(url: str, timeout: float = 8.0) -> dict:
@@ -170,6 +174,7 @@ def _default_urllib_probe(url: str, timeout: float = 8.0) -> dict:
             return {
                 "status": status,
                 "content_length": content_length,
+                "size_unknown": (200 <= status < 300 and content_length is None),
                 "ttfb_ms": round(first_byte_ms, 2),
                 "body": body,
                 "error": None,
@@ -219,6 +224,7 @@ def _classify_probe(
     issues: list[str] = []
     soft_error = False
 
+    size_unknown = bool(res.get("size_unknown")) or (200 <= status < 300 and content_length is None)
     # 1. Permanent dead statuses -> clear_and_heal
     if status in PERMANENT_DEAD_STATUSES:
         issues.append(f"HTTP {status} permanent dead image")
@@ -227,6 +233,7 @@ def _classify_probe(
             "soft_error": False,
             "width_px": width_px,
             "content_length": content_length,
+            "size_unknown": False,
             "ttfb_ms": ttfb_ms,
             "fmt": fmt,
             "error": error,
@@ -308,6 +315,7 @@ def _classify_probe(
                 "soft_error": False,
                 "width_px": width_px,
                 "content_length": content_length,
+                "size_unknown": size_unknown,
                 "ttfb_ms": ttfb_ms,
                 "fmt": fmt,
                 "error": error,
@@ -326,6 +334,7 @@ def _classify_probe(
                 "soft_error": False,
                 "width_px": width_px,
                 "content_length": content_length,
+                "size_unknown": size_unknown,
                 "ttfb_ms": ttfb_ms,
                 "fmt": fmt,
                 "error": error,
@@ -338,6 +347,7 @@ def _classify_probe(
             "soft_error": False,
             "width_px": width_px,
             "content_length": content_length,
+            "size_unknown": size_unknown,
             "ttfb_ms": ttfb_ms,
             "fmt": fmt,
             "error": error,

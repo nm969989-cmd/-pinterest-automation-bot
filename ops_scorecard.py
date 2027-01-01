@@ -224,11 +224,22 @@ def render_monday_ops_card(ops: dict[str, Any] | None) -> tuple[str, list[list[d
             elig = "auto-ok" if info.get("auto_eligible") else "advisory"
             lines.append(f"  - {cat}: {winner} ({lc} vs {rc}, {ratio:.1f}x, {elig})")
             if len(promote_buttons) < 4:
-                cat_short = str(cat)[:12].lower()
-                st_short = winner[:12].lower()
-                cb = _safe_cb(f"p28:sw:{cat_short}:{st_short}")
+                cat_slug = str(cat).strip().lower()
+                st_slug = winner.strip().lower()
+                full_cb = f"p28:sw:{cat_slug}:{st_slug}"
+                if len(full_cb.encode("utf-8")) <= MAX_CALLBACK_BYTES:
+                    cb = full_cb
+                    cat_lbl = cat_slug
+                    st_lbl = st_slug
+                else:
+                    prefix = "p28:sw:"
+                    avail = MAX_CALLBACK_BYTES - len(prefix.encode("utf-8")) - 1
+                    half = avail // 2
+                    st_lbl = st_slug[: min(len(st_slug), max(6, half))]
+                    cat_lbl = cat_slug[: max(1, avail - len(st_lbl))]
+                    cb = _safe_cb(f"{prefix}{cat_lbl}:{st_lbl}")
                 promote_buttons.append({
-                    "text": f"★ {cat_short[:8]}→{st_short[:6]}",
+                    "text": f"★ {cat_lbl[:13]}→{st_lbl[:8]}",
                     "callback_data": cb,
                 })
 
@@ -254,11 +265,11 @@ def render_monday_ops_card(ops: dict[str, Any] | None) -> tuple[str, list[list[d
         {"text": "📊 A/B Adv", "callback_data": _safe_cb("p29:ab")},
         {"text": "🧾 Recon CSV", "callback_data": _safe_cb("p29:recon")},
     ])
-    action_row = [{"text": "💓 Pulse", "callback_data": _safe_cb("hub:pulse")}]
-    if snap["auto_freeze"]:
-        action_row.insert(0, {"text": "▶️ Resume Auto", "callback_data": _safe_cb("p28:res")})
-    else:
-        action_row.insert(0, {"text": "▶️ Resume", "callback_data": _safe_cb("p28:res")})
+    resume_label = "▶️ Resume Auto" if snap["auto_freeze"] else "▶️ Resume"
+    action_row = [
+        {"text": resume_label, "callback_data": _safe_cb("p28:res")},
+        {"text": "💓 Pulse", "callback_data": _safe_cb("hub:pulse")},
+    ]
     rows.append(action_row)
 
     # Hard cap total inline buttons at MAX_INLINE_BUTTONS (12)

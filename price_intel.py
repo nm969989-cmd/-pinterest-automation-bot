@@ -25,7 +25,9 @@ from catalog_policy import (
     _parse_ts,
     amazon_price_tracking_approved,
     bucket_sparkline,
+    canonical_store_key,
     evaluate_cross_store_gap,
+    is_amazon_merchant,
     render_svg_sparkline,
     to_inr,
 )
@@ -39,12 +41,6 @@ DEFAULT_TTL_IDLE_DAYS: float = 90.0
 DEFAULT_TTL_WARN_DAYS: float = 88.0
 
 _VALID_WATCH_MODES = frozenset({"restock", "price_drop"})
-
-
-def is_amazon_merchant(merchant: str) -> bool:
-    """Return True if merchant refers to an Amazon storefront."""
-    low = str(merchant or "").strip().lower()
-    return "amazon" in low or low in ("amzn", "amzn_in", "amzn_us", "amzn_de")
 
 
 def _clean_ts_iso(ts: Any = None) -> tuple[datetime, str]:
@@ -150,8 +146,19 @@ class SqlitePriceStore:
             yield ctx
 
     def _ensure_schema(self, conn: sqlite3.Connection) -> None:
+        # Check live table existence rather than permanently trusting a stale flag
+        # (guards against recreated/swapped SQLite DBs via the same conn_factory).
         if self._schema_ready:
-            return
+            rows = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('sku_price_history', 'watchlist_subs')"
+            ).fetchall()
+            if len(rows) == 2:
+                cols = {
+                    r[1] for r in conn.execute("PRAGMA table_info(sku_price_history)").fetchall()
+                }
+                if "merchant" in cols and "currency" in cols:
+                    return
+            self._schema_ready = False
         try:
             conn.execute("PRAGMA journal_mode=WAL")
         except sqlite3.Error:
@@ -738,10 +745,19 @@ def _resolve_state(
     sku_id: str,
     merchant: str,
 ) -> dict[str, Any] | None:
+    target_m = canonical_store_key(merchant)
     if (sku_id, merchant) in current_states:
         return current_states[(sku_id, merchant)]
+    for key, val in current_states.items():
+        if isinstance(key, tuple) and len(key) == 2 and key[0] == sku_id:
+            if canonical_store_key(str(key[1])) == target_m:
+                return val
     if sku_id in current_states:
-        return current_states[sku_id]
+        state = current_states[sku_id]
+        if isinstance(state, dict):
+            state_m = str(state.get("merchant") or "").strip()
+            if state_m and canonical_store_key(state_m) == target_m:
+                return state
     return None
 
 

@@ -25,6 +25,14 @@ def _ist_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
 
 
+def _md_escape(text) -> str:
+    """Escape Telegram legacy Markdown metacharacters in dynamic content."""
+    s = str(text or "")
+    for ch in ("\\", "*", "_", "`", "["):
+        s = s.replace(ch, f"\\{ch}")
+    return s
+
+
 def get_amazon_report_markup():
     """Returns an inline keyboard markup with direct link to Amazon Associates Reports."""
     try:
@@ -167,13 +175,13 @@ def build_weekly_report() -> str:
         if top_animes:
             lines += ["", "🏆 *Top Performing Anime*"]
             for i, (anime, count) in enumerate(top_animes, 1):
-                lines.append(f"  {i}. *{anime}* — {count} clicks")
+                lines.append(f"  {i}. *{_md_escape(anime)}* — {count} clicks")
 
         if top_pin_rows:
             lines += ["", "🎯 *Top Converting Pins*"]
             for i, (p_title, p_anime, count) in enumerate(top_pin_rows, 1):
                 clean_t = p_title[:45] + ("..." if len(p_title) > 45 else "")
-                lines.append(f"  {i}. *{p_anime}* ({count} clicks)\n     _{clean_t}_")
+                lines.append(f"  {i}. *{_md_escape(p_anime)}* ({count} clicks)\n     _{_md_escape(clean_t)}_")
 
     except Exception as e:
         logger.warning(f"[WeeklyReport] Content performance error: {e}")
@@ -195,13 +203,13 @@ def build_weekly_report() -> str:
         if has_api_credentials():
             ia = fetch_conversions(days=7)
             if ia.get("ok"):
-                cur = ia.get("currency", "USD")
+                cur = _md_escape(ia.get("currency", "USD"))
                 lines.append(
-                    f"  • Involve Asia (7d): *{ia['approved_commission']} {cur}* approved "
-                    f"({ia['pending_commission']} {cur} pending · {ia['conversions']} conversions)"
+                    f"  • Involve Asia (7d): *{_md_escape(ia['approved_commission'])} {cur}* approved "
+                    f"({_md_escape(ia['pending_commission'])} {cur} pending · {ia['conversions']} conversions)"
                 )
             else:
-                lines.append(f"  • Involve Asia (7d): _{ia.get('error', 'Unavailable')}_")
+                lines.append(f"  • Involve Asia (7d): _{_md_escape(ia.get('error', 'Unavailable'))}_")
         else:
             lines.append("  • Involve Asia (7d): _Connect `INVOLVE_ASIA_API_KEY` & `SECRET` for live commissions._")
     except Exception:

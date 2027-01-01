@@ -309,23 +309,73 @@ def _resolve_amazon_storefront(country: str, explicit_merchant: str = "") -> tup
 
 
 def _infer_merch_category(title: str) -> str:
-    """Infer merch category slug from product title for per-category India links."""
-    t = (title or "").lower()
+    """Infer merch category slug via catalog_policy.infer_merch_category() with thin fallback."""
+    t = (title or "").strip()
     if not t:
         return ""
-    import re as _re
-    rules = (
-        ("wall-stickers", r"\b(wall\s*stickers?|wall\s*decals?|stickers?|decals?|vinyl\s*stickers?|posters?)\b"),
-        ("wall-paint", r"\b(wall\s*paints?|paintings?|canvas|tapestry|wall\s*arts?|murals?|framed\s*arts?|scrolls?)\b"),
-        ("hoodies", r"\b(hoodies?|sweatshirts?|jackets?|pullovers?)\b"),
-        ("dresses", r"\b(dresses?|skirts?|kimonos?|yukatas?|haori|gowns?|frocks?|cosplay|t-?shirts?|shirts?|kurtis?|sarees?)\b"),
-        ("keychains", r"\b(key\s*chains?|key\s*rings?|lanyards?|charms?|pendants?|acrylic\s*stands?|badges?)\b"),
-        ("desk-setup", r"\b(mouse\s*pads?|desk\s*mats?|keyboards?|wrist\s*rests?|lamps?)\b"),
-    )
-    for cat, pat in rules:
-        if _re.search(pat, t):
-            return cat
-    return ""
+    try:
+        from catalog_policy import infer_merch_category as _cp_infer
+        cat = str(_cp_infer(t) or "").strip()
+        return "" if cat == "under-999" else cat
+    except Exception:
+        tl = t.lower()
+        for cat, kws in (
+            ("wall-stickers", ("wall sticker", "wall decal", "sticker", "decal", "vinyl sticker")),
+            ("wall-paint", ("wall paint", "painting", "canvas", "tapestry", "wall art", "mural", "framed", "scroll", "poster")),
+            ("hoodies", ("hoodie", "sweatshirt", "jacket", "pullover")),
+            ("dresses", ("dress", "skirt", "kimono", "yukata", "haori", "gown", "frock", "cosplay", "t-shirt", "tshirt", "shirt", "kurti", "saree")),
+            ("keychains", ("keychain", "key chain", "keyring", "key ring", "lanyard", "charm", "pendant", "acrylic stand", "badge")),
+            ("desk-setup", ("mousepad", "mouse pad", "desk mat", "keyboard", "wrist rest", "lamp")),
+        ):
+            if any(k in tl for k in kws):
+                return cat
+        return ""
+
+
+def _is_trusted_redirect(url: str) -> bool:
+    """Defense-in-depth redirect target guard backed by catalog_policy.is_trusted_redirect_url()."""
+    raw = str(url or "").strip()
+    if not raw:
+        return False
+    try:
+        from catalog_policy import is_trusted_redirect_url
+        if is_trusted_redirect_url(raw):
+            return True
+    except Exception:
+        pass
+    try:
+        import urllib.parse as _up
+        parsed = _up.urlsplit(raw)
+        if parsed.scheme.lower() != "https" or parsed.username or parsed.password:
+            return False
+        host = (parsed.hostname or "").lower().rstrip(".")
+        extra_suffixes = (
+            "amazon.de", "amazon.co.uk", "amazon.ca", "amazon.co.jp", "amazon.fr",
+            "amazon.in", "amazon.com", "flipkart.com", "fktr.in", "grbcsh.in",
+            "ajio.com", "myntra.com", "bewakoof.com", "thesouledstore.com",
+            "displate.com", "animanoizing.pages.dev",
+            "invl.io", "invle.co", "invol.co", "aliexpress.com",
+            "shopee.com", "shopee.sg", "shopee.com.my", "shopee.co.id",
+            "shopee.co.th", "shopee.ph", "shopee.vn", "shope.ee",
+            "cuelinks.com", "clnk.in", "extrape.com", "extp.in",
+            "impact.com", "sjv.io", "pxf.io", "ojrq.net",
+        )
+        return any(host == s or host.endswith("." + s) for s in extra_suffixes)
+    except Exception:
+        return False
+
+
+def _client_ip_from_headers(req) -> str:
+    """Prefer CF-Connecting-IP; otherwise take rightmost X-Forwarded-For hop (hardened against spoofing)."""
+    cf_ip = (req.headers.get("CF-Connecting-IP") or "").strip()
+    if cf_ip:
+        return cf_ip
+    xff = (req.headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        hops = [h.strip() for h in xff.split(",") if h.strip()]
+        if hops:
+            return hops[-1]
+    return req.remote_addr or ""
 
 
 @app.route('/r/<code>')
@@ -367,12 +417,7 @@ def redirect_link(code):
             referrer = f"https://{ref_host}/"
     cc_param = (request.args.get('cc') or '').strip().upper()[:2] if is_ping else ''
     country = cc_param if (len(cc_param) == 2 and cc_param.isalpha() and cc_param not in ("XX", "T1")) else get_visitor_country(request)
-    client_ip  = (
-        request.headers.get("CF-Connecting-IP")
-        or request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-        or request.remote_addr
-        or ""
-    )
+    client_ip  = _client_ip_from_headers(request)
     vk_param = (request.args.get("vk") or "").strip().lower()[:16] if is_ping else ""
     rate_key = f"vk:{vk_param}" if (vk_param and all(ch in "0123456789abcdef" for ch in vk_param)) else client_ip
     is_flood = _is_ip_rate_limited(rate_key, code, window_seconds=60.0)
@@ -480,19 +525,20 @@ def redirect_link(code):
         if merchant == "displate":
             from amazon_search import build_displate_url
             displate_url = build_displate_url(anime_name=anime_name, title=title)
-            return redirect(displate_url, code=302)
+            if displate_url and _is_trusted_redirect(displate_url):
+                return redirect(displate_url, code=302)
 
         elif merchant == "aliexpress":
             from amazon_search import build_aliexpress_involve_url
             ali_url = build_aliexpress_involve_url(anime_name=anime_name, title=title)
-            if ali_url:
+            if ali_url and _is_trusted_redirect(ali_url):
                 return redirect(ali_url, code=302)
             # Fall back to Amazon below if Involve Asia link is not configured yet
 
         elif merchant == "shopee" or merchant.startswith("shopee_"):
             from involve_asia import get_shopee_country_offer
             _, _, shopee_url = get_shopee_country_offer(country, explicit_merchant=merchant)
-            if shopee_url:
+            if shopee_url and _is_trusted_redirect(shopee_url):
                 return redirect(shopee_url, code=302)
             # Fall back to Amazon below if Shopee offer URL is not configured
 
@@ -506,7 +552,7 @@ def redirect_link(code):
                 )
             except Exception:
                 ek_url = _fallback_cfg_url("EARNKARO_IN_URL")
-            if ek_url and ek_url.startswith(("http://", "https://")):
+            if ek_url and _is_trusted_redirect(ek_url):
                 return redirect(ek_url, code=302)
             # Fall back to Amazon below if EarnKaro link is not configured
 
@@ -516,7 +562,7 @@ def redirect_link(code):
                 cl_url = get_effective_cuelinks_url()
             except Exception:
                 cl_url = _fallback_cfg_url("CUELINKS_URL")
-            if cl_url and cl_url.startswith(("http://", "https://")):
+            if cl_url and _is_trusted_redirect(cl_url):
                 return redirect(cl_url, code=302)
             # Fall back to Amazon below if Cuelinks link is not configured
 
@@ -530,7 +576,7 @@ def redirect_link(code):
                 )
             except Exception:
                 gc_url = _fallback_cfg_url("GRABCASH_URL")
-            if gc_url and gc_url.startswith(("http://", "https://")):
+            if gc_url and _is_trusted_redirect(gc_url):
                 return redirect(gc_url, code=302)
             # Fall back to Amazon below if GrabCash link is not configured
 
@@ -540,7 +586,7 @@ def redirect_link(code):
                 ep_url = get_effective_extrape_url()
             except Exception:
                 ep_url = _fallback_cfg_url("EXTRAPE_URL")
-            if ep_url and ep_url.startswith(("http://", "https://")):
+            if ep_url and _is_trusted_redirect(ep_url):
                 return redirect(ep_url, code=302)
             # Fall back to Amazon below if ExtraPe link is not configured
 
@@ -550,7 +596,7 @@ def redirect_link(code):
                 im_url = get_effective_impact_url()
             except Exception:
                 im_url = _fallback_cfg_url("IMPACT_GLOBAL_URL")
-            if im_url and im_url.startswith(("http://", "https://")):
+            if im_url and _is_trusted_redirect(im_url):
                 return redirect(im_url, code=302)
             # Fall back to Amazon below if Impact/Global link is not configured
 
@@ -576,6 +622,7 @@ def redirect_link(code):
                 and f"/r/{code}" not in target_amazon_url
                 and f"/p/{code}" not in target_amazon_url
                 and "onrender.com" not in target_amazon_url
+                and _is_trusted_redirect(target_amazon_url)
             ):
                 return redirect(target_amazon_url, code=302)
             # Fall back to Amazon below if no safe wallpaper/target URL exists
@@ -658,12 +705,7 @@ def _notify_bridge_or_ad_view(req, code: str, anime_name: str, title: str, page_
         user_agent = req.headers.get("User-Agent", "")
         if is_bot_user_agent(user_agent):
             return
-        client_ip = (
-            req.headers.get("CF-Connecting-IP")
-            or req.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            or req.remote_addr
-            or ""
-        )
+        client_ip = _client_ip_from_headers(req)
         if _is_ip_rate_limited(client_ip, f"view_{code}_{page_label}", window_seconds=300.0):
             return
         from database import count_clicks_today, count_bridge_visits_today
@@ -3176,7 +3218,7 @@ def api_backup_export():
                 "SELECT key, value, updated_at FROM bot_metadata ORDER BY key ASC"
             ).fetchall()
 
-        secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_", "webhook")
+        secret_markers = ("token", "secret", "api_key", "password", "private_key", "refresh_", "webhook", "verifier", "cookie", "auth")
         metadata = [
             {"key": str(r[0] or ""), "value": str(r[1] or ""), "updated_at": str(r[2] or "")}
             for r in meta_rows

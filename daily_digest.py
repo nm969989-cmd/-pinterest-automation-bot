@@ -158,7 +158,7 @@ def build_daily_digest_message(date_str: str = None) -> str:
         if tbm and sum(tbm.values()) > 0:
             parts = []
             if tbm.get("amazon_in"): parts.append(f"🇮🇳 {tbm['amazon_in']} Amazon IN")
-            elif tbm.get("amazon"): parts.append(f"🛒 {tbm['amazon']} Amazon")
+            if tbm.get("amazon"): parts.append(f"🛒 {tbm['amazon']} Amazon")
             if tbm.get("amazon_us"): parts.append(f"🇺🇸 {tbm['amazon_us']} Amazon US")
             if tbm.get("earnkaro"): parts.append(f"🇮🇳 {tbm['earnkaro']} EarnKaro")
             if tbm.get("cuelinks"): parts.append(f"🏷️ {tbm['cuelinks']} Cuelinks")

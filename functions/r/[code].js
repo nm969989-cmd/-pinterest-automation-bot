@@ -1,6 +1,19 @@
 // Cloudflare Pages Function: instant edge 302 affiliate redirects for /r/<code>
-// Optional Workers KV (env.DEAL_ROUTES) overrides + optional D1 (env.EVENTS_DB) async event log.
+// Workers KV (env.DEAL_ROUTES) overrides + D1 (env.EVENTS_DB) async event log.
+// Validates KV URLs against ALLOWED_REDIRECT_HOSTS (hostname check) and checks
+// __partner:<alias> flags via shared helpers from ../_shared/edge_utils.js.
 // Fires an async non-blocking ?ping=1&src=cf beacon to Render for click tracking & TG alerts.
+
+import {
+  ALLOWED_SRC_RE,
+  BOT_UA_RE,
+  inferMerchantFromHost,
+  isPartnerDisabled,
+  makeVisitorKey,
+  sanitizeMerchant,
+  scheduleD1Event,
+  validateRedirectUrl,
+} from "../_shared/edge_utils.js";
 
 const RENDER_BASE = "https://pinterest-automation-bot.onrender.com/r/";
 
@@ -177,36 +190,14 @@ const ROUTES = {
 };
 // ROUTES_END
 
-const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|facebookexternalhit|twitterbot|whatsapp|telegrambot|uptimerobot/i;
-const ALLOWED_SRC_RE = /^[a-z]{2,8}$/;
 const VALID_DP_CODE_RE = /^dp_[A-Z0-9]{10}$/;
 const VALID_KV_CODE_RE = /^[a-zA-Z0-9_-]{3,40}$/;
-
-const ALLOWED_REDIRECT_HOSTS = new Set([
-  "amazon.in",
-  "www.amazon.in",
-  "amazon.com",
-  "www.amazon.com",
-  "fktr.in",
-  "flipkart.com",
-  "www.flipkart.com",
-  "grbcsh.in",
-  "ajio.com",
-  "www.ajio.com",
-  "myntra.com",
-  "www.myntra.com",
-  "bewakoof.com",
-  "www.bewakoof.com",
-  "thesouledstore.com",
-  "www.thesouledstore.com",
-  "displate.com",
-  "animanoizing.pages.dev",
-]);
 
 const PARTNER_ROUTES = {
   earnkaro: { url: "https://fktr.in/9VWVvVb", m: "earnkaro" },
   flipkart: { url: "https://fktr.in/9VWVvVb", m: "flipkart" },
   grabcash: { url: "https://grbcsh.in/f3louxs", m: "grabcash" },
+  ajio: { url: "https://grbcsh.in/f3louxs", m: "ajio" },
 };
 
 function buildHeaders(routeSource) {
@@ -223,46 +214,6 @@ function resolveSrc(reqUrl) {
   const raw = (reqUrl.searchParams.get("src") || "").trim().toLowerCase();
   if (raw && ALLOWED_SRC_RE.test(raw)) return raw;
   return "cf";
-}
-
-function sanitizeMerchant(raw) {
-  return String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "")
-    .slice(0, 32);
-}
-
-function inferMerchantFromHost(hostname) {
-  const h = String(hostname || "").toLowerCase();
-  if (h === "amazon.in" || h.endsWith(".amazon.in")) return "amazon_in";
-  if (h === "amazon.com" || h.endsWith(".amazon.com")) return "amazon_us";
-  if (h === "fktr.in" || h === "flipkart.com" || h.endsWith(".flipkart.com")) return "flipkart";
-  if (h === "grbcsh.in" || h === "ajio.com" || h.endsWith(".ajio.com")) return "grabcash";
-  if (h === "displate.com" || h.endsWith(".displate.com")) return "displate";
-  return "";
-}
-
-function validateRedirectUrl(rawUrl) {
-  if (typeof rawUrl !== "string") return null;
-  const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.length > 2048) return null;
-  let parsed;
-  try {
-    parsed = new URL(trimmed);
-  } catch (_) {
-    return null;
-  }
-  if (parsed.protocol !== "https:") return null;
-  if (parsed.username || parsed.password) return null;
-  const host = parsed.hostname.toLowerCase();
-  if (!host) return null;
-  for (const allowed of ALLOWED_REDIRECT_HOSTS) {
-    if (host === allowed || host.endsWith("." + allowed)) {
-      return parsed.toString();
-    }
-  }
-  return null;
 }
 
 async function lookupKvRoute(env, code) {
@@ -289,55 +240,8 @@ async function lookupKvRoute(env, code) {
     }
     return { url: safeUrl, m: merchant };
   } catch (_) {
-    return null;
-  }
-}
-
-async function makeVisitorKey(ip) {
-  const day = new Date().toISOString().slice(0, 10);
-  const raw = `${day}|${ip || "anon"}|animanoizing-edge`;
-  try {
-    const buf = new TextEncoder().encode(raw);
-    const hash = await crypto.subtle.digest("SHA-256", buf);
-    const hex = Array.from(new Uint8Array(hash))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    return hex.slice(0, 12);
-  } catch (_) {
-    return "";
-  }
-}
-
-function scheduleD1Event(context, evt) {
-  const db = context.env && context.env.EVENTS_DB;
-  if (!db || typeof db.prepare !== "function") return;
-  const task = (async () => {
-    try {
-      const ip = context.request.headers.get("CF-Connecting-IP") || "";
-      const visitorKey = await makeVisitorKey(ip);
-      const ts = new Date().toISOString();
-      await db
-        .prepare(
-          "INSERT INTO edge_events (ts, event_type, path, query, code, merchant, src, country, visitor_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-        .bind(
-          ts,
-          String(evt.event_type || "").slice(0, 32),
-          String(evt.path || "").slice(0, 160),
-          String(evt.query || "").slice(0, 80),
-          String(evt.code || "").slice(0, 64),
-          sanitizeMerchant(evt.merchant),
-          String(evt.src || "cf").slice(0, 16),
-          String(evt.country || "").slice(0, 8),
-          visitorKey
-        )
-        .run();
-    } catch (_) {
-      // Non-fatal: never block or break edge redirects
-    }
-  })();
-  if (typeof context.waitUntil === "function") {
-    context.waitUntil(task);
+    // Distinguish transient KV error from a true KV miss (null)
+    return { error: true };
   }
 }
 
@@ -383,29 +287,6 @@ function scheduleRenderPing(context, code, merchant, src, country, isBot) {
   }
 }
 
-async function isPartnerDisabled(env, partnerName) {
-  const kv = env && env.DEAL_ROUTES;
-  if (!kv || typeof kv.get !== "function") return false;
-  const safeName = sanitizeMerchant(partnerName);
-  if (!safeName) return false;
-  try {
-    const raw = await kv.get("__partner:" + safeName);
-    if (!raw || typeof raw !== "string") return false;
-    const trimmed = raw.trim().toLowerCase();
-    if (!trimmed) return false;
-    if (trimmed === "disabled" || trimmed === '"disabled"') return true;
-    if (trimmed.startsWith("{")) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && parsed.enabled === false) {
-        return true;
-      }
-    }
-    return false;
-  } catch (_) {
-    return false;
-  }
-}
-
 async function handleRedirect(context, isHead) {
   const code = String((context.params && context.params.code) || "").trim();
   const reqUrl = new URL(context.request.url);
@@ -427,11 +308,18 @@ async function handleRedirect(context, isHead) {
   if (partnerEntry) {
     const partnerDisabled = await isPartnerDisabled(context.env, partnerEntry.m);
     if (partnerDisabled) {
+      const kvFallbackRaw = await lookupKvRoute(context.env, code);
+      const kvFallback = kvFallbackRaw && !kvFallbackRaw.error ? kvFallbackRaw : null;
       const fallbackStatic = Object.prototype.hasOwnProperty.call(ROUTES, code) ? ROUTES[code] : null;
       const safeStaticUrl = fallbackStatic ? validateRedirectUrl(fallbackStatic.url) : null;
-      const fallbackUrl = safeStaticUrl || (RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || ""));
+      const fallbackUrl =
+        (kvFallback && kvFallback.url) ||
+        safeStaticUrl ||
+        (RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || ""));
+      const fbMerchant =
+        (kvFallback && (kvFallback.m || "custom")) ||
+        (safeStaticUrl ? fallbackStatic.m : partnerEntry.m);
       if (!isHead && code) {
-        const fbMerchant = safeStaticUrl ? fallbackStatic.m : partnerEntry.m;
         scheduleRenderPing(context, code, fbMerchant, src, country, isBot);
         if (!isBot) {
           scheduleD1Event(context, {
@@ -468,25 +356,27 @@ async function handleRedirect(context, isHead) {
     return new Response(null, { status: 302, headers });
   }
 
-  // Optional Workers KV override lookup (before static ROUTES)
+  // Workers KV override lookup (before static ROUTES)
   const kvEntry = await lookupKvRoute(context.env, code);
-  if (kvEntry && (!requestedMerchant || requestedMerchant === kvEntry.m)) {
+  const kvError = Boolean(kvEntry && kvEntry.error);
+  const validKvEntry = kvEntry && !kvEntry.error ? kvEntry : null;
+  if (validKvEntry && (!requestedMerchant || requestedMerchant === validKvEntry.m)) {
     if (!isHead) {
-      scheduleRenderPing(context, code, kvEntry.m || "custom", src, country, isBot);
+      scheduleRenderPing(context, code, validKvEntry.m || "custom", src, country, isBot);
       if (!isBot) {
         scheduleD1Event(context, {
           event_type: "redirect_click",
           path: reqPath,
           query: reqQuery,
           code,
-          merchant: kvEntry.m || "custom",
+          merchant: validKvEntry.m || "custom",
           src,
           country,
         });
       }
     }
     const headers = buildHeaders("kv");
-    headers.Location = kvEntry.url;
+    headers.Location = validKvEntry.url;
     return new Response(null, { status: 302, headers });
   }
 
@@ -494,28 +384,11 @@ async function handleRedirect(context, isHead) {
 
   // Fallback to Render for unknown codes or other merchant overrides (e.g. displate/cuelinks/extrape)
   if (!staticEntry || (requestedMerchant && requestedMerchant !== staticEntry.m)) {
-    if (!isHead && !staticEntry && !kvEntry && VALID_DP_CODE_RE.test(code) && !isBot) {
-      const oosPingUrl =
-        RENDER_BASE +
-        encodeURIComponent(code) +
-        "?ping=1&src=" +
-        encodeURIComponent(src) +
-        "&oos=1";
-      const oosTask = fetch(oosPingUrl, { method: "GET", redirect: "manual" }).catch(() => {});
-      if (typeof context.waitUntil === "function") {
-        context.waitUntil(oosTask);
-      }
-      scheduleD1Event(context, {
-        event_type: "oos_report",
-        path: reqPath,
-        query: reqQuery,
-        code,
-        merchant: requestedMerchant,
-        src,
-        country,
-      });
+    if (!isHead && !staticEntry && !validKvEntry && !kvError && VALID_DP_CODE_RE.test(code) && !isBot) {
+      // Forward cleanly without &oos=1 so Render checks SQLite and records oos_report only when is_fallback_code is true
+      scheduleRenderPing(context, code, requestedMerchant || "amazon", src, country, isBot);
     }
-    const headers = buildHeaders("fallback");
+    const headers = buildHeaders(kvError ? "fallback-kv-error" : "fallback");
     headers.Location = RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || "");
     return new Response(null, { status: 302, headers });
   }

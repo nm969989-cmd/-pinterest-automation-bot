@@ -16,11 +16,13 @@ import datetime
 import hashlib
 import json
 import os
+import threading
 import time
 import urllib.parse
 from typing import Any, Callable, Protocol
 
 from catalog_policy import (
+    MetadataStore,
     TAG_IN,
     ensure_amazon_in_tag,
     is_trusted_redirect_url,
@@ -34,6 +36,7 @@ logger = get_logger(__name__)
 DEFAULT_MAX_DAILY_KV_WRITES = 250
 MIN_KEY_WRITE_GAP_SEC = 2.0
 _IST_OFFSET = datetime.timedelta(hours=5, minutes=30)
+_KV_WRITE_LOCK = threading.Lock()
 
 _CAPTCHA_MARKERS = (
     "validatecaptcha",
@@ -42,11 +45,6 @@ _CAPTCHA_MARKERS = (
     "type the characters you see",
     "automated access to amazon data",
 )
-
-
-class MetadataStore(Protocol):
-    def get(self, key: str, default: str = "") -> str: ...
-    def set(self, key: str, value: str) -> None: ...
 
 
 class EdgeKVAdapter(Protocol):
@@ -270,90 +268,109 @@ def push_kv_diffs(
     cap_key = f"kv_writes_{_today_ist(now_dt)}"
     cap_limit = max(0, int(max_daily_writes))
 
-    try:
-        used_today = int((meta.get(cap_key, "0") or "0").strip() or "0")
-    except ValueError:
-        used_today = 0
+    with _KV_WRITE_LOCK:
+        try:
+            used_today = int((meta.get(cap_key, "0") or "0").strip() or "0")
+        except ValueError:
+            used_today = 0
 
-    normalized = _normalize_pairs(pairs)
-    to_write: list[dict[str, str]] = []
-    meta_updates: list[tuple[str, str]] = []
-    skipped_unchanged = 0
-    throttled = 0
-    capped = 0
-    invalid = 0
+        normalized = _normalize_pairs(pairs)
+        to_write: list[dict[str, str]] = []
+        meta_updates: list[tuple[str, str]] = []
+        skipped_unchanged = 0
+        throttled = 0
+        capped = 0
+        invalid = 0
 
-    for key, raw_val in normalized:
-        if not is_valid_kv_key(key):
-            invalid += 1
-            continue
-        val_str = _serialize_kv_value(raw_val)
-        digest = _hash_value(val_str)
-        if str(meta.get(f"kv_hash:{key}", "") or "") == digest:
-            skipped_unchanged += 1
-            continue
+        # Deduplicate by key (last-write-wins) before quota/gap checks.
+        deduped: dict[str, Any] = {}
+        for key, raw_val in normalized:
+            if not is_valid_kv_key(key):
+                invalid += 1
+                continue
+            if key in deduped:
+                del deduped[key]
+            deduped[key] = raw_val
 
-        last_ts_raw = str(meta.get(f"kv_ts:{key}", "") or "").strip()
-        if last_ts_raw:
-            try:
-                if (now_ts - float(last_ts_raw)) < float(min_key_gap_sec):
-                    throttled += 1
-                    continue
-            except ValueError:
-                pass
+        for key, raw_val in deduped.items():
+            val_str = _serialize_kv_value(raw_val)
+            digest = _hash_value(val_str)
+            if str(meta.get(f"kv_hash:{key}", "") or "") == digest:
+                skipped_unchanged += 1
+                continue
 
-        if (used_today + len(to_write)) >= cap_limit:
-            capped += 1
-            continue
+            last_ts_raw = str(meta.get(f"kv_ts:{key}", "") or "").strip()
+            if last_ts_raw:
+                try:
+                    if (now_ts - float(last_ts_raw)) < float(min_key_gap_sec):
+                        throttled += 1
+                        continue
+                except ValueError:
+                    pass
 
-        to_write.append({"key": key, "value": val_str})
-        meta_updates.append((key, digest))
+            if (used_today + len(to_write)) >= cap_limit:
+                capped += 1
+                continue
 
-    if not to_write:
-        reason = "daily_cap_reached" if capped > 0 else ("throttled" if throttled > 0 else "no_changes")
+            to_write.append({"key": key, "value": val_str})
+            meta_updates.append((key, digest))
+
+        if not to_write:
+            if capped > 0:
+                reason = "daily_cap_reached"
+                ok_val = False
+            elif throttled > 0:
+                reason = "throttled"
+                ok_val = True
+            elif invalid > 0:
+                reason = "all_invalid"
+                ok_val = False
+            else:
+                reason = "no_changes"
+                ok_val = True
+            return {
+                "ok": ok_val,
+                "skipped": True,
+                "reason": reason,
+                "pushed": 0,
+                "skipped_unchanged": skipped_unchanged,
+                "throttled": throttled,
+                "capped": capped,
+                "invalid": invalid,
+                "used_today": used_today,
+            }
+
+        res = adapter.put_bulk(to_write)
+        if not res.get("ok"):
+            return {
+                "ok": False,
+                "skipped": False,
+                "reason": res.get("reason", "kv_put_failed"),
+                "error": res.get("error", ""),
+                "pushed": 0,
+                "skipped_unchanged": skipped_unchanged,
+                "throttled": throttled,
+                "capped": capped,
+                "invalid": invalid,
+                "used_today": used_today,
+            }
+
+        for key, digest in meta_updates:
+            meta.set(f"kv_hash:{key}", digest)
+            meta.set(f"kv_ts:{key}", f"{now_ts:.3f}")
+        new_used = used_today + len(to_write)
+        meta.set(cap_key, str(new_used))
+
         return {
-            "ok": True if capped == 0 else False,
-            "skipped": True,
-            "reason": reason,
-            "pushed": 0,
-            "skipped_unchanged": skipped_unchanged,
-            "throttled": throttled,
-            "capped": capped,
-            "invalid": invalid,
-            "used_today": used_today,
-        }
-
-    res = adapter.put_bulk(to_write)
-    if not res.get("ok"):
-        return {
-            "ok": False,
+            "ok": True,
             "skipped": False,
-            "reason": res.get("reason", "kv_put_failed"),
-            "error": res.get("error", ""),
-            "pushed": 0,
+            "pushed": len(to_write),
             "skipped_unchanged": skipped_unchanged,
             "throttled": throttled,
             "capped": capped,
             "invalid": invalid,
-            "used_today": used_today,
+            "used_today": new_used,
         }
-
-    for key, digest in meta_updates:
-        meta.set(f"kv_hash:{key}", digest)
-        meta.set(f"kv_ts:{key}", f"{now_ts:.3f}")
-    new_used = used_today + len(to_write)
-    meta.set(cap_key, str(new_used))
-
-    return {
-        "ok": True,
-        "skipped": False,
-        "pushed": len(to_write),
-        "skipped_unchanged": skipped_unchanged,
-        "throttled": throttled,
-        "capped": capped,
-        "invalid": invalid,
-        "used_today": new_used,
-    }
 
 
 def push_single_kv_route(
@@ -453,11 +470,19 @@ def fetch_d1_delta(
     d1_adapter: EdgeD1Adapter | None = None,
     timeout_sec: int = 35,
     limit: int = 200,
+    cursor_id: int = 0,
 ) -> dict[str, Any]:
     """
-    Fetch incremental edge_events rows from Cloudflare D1 REST API.
-    Logs meta.rows_read and handles 429 rate-limit responses cleanly.
+    Fetch incremental edge_events rows from Cloudflare D1 REST API using
+    (ts, id) tiebreaker pagination so multiple events in the same second are
+    never skipped. Logs meta.rows_read and handles 429 rate-limit responses.
     """
+    clean_cursor = str(cursor or "").strip()
+    try:
+        clean_cursor_id = max(0, int(cursor_id or 0))
+    except (TypeError, ValueError):
+        clean_cursor_id = 0
+
     adapter = d1_adapter if d1_adapter is not None else _default_d1_adapter()
     if adapter is None:
         return {
@@ -467,15 +492,17 @@ def fetch_d1_delta(
             "rows": [],
             "rows_read": 0,
             "duration_ms": 0.0,
-            "cursor": cursor,
+            "cursor": clean_cursor,
+            "next_cursor_ts": clean_cursor,
+            "next_cursor_id": clean_cursor_id,
         }
 
     lim = max(1, min(int(limit or 200), 1000))
     sql = (
-        "SELECT ts, event_type, path, query, code, country, visitor_key "
-        f"FROM edge_events WHERE ts > ? ORDER BY ts ASC LIMIT {lim}"
+        "SELECT id, ts, event_type, path, query, code, country, visitor_key "
+        f"FROM edge_events WHERE (ts > ? OR (ts = ? AND id > ?)) ORDER BY ts ASC, id ASC LIMIT {lim}"
     )
-    resp = adapter.query(sql, [str(cursor or "").strip()], timeout_sec=timeout_sec)
+    resp = adapter.query(sql, [clean_cursor, clean_cursor, clean_cursor_id], timeout_sec=timeout_sec)
     if not resp.get("ok"):
         return {
             "ok": False,
@@ -485,7 +512,9 @@ def fetch_d1_delta(
             "rows": [],
             "rows_read": 0,
             "duration_ms": 0.0,
-            "cursor": cursor,
+            "cursor": clean_cursor,
+            "next_cursor_ts": clean_cursor,
+            "next_cursor_id": clean_cursor_id,
         }
 
     body = resp.get("body") or {}
@@ -504,11 +533,21 @@ def fetch_d1_delta(
                 duration_ms = float(meta.get("duration") or 0.0)
 
     logger.info(f"[EdgeSync] D1 delta: rows={len(rows)} rows_read={rows_read} duration_ms={duration_ms:.1f}")
-    new_cursor = str(cursor or "").strip()
+    new_cursor = clean_cursor
+    new_cursor_id = clean_cursor_id
     if rows:
-        last_ts = str((rows[-1] or {}).get("ts") or "").strip()
-        if last_ts and (not new_cursor or last_ts > new_cursor):
-            new_cursor = last_ts
+        last_row = rows[-1] or {}
+        last_ts = str(last_row.get("ts") or "").strip()
+        try:
+            last_id = int(last_row.get("id") or 0)
+        except (TypeError, ValueError):
+            last_id = 0
+        if last_ts:
+            if not new_cursor or last_ts > new_cursor:
+                new_cursor = last_ts
+                new_cursor_id = last_id
+            elif last_ts == new_cursor and last_id > new_cursor_id:
+                new_cursor_id = last_id
 
     return {
         "ok": True,
@@ -517,6 +556,8 @@ def fetch_d1_delta(
         "rows_read": rows_read,
         "duration_ms": duration_ms,
         "cursor": new_cursor,
+        "next_cursor_ts": new_cursor,
+        "next_cursor_id": new_cursor_id,
     }
 
 

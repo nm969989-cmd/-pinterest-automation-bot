@@ -5,8 +5,22 @@ import contextlib
 import threading
 import time
 from logger import get_logger
+try:
+    from catalog_policy import ALLOWED_SITE_EVENT_TYPES as _POLICY_SITE_EVENT_TYPES
+except Exception:
+    _POLICY_SITE_EVENT_TYPES = (
+        "pageview",
+        "search",
+        "zero_search",
+        "buy_click",
+        "oos_report",
+        "page_not_found",
+        "redirect_click",
+    )
 
 logger = get_logger(__name__)
+
+_VALID_SITE_EVENT_TYPES = tuple(_POLICY_SITE_EVENT_TYPES)
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot_state.db")
 
@@ -201,10 +215,6 @@ def init_db():
                 conn.execute(f"ALTER TABLE link_clicks ADD COLUMN {col}")
             except Exception:
                 pass
-        try:
-            conn.execute("ALTER TABLE bridge_visits ADD COLUMN country TEXT DEFAULT ''")
-        except Exception:
-            pass
 
         # ── Deal Candidates Staging Table (approved via /hub Review Deals) ──
         conn.execute("""
@@ -324,12 +334,22 @@ def init_db():
             CREATE TABLE IF NOT EXISTS sku_price_history (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 code       TEXT,
+                merchant   TEXT DEFAULT 'amazon_in',
                 price      REAL,
+                currency   TEXT DEFAULT 'INR',
                 mrp        REAL,
                 in_stock   INTEGER DEFAULT 1,
                 checked_at TEXT
             )
         """)
+        for _sph_col in (
+            "merchant TEXT DEFAULT 'amazon_in'",
+            "currency TEXT DEFAULT 'INR'",
+        ):
+            try:
+                conn.execute(f"ALTER TABLE sku_price_history ADD COLUMN {_sph_col}")
+            except Exception:
+                pass
         conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_sku_price_hist_code_time
             ON sku_price_history (code, checked_at)
@@ -714,6 +734,10 @@ def init_db():
                 visited_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        try:
+            conn.execute("ALTER TABLE bridge_visits ADD COLUMN country TEXT DEFAULT ''")
+        except Exception:
+            pass
         conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_bridge_visits_code
             ON bridge_visits (code)
@@ -2207,11 +2231,12 @@ def get_today_uploads(today_str: str = None) -> list:
 
 
 def get_all_time_stats() -> dict:
-    """Returns all-time upload statistics."""
+    """Returns all-time upload statistics (today bucketed in IST)."""
     with _get_conn() as conn:
         total = conn.execute("SELECT COUNT(*) FROM uploaded_files").fetchone()[0]
         today = conn.execute(
-            "SELECT COUNT(*) FROM uploaded_files WHERE date(uploaded_at) = date('now')"
+            "SELECT COUNT(*) FROM uploaded_files "
+            "WHERE date(uploaded_at, '+5 hours', '+30 minutes') = date('now', '+5 hours', '+30 minutes')"
         ).fetchone()[0]
         top = conn.execute("""
             SELECT anime_name, COUNT(*) as cnt FROM uploaded_files
@@ -2641,30 +2666,30 @@ def get_weekly_stats() -> dict:
       - failed_retries: pins currently stuck in retry queue (retry_count > 0)
     """
     with _get_conn() as conn:
-        # Daily counts for last 7 days
+        # Daily counts for last 7 IST calendar days
         daily = conn.execute("""
-            SELECT date(uploaded_at) as day, COUNT(*) as cnt
+            SELECT date(uploaded_at, '+5 hours', '+30 minutes') as day, COUNT(*) as cnt
             FROM uploaded_files
-            WHERE uploaded_at >= date('now', '-6 days')
+            WHERE date(uploaded_at, '+5 hours', '+30 minutes') >= date('now', '+5 hours', '+30 minutes', '-6 days')
             GROUP BY day
             ORDER BY day ASC
         """).fetchall()
 
-        # Top 5 anime this week
+        # Top 5 anime this week (IST)
         top_anime = conn.execute("""
             SELECT anime_name, COUNT(*) as cnt
             FROM uploaded_files
-            WHERE uploaded_at >= date('now', '-6 days')
+            WHERE date(uploaded_at, '+5 hours', '+30 minutes') >= date('now', '+5 hours', '+30 minutes', '-6 days')
               AND anime_name IS NOT NULL AND anime_name != ''
             GROUP BY anime_name
             ORDER BY cnt DESC
             LIMIT 5
         """).fetchall()
 
-        # Total this week
+        # Total this week (IST)
         total_week = conn.execute("""
             SELECT COUNT(*) FROM uploaded_files
-            WHERE uploaded_at >= date('now', '-6 days')
+            WHERE date(uploaded_at, '+5 hours', '+30 minutes') >= date('now', '+5 hours', '+30 minutes', '-6 days')
         """).fetchone()[0]
 
         # All-time total
@@ -3215,7 +3240,7 @@ def record_site_event(
 ) -> bool:
     """Safely record an anonymous website monitoring event (zero raw IP/PII)."""
     ev = str(event_type or "").strip().lower()
-    if ev not in ("pageview", "search", "zero_search", "buy_click", "oos_report"):
+    if ev not in _VALID_SITE_EVENT_TYPES:
         return False
     try:
         with _get_conn() as conn:
@@ -3265,6 +3290,8 @@ def get_site_monitoring_stats(hours: int = 24) -> dict:
         "buy_clicks": 0,
         "oos_reports": 0,
         "oos_non_test_reports": 0,
+        "edge_redirect_clicks": 0,
+        "not_found_404": 0,
         "top_queries": [],
         "zero_result_queries": [],
         "top_oos_codes": [],
@@ -3290,6 +3317,10 @@ def get_site_monitoring_stats(hours: int = 24) -> dict:
                     out["buy_clicks"] = cnt
                 elif et == "oos_report":
                     out["oos_reports"] = cnt
+                elif et == "redirect_click":
+                    out["edge_redirect_clicks"] = cnt
+                elif et == "page_not_found":
+                    out["not_found_404"] = cnt
             u_row = conn.execute(
                 "SELECT COUNT(DISTINCT visitor_key) FROM site_events "
                 "WHERE event_type = 'pageview' AND visitor_key != '' "
@@ -4221,18 +4252,58 @@ def get_active_surge_history(limit: int = 10) -> list[dict]:
 # ── A/B Split Testing Helpers ────────────────────────────────────────────────
 
 def record_ab_test(test_id: str, variant: str, post_id: str, anime_name: str,
-                   title: str, image_url: str, bridge_code: str):
+                   title: str, image_url: str, bridge_code: str,
+                   posted_at: str | None = None):
     """Register a new A/B test variant in the database."""
     try:
         with _get_conn() as conn:
-            conn.execute("""
-                INSERT OR IGNORE INTO ab_tests
-                    (test_id, variant, post_id, anime_name, title, image_url, bridge_code)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (test_id, variant, post_id, anime_name, title, image_url, bridge_code))
+            if posted_at:
+                conn.execute("""
+                    INSERT OR IGNORE INTO ab_tests
+                        (test_id, variant, post_id, anime_name, title, image_url, bridge_code, posted_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, (test_id, variant, post_id, anime_name, title, image_url, bridge_code, posted_at))
+            else:
+                conn.execute("""
+                    INSERT OR IGNORE INTO ab_tests
+                        (test_id, variant, post_id, anime_name, title, image_url, bridge_code)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (test_id, variant, post_id, anime_name, title, image_url, bridge_code))
             conn.commit()
     except Exception as e:
         logger.error(f"[Database] record_ab_test failed: {e}")
+
+
+def mark_ab_test_posted(
+    test_id: str,
+    variant: str | None = None,
+    bridge_code: str | None = None,
+    posted_at: str | None = None,
+) -> bool:
+    """Stamp posted_at on an A/B test (or specific variant/bridge_code)."""
+    ts = posted_at or _utc_now_str()
+    try:
+        with _get_conn() as conn:
+            if bridge_code:
+                cur = conn.execute(
+                    "UPDATE ab_tests SET posted_at = COALESCE(posted_at, ?) WHERE bridge_code = ?",
+                    (ts, bridge_code),
+                )
+            elif variant:
+                cur = conn.execute(
+                    "UPDATE ab_tests SET posted_at = COALESCE(posted_at, ?) WHERE test_id = ? AND variant = ?",
+                    (ts, test_id, variant),
+                )
+            else:
+                cur = conn.execute(
+                    "UPDATE ab_tests SET posted_at = COALESCE(posted_at, ?) WHERE test_id = ?",
+                    (ts, test_id),
+                )
+            conn.commit()
+            return bool(cur.rowcount)
+    except Exception as e:
+        logger.error(f"[Database] mark_ab_test_posted failed: {e}")
+        return False
 
 
 def update_ab_test_stats(bridge_code: str, visits: int, clicks: int):
@@ -4368,10 +4439,14 @@ def get_top_evolved_keywords(limit: int = 5) -> list[str]:
 # ── Revenue Tracking Helpers ─────────────────────────────────────────────────
 
 def get_revenue_summary(days: int = 7) -> dict:
-    """Aggregate estimated revenue for the last N days."""
+    """Aggregate estimated revenue for the last N calendar IST days (inclusive of today)."""
     import datetime
-    cutoff = (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
-              - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
+    span = max(1, int(days or 7))
+    today_ist = (
+        datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        + datetime.timedelta(hours=5, minutes=30)
+    ).date()
+    cutoff = (today_ist - datetime.timedelta(days=max(0, span - 1))).strftime("%Y-%m-%d")
     try:
         with _get_conn() as conn:
             total = conn.execute("""
@@ -4494,8 +4569,7 @@ def heal_pending_queue() -> int:
 
 
 # ── Pass 27: Autonomous 4-Platform Automation Helpers ───────────────────────
-
-_VALID_SITE_EVENT_TYPES = ("pageview", "search", "zero_search", "buy_click", "oos_report")
+# _VALID_SITE_EVENT_TYPES is imported from catalog_policy at module top.
 
 
 def _utc_now_str() -> str:
@@ -5599,6 +5673,37 @@ def set_auto_freeze(frozen: bool, reason: str = "") -> bool:
         return False
 
 
+def _normalize_edge_ts(raw_ts) -> str:
+    """Normalize edge event timestamp to UTC preserving sub-second precision when present."""
+    if raw_ts is None or isinstance(raw_ts, bool):
+        return _utc_now_str()
+    if isinstance(raw_ts, (int, float)):
+        try:
+            val = float(raw_ts)
+            if abs(val) > 1e12:
+                val /= 1000.0
+            dt = datetime.datetime.fromtimestamp(val, tz=datetime.timezone.utc).replace(tzinfo=None)
+            if dt.microsecond:
+                return dt.isoformat(sep=" ", timespec="milliseconds")
+            return dt.isoformat(sep=" ", timespec="seconds")
+        except Exception:
+            return _utc_now_str()
+    s = str(raw_ts).strip()
+    if not s:
+        return _utc_now_str()
+    try:
+        iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+        dt = datetime.datetime.fromisoformat(iso)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        if dt.microsecond:
+            return dt.isoformat(sep=" ", timespec="milliseconds")
+        return dt.isoformat(sep=" ", timespec="seconds")
+    except Exception:
+        cleaned = s.replace("T", " ").rstrip("Z")
+        return cleaned[:26] if len(cleaned) >= 19 else _utc_now_str()
+
+
 def import_d1_edge_events(rows: list[dict]) -> int:
     """Idempotently insert D1 edge_events rows into site_events; return inserted count."""
     if not rows:
@@ -5617,7 +5722,7 @@ def import_d1_edge_events(rows: list[dict]) -> int:
                 code = str(item.get("code") or "")[:64]
                 country = str(item.get("country") or "").upper()[:8]
                 visitor_key = str(item.get("visitor_key") or "")[:64]
-                created_at = _normalize_utc_ts(item.get("ts") or item.get("created_at"))
+                created_at = _normalize_edge_ts(item.get("ts") or item.get("created_at"))
                 exists = conn.execute(
                     """
                     SELECT 1 FROM site_events

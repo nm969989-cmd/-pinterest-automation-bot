@@ -241,10 +241,24 @@ async def _handle_p28_sw(query, p_act: str):
     )
 
 
+async def _run_instabox_guarded(query, owner: str, fn, *args):
+    """Run an InstaBox action under SHARED_INSTABOX_MUTEX (non-blocking)."""
+    from loop_runner import SHARED_INSTABOX_MUTEX
+    if not SHARED_INSTABOX_MUTEX.acquire(owner):
+        await query.message.reply_text("⏳ InstaBox busy — try again in ~2 min.")
+        return None
+    try:
+        return await asyncio.to_thread(fn, *args)
+    finally:
+        SHARED_INSTABOX_MUTEX.release()
+
+
 async def _handle_p28_enr(query, _p_act: str):
     from instabox_bridge import run_pin_enrich
     await query.message.reply_text("🔎 Running pin enrich (limit=10)...")
-    res = await asyncio.to_thread(run_pin_enrich, 10, 90)
+    res = await _run_instabox_guarded(query, "tg_p28_enr", run_pin_enrich, 10, 90)
+    if res is None:
+        return
     stdout = str(res.get("stdout") or "")
     m_cnt = _re.search(r"pin_enriched=(\d+)", stdout)
     enriched_n = int(m_cnt.group(1)) if m_cnt else 0
@@ -299,9 +313,19 @@ async def _handle_p29_ab(query, _p_act: str):
     if isinstance(res, dict):
         summary = str(res.get("summary_text") or "").strip()
         if not summary:
-            tests = res.get("results") or res.get("tests") or res.get("leaderboard") or []
+            evals = res.get("evaluations") or []
+            rec = str(res.get("recommendation") or "").strip()
             mode = "auto" if res.get("auto_switch") else "advisory-only"
-            summary = f"🔬 A/B Advisory ({mode})\nChecked: {len(tests)} item(s)"
+            lines = [f"🔬 A/B Advisory ({mode}) — {len(evals)} comparison(s)"]
+            if rec:
+                lines.append(rec)
+            for ev in evals[:5]:
+                if isinstance(ev, dict):
+                    w = ev.get("winner_hook") or "none"
+                    pv = ev.get("p_value")
+                    pv_str = f"p={float(pv):.4f}" if isinstance(pv, (int, float)) else "p=n/a"
+                    lines.append(f"• {ev.get('hook_a', '?')} vs {ev.get('hook_b', '?')}: winner={w} ({pv_str})")
+            summary = "\n".join(lines)
     else:
         summary = f"🔬 A/B Advisory: {str(res)[:400]}"
     await query.message.reply_text(summary[:3500], disable_web_page_preview=True)
@@ -378,26 +402,34 @@ def make_hub_callback_handler(is_admin_fn):
         elif action == "ib_scan":
             from instabox_bridge import trigger_worker_scan
             await query.message.reply_text("⏳ Triggering InstaBox scan...")
-            res = await asyncio.to_thread(trigger_worker_scan, 120)
+            res = await _run_instabox_guarded(query, "tg_ib_scan", trigger_worker_scan, 120)
+            if res is None:
+                return
             out = (res.get("stdout") or res.get("error") or "(done)")[:1500]
             await query.message.reply_text(f"⚙️ InstaBox Scan:\n{out}")
         elif action == "smoke":
             from instabox_bridge import run_funnel_smoke
             await query.message.reply_text("🧪 Running funnel smoke test...")
-            res = await asyncio.to_thread(run_funnel_smoke, 60)
+            res = await _run_instabox_guarded(query, "tg_smoke", run_funnel_smoke, 60)
+            if res is None:
+                return
             out = (res.get("stdout") or res.get("error") or "(done)")[:1500]
             await query.message.reply_text(f"🧪 Smoke Test:\n{out}")
         elif action == "thumb_sweep":
             from instabox_bridge import run_thumbnail_sweep
             await query.message.reply_text("🖼️ Running broken-thumbnail sweep...")
-            res = await asyncio.to_thread(run_thumbnail_sweep, 90)
+            res = await _run_instabox_guarded(query, "tg_thumb_sweep", run_thumbnail_sweep, 90)
+            if res is None:
+                return
             out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
             await query.message.reply_text(f"🖼️ Thumbnail Sweep:\n{out}")
         elif action == "enrich_pins":
             import re as _re
             from instabox_bridge import run_pin_enrich
             await query.message.reply_text("🔎 Enriching generic dp_* pin links on InstaBox (limit=10)...")
-            res = await asyncio.to_thread(run_pin_enrich, 10, 90)
+            res = await _run_instabox_guarded(query, "tg_enrich_pins", run_pin_enrich, 10, 90)
+            if res is None:
+                return
             stdout = str(res.get("stdout") or "")
             err = str(res.get("error") or res.get("stderr") or "")
             if not res.get("ok"):
@@ -515,13 +547,17 @@ def make_hub_callback_handler(is_admin_fn):
                 f"🌐 Rebuilding Cloudflare Pages static hub...\n"
                 f"• Auto-schedule: daily 06:15–06:25 IST (last OK: {last_dt})"
             )
-            res = await asyncio.to_thread(run_build_static_hub, 60)
+            res = await _run_instabox_guarded(query, "tg_build_hub", run_build_static_hub, 60)
+            if res is None:
+                return
             out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
             await query.message.reply_text(f"🌐 Static Hub Build:\n{out}")
         elif action == "full_sync":
             from instabox_bridge import run_unified_pipeline
             await query.message.reply_text("⚡ Running unified sync pipeline (Render → InstaBox → Static Hub)...")
-            res = await asyncio.to_thread(run_unified_pipeline, 150)
+            res = await _run_instabox_guarded(query, "tg_full_sync", run_unified_pipeline, 150)
+            if res is None:
+                return
             out = (res.get("stdout") or res.get("error") or "(done)")[:2000]
             await query.message.reply_text(f"⚡ Full Sync Complete:\n{out}")
         elif action == "sync_check":
@@ -553,7 +589,9 @@ def make_hub_callback_handler(is_admin_fn):
                     f"⏳ Asking InstaBox to find real in-stock Amazon.in deals for <code>{_html.escape(target_q)}</code>...",
                     parse_mode="HTML",
                 )
-                res = await asyncio.to_thread(run_demand_finder, target_q, 90)
+                res = await _run_instabox_guarded(query, "tg_fill_demand", run_demand_finder, target_q, 90)
+                if res is None:
+                    return
                 out = (res.get("stdout") or res.get("error") or "(done)")[:1000]
                 await query.message.reply_text(f"🔍 Fill Demand Result:\n{out}")
                 await _send_next_candidate_card(query.message)
@@ -577,7 +615,6 @@ def make_hub_callback_handler(is_admin_fn):
                 kv_line = ""
                 if target_c and target_url:
                     try:
-                        from routes_hub import push_kv_route_override  # noqa: F401
                         kv_res = await asyncio.to_thread(_kv_push_via_edge, target_c, target_url, "amazon_in")
                         if kv_res.get("ok"):
                             kv_line = "\n⚡ CF KV edge route updated (&lt;1s)."
@@ -616,13 +653,17 @@ def make_hub_callback_handler(is_admin_fn):
             await _send_next_candidate_card(query.message)
         elif action == "in_deals":
             from instabox_bridge import run_in_fashion_finder
-            res = await asyncio.to_thread(run_in_fashion_finder, 45)
+            res = await _run_instabox_guarded(query, "tg_in_deals", run_in_fashion_finder, 45)
+            if res is None:
+                return
             out = (res.get("stdout") or res.get("error") or "(done)")[:2500]
             await query.message.reply_text(f"👗 IN Deals:\n{out}")
         elif action == "anilist":
             from instabox_bridge import run_anilist_sync
             await query.message.reply_text("🔥 Fetching trending anime from AniList...")
-            res = await asyncio.to_thread(run_anilist_sync, 30)
+            res = await _run_instabox_guarded(query, "tg_anilist", run_anilist_sync, 30)
+            if res is None:
+                return
             out = (res.get("stdout") or res.get("error") or "(done)")[:1800]
             await query.message.reply_text(f"🔥 AniList Trending:\n{out}")
         elif action == "rss":
@@ -919,6 +960,8 @@ def _normalize_watch_sku(raw_sku: str) -> str:
 
 async def handle_start_watch_deeplink(update, raw_arg: str) -> bool:
     """Handle `/start watch_<ASIN>` deep-link privately for any user (zero admin leaks)."""
+    if not update or not update.message:
+        return False
     arg = str(raw_arg or "").strip()
     if not arg.lower().startswith("watch_"):
         return False

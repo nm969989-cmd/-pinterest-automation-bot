@@ -500,7 +500,10 @@ class TestPass27StaticWiring(unittest.TestCase):
             flags=re.S,
         )
         self.assertIsNotNone(m_ok, "Could not locate cand_ok: handler in tg_hub_commands.py")
-        self.assertIn("push_kv_route_override", m_ok.group(0))
+        self.assertTrue(
+            ("push_kv_route_override" in m_ok.group(0)) or ("_kv_push_via_edge" in m_ok.group(0)),
+            "cand_ok: handler must push KV route override",
+        )
 
     def test_routes_hub_enrich_queue_and_boolean_flags(self):
         txt = (ROOT / "routes_hub.py").read_text(encoding="utf-8")

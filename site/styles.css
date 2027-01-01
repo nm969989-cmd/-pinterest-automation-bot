@@ -513,6 +513,9 @@ header.nav {
   font-family: var(--font-display); font-size: 0.94rem; font-weight: 700;
   color: var(--text); letter-spacing: -0.01em;
 }
+.bento-sub {
+  font-size: 0.78rem; color: var(--muted); line-height: 1.35;
+}
 .bento-from {
   font-size: 0.76rem; font-weight: 600; color: #6ee7b7;
   font-variant-numeric: tabular-nums;
@@ -991,11 +994,12 @@ header.nav {
 }
 
 /* ── Pass 15: Gift Finder, WA Share, Buyer Guides & FAQs ────────────────── */
-.gift-finder {
+.gift-finder,
+.gift-grid {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px; margin: 14px 0 22px;
 }
-@media (max-width: 720px) { .gift-finder { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .gift-finder, .gift-grid { grid-template-columns: 1fr; } }
 .gift-card {
   display: flex; flex-direction: column; gap: 4px;
   padding: 14px 16px; border-radius: var(--radius-md);
@@ -1004,8 +1008,10 @@ header.nav {
   transition: transform 160ms var(--ease), border-color 160ms var(--ease);
 }
 .gift-card:hover { transform: translateY(-2px); border-color: rgba(139, 92, 246, 0.5); }
-.gift-card strong { font-family: var(--font-display); font-size: 0.95rem; color: var(--text); }
-.gift-card span { font-size: 0.78rem; color: var(--muted); }
+.gift-card strong,
+.gift-title { font-family: var(--font-display); font-size: 0.95rem; font-weight: 700; color: var(--text); }
+.gift-card span,
+.gift-sub { font-size: 0.78rem; color: var(--muted); }
 .series-bar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin: 10px 0 4px;
@@ -1844,7 +1850,8 @@ footer a:hover { color: var(--text); }
     gap: 12px; padding: 14px;
   }
   .top5-media { aspect-ratio: 4 / 3; max-height: 220px; }
-  .top5-actions .cta { width: 100%; }
+  .top5-actions .cta,
+  .top5-actions .btn-ghost { width: 100%; text-align: center; }
   .top5-wa-btn { width: 100%; }
   .top5-hero-actions .btn-ghost { width: 100%; text-align: center; }
 }

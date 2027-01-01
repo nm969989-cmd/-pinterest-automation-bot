@@ -161,7 +161,7 @@ def run_smoke_test(base_url: str, sample_code: str = "") -> dict:
     healed_queued = False
     if imgs and not loaded_imgs:
         warnings.append(f"thumbnail failed to load ({len(imgs)} img(s), naturalWidth=0)")
-        sync_url = (os.environ.get("RENDER_SYNC_URL") or "").strip()
+        sync_url = (os.environ.get("RENDER_SYNC_URL") or f"{base}/api/sync_deals").strip()
         sync_token = (os.environ.get("SYNC_API_TOKEN") or "").strip()
         http_dead = any(_is_http_dead_image(i.get("src") or "") for i in imgs)
         if not http_dead:
