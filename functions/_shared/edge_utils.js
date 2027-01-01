@@ -185,3 +185,13 @@ export function pickEdgeVariant(code, visitorKey, variants = ["a", "b"]) {
   }
   return list[(h >>> 0) % list.length];
 }
+
+export function formatVariantQuery(reqQuery, variant) {
+  const cleanVar = String(variant || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 8);
+  const q = String(reqQuery || "").trim();
+  if (!cleanVar) return q.slice(0, 80);
+  if (/(?:^|[?&])v=/.test(q)) return q.slice(0, 80);
+  const sep = q ? (q.startsWith("?") ? "&" : "?") : "?";
+  const prefix = q ? q : "";
+  return `${prefix}${sep}v=${cleanVar}`.slice(0, 80);
+}

@@ -17,11 +17,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+_INJECTED_MODS: list[str] = []
+
+
 def _load_link_healer():
     if "requests" not in sys.modules:
         fake_req = types.ModuleType("requests")
         fake_req.get = lambda *a, **k: None
         sys.modules["requests"] = fake_req
+        _INJECTED_MODS.append("requests")
     if not hasattr(sys.modules["requests"], "exceptions"):
         sys.modules["requests"].exceptions = types.SimpleNamespace(
             Timeout=TimeoutError, ConnectionError=ConnectionError
@@ -30,12 +34,20 @@ def _load_link_healer():
         fake_log = types.ModuleType("logger")
         fake_log.get_logger = lambda name="test": logging.getLogger(name)
         sys.modules["logger"] = fake_log
+        _INJECTED_MODS.append("logger")
     if "amazon_search" not in sys.modules:
         fake_amz = types.ModuleType("amazon_search")
         fake_amz._DEAD_ASINS = set()
         sys.modules["amazon_search"] = fake_amz
+        _INJECTED_MODS.append("amazon_search")
     import link_healer as lh
     return lh
+
+
+def tearDownModule() -> None:
+    for name in reversed(_INJECTED_MODS):
+        sys.modules.pop(name, None)
+    _INJECTED_MODS.clear()
 
 
 class TestPass32BulletproofHealer(unittest.TestCase):

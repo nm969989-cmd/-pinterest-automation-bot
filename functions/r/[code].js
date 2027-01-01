@@ -7,6 +7,7 @@
 import {
   ALLOWED_SRC_RE,
   BOT_UA_RE,
+  formatVariantQuery,
   inferMerchantFromHost,
   isPartnerDisabled,
   makeVisitorKey,
@@ -251,7 +252,7 @@ async function lookupKvRoute(env, code) {
   }
 }
 
-function scheduleRenderPing(context, code, merchant, src, country, isBot, visitorKey = "") {
+function scheduleRenderPing(context, code, merchant, src, country, isBot, visitorKey = "", variant = "") {
   if (isBot) return;
   const reqHeaders = (context && context.request && context.request.headers) || null;
   const ua = reqHeaders ? String(reqHeaders.get("User-Agent") || "").slice(0, 300) : "";
@@ -275,6 +276,7 @@ function scheduleRenderPing(context, code, merchant, src, country, isBot, visito
         "&ping=1&src=" +
         encodeURIComponent(src);
       if (country) pingUrl += "&cc=" + encodeURIComponent(country);
+      if (variant) pingUrl += "&v=" + encodeURIComponent(variant);
       if (refHost) pingUrl += "&ref=" + encodeURIComponent(refHost);
       const vk = visitorKey || (await makeVisitorKey(ip));
       if (vk) pingUrl += "&vk=" + encodeURIComponent(vk);
@@ -308,6 +310,7 @@ async function handleRedirect(context, isHead) {
   const edgeVariant = pickEdgeVariant(code, visitorKey, ["a", "b"]);
   const reqPath = reqUrl.pathname.slice(0, 160);
   const reqQuery = reqUrl.search.slice(0, 80);
+  const variantQuery = formatVariantQuery(reqQuery, edgeVariant);
 
   const partnerEntry =
     requestedMerchant && !bypassPartnerEdge && Object.prototype.hasOwnProperty.call(PARTNER_ROUTES, requestedMerchant)
@@ -331,13 +334,13 @@ async function handleRedirect(context, isHead) {
         (safeStaticUrl ? fallbackStatic.m : partnerEntry.m);
       if (!isHead && code) {
         if (!fallbackUrl.startsWith(RENDER_BASE)) {
-          scheduleRenderPing(context, code, fbMerchant, src, country, isBot, visitorKey);
+          scheduleRenderPing(context, code, fbMerchant, src, country, isBot, visitorKey, edgeVariant);
         }
         if (!isBot) {
           scheduleD1Event(context, {
             event_type: "redirect_click",
             path: reqPath,
-            query: reqQuery,
+            query: variantQuery,
             code,
             merchant: fbMerchant,
             src,
@@ -351,12 +354,12 @@ async function handleRedirect(context, isHead) {
       return new Response(null, { status: 302, headers });
     }
     if (!isHead && code) {
-      scheduleRenderPing(context, code, partnerEntry.m, src, country, isBot, visitorKey);
+      scheduleRenderPing(context, code, partnerEntry.m, src, country, isBot, visitorKey, edgeVariant);
       if (!isBot) {
         scheduleD1Event(context, {
           event_type: "redirect_click",
           path: reqPath,
-          query: reqQuery,
+          query: variantQuery,
           code,
           merchant: partnerEntry.m,
           src,
@@ -377,12 +380,12 @@ async function handleRedirect(context, isHead) {
     const geoEntry = geoEntryRaw && !geoEntryRaw.error ? geoEntryRaw : null;
     if (geoEntry && geoEntry.url) {
       if (!isHead) {
-        scheduleRenderPing(context, code, geoEntry.m || "custom", src, country, isBot, visitorKey);
+        scheduleRenderPing(context, code, geoEntry.m || "custom", src, country, isBot, visitorKey, edgeVariant);
         if (!isBot) {
           scheduleD1Event(context, {
             event_type: "redirect_click",
             path: reqPath,
-            query: reqQuery,
+            query: variantQuery,
             code,
             merchant: geoEntry.m || "custom",
             src,
@@ -403,12 +406,12 @@ async function handleRedirect(context, isHead) {
   const validKvEntry = kvEntry && !kvEntry.error ? kvEntry : null;
   if (validKvEntry && (!requestedMerchant || requestedMerchant === validKvEntry.m)) {
     if (!isHead) {
-      scheduleRenderPing(context, code, validKvEntry.m || "custom", src, country, isBot, visitorKey);
+      scheduleRenderPing(context, code, validKvEntry.m || "custom", src, country, isBot, visitorKey, edgeVariant);
       if (!isBot) {
         scheduleD1Event(context, {
           event_type: "redirect_click",
           path: reqPath,
-          query: reqQuery,
+          query: variantQuery,
           code,
           merchant: validKvEntry.m || "custom",
           src,
@@ -434,12 +437,12 @@ async function handleRedirect(context, isHead) {
 
   // Non-blocking analytics & Telegram click alert ping to Render (skip on HEAD to avoid duplicate counts)
   if (!isHead) {
-    scheduleRenderPing(context, code, staticEntry.m, src, country, isBot, visitorKey);
+    scheduleRenderPing(context, code, staticEntry.m, src, country, isBot, visitorKey, edgeVariant);
     if (!isBot) {
       scheduleD1Event(context, {
         event_type: "redirect_click",
         path: reqPath,
-        query: reqQuery,
+        query: variantQuery,
         code,
         merchant: staticEntry.m,
         src,

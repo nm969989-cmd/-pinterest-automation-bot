@@ -2163,3 +2163,95 @@ def auto_process_pending_candidates(
         "skipped_items": skipped_items,
         "deferred_codes": deferred_codes,
     }
+
+
+# ── Pass 37: Live Geo-KV Sync (IN -> Amazon.in, US/Intl -> Amazon.com) ────────
+
+def _build_us_amazon_url(item: dict[str, Any]) -> tuple[str, str]:
+    """
+    Prefer a verified Amazon.com /dp/ match if explicitly present in item['us_url'].
+    Otherwise fall back to a tagged Amazon.com search URL (tag=animeasthet-20).
+    Returns (url, kind) where kind is 'dp' or 'search'.
+    """
+    raw_us = str(item.get("us_url") or "").strip()
+    if "amazon.com/dp/" in raw_us.lower():
+        if "tag=" not in raw_us.lower():
+            sep = "&" if "?" in raw_us else "?"
+            raw_us = f"{raw_us}{sep}tag=animeasthet-20"
+        return raw_us, "dp"
+    anime = str(item.get("anime") or item.get("anime_name") or "anime").strip()
+    title = str(item.get("title") or "").strip()
+    q_words = [w for w in f"{anime} {title}".split() if len(w) > 1][:6]
+    query = " ".join(q_words) or "anime merch"
+    encoded = urllib.parse.quote_plus(query)
+    return f"https://www.amazon.com/s?k={encoded}&tag=animeasthet-20", "search"
+
+
+def sync_top_geo_kv_routes(
+    limit: int = 10,
+    regions: tuple[str, ...] = ("us", "intl"),
+    push_geo_fn: Callable[[str, str, str, str], dict] | None = None,
+) -> dict[str, Any]:
+    """
+    Push verified Amazon.com /dp/ (or tagged search fallback) routes for top catalog items
+    to Cloudflare KV under __geo:us:<code> and __geo:intl:<code>.
+    Idempotent & diff-only via bot_metadata['geo_kv_synced_hash'].
+    """
+    import hashlib
+    from database import get_metadata, is_auto_frozen, set_metadata
+    from lowprice_catalog import LOW_PRICE_ITEMS
+
+    if is_auto_frozen():
+        return {"ok": True, "skipped": True, "reason": "auto_freeze_active", "pushed": 0}
+
+    lim = max(1, min(int(limit or 10), 42))
+    items = list(LOW_PRICE_ITEMS)[:lim]
+    planned: list[tuple[str, str, str, str]] = []
+    for item in items:
+        code = str(item.get("code") or "").strip()
+        if not code or code in EXCLUDED_LEGACY_CODES or not _DP_CODE_RE.fullmatch(code):
+            continue
+        us_url, kind = _build_us_amazon_url(item)
+        for reg in regions:
+            if reg in ("us", "intl"):
+                planned.append((code, us_url, reg, kind))
+
+    digest = hashlib.sha256(
+        json.dumps([(c, u, r) for c, u, r, _ in planned], sort_keys=True).encode("utf-8")
+    ).hexdigest()[:16]
+    if get_metadata("geo_kv_synced_hash", "") == digest and push_geo_fn is None:
+        return {"ok": True, "skipped": True, "reason": "unchanged", "pushed": 0, "digest": digest}
+
+    fn = push_geo_fn
+    if fn is None:
+        from edge_sync import push_geo_kv_route
+        fn = lambda c, u, r, m: push_geo_kv_route(c, u, region=r, merchant=m)
+
+    pushed = 0
+    dp_count = 0
+    search_count = 0
+    errors: list[str] = []
+    for code, us_url, reg, kind in planned:
+        res = fn(code, us_url, reg, "amazon_us")
+        if isinstance(res, dict) and res.get("ok"):
+            pushed += 1
+            if kind == "dp":
+                dp_count += 1
+            else:
+                search_count += 1
+        elif isinstance(res, dict) and res.get("skipped"):
+            return {"ok": False, "skipped": True, "reason": str(res.get("reason") or "skipped"), "pushed": pushed}
+        else:
+            errors.append(f"{reg}:{code}:{res.get('error') if isinstance(res, dict) else 'err'}")
+
+    if not errors and pushed > 0 and push_geo_fn is None:
+        set_metadata("geo_kv_synced_hash", digest)
+
+    return {
+        "ok": len(errors) == 0,
+        "pushed": pushed,
+        "dp_routes": dp_count,
+        "search_fallbacks": search_count,
+        "errors": errors[:5],
+        "digest": digest,
+    }

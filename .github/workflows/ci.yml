@@ -27,52 +27,21 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Strict Python syntax compile check
+      - name: Strict Python syntax compile check (all root + instabox_worker + scripts)
         run: |
-          python -W error -m py_compile \
-            config.py \
-            catalog_policy.py \
-            change_monitor.py \
-            price_intel.py \
-            ab_tester.py \
-            ifttt_hooks.py \
-            revenue_tracker.py \
-            loop_runner.py \
-            edge_sync.py \
-            ops_scorecard.py \
-            database.py \
-            automation_loops.py \
-            routes_hub.py \
-            keep_alive.py \
-            link_healer.py \
-            lowprice_catalog.py \
-            tg_hub_commands.py \
-            daily_digest.py \
-            scheduler.py \
-            runtime_config.py \
-            crosspost_dispatcher.py \
-            backlink_waterfall.py \
-            instabox_bridge.py \
-            instabox_worker/ad_checker.py \
-            instabox_worker/anilist_sync.py \
-            instabox_worker/anomaly_scanner.py \
-            instabox_worker/backup_sync.py \
-            instabox_worker/build_static_hub.py \
-            instabox_worker/funnel_smoke.py \
-            instabox_worker/ia_matcher.py \
-            instabox_worker/image_auditor.py \
-            instabox_worker/in_fashion_finder.py \
-            instabox_worker/og_validator.py \
-            instabox_worker/product_matcher.py \
-            instabox_worker/r2_wallpaper_sync.py \
-            instabox_worker/redirect_guard.py \
-            instabox_worker/region_checker.py \
-            instabox_worker/restore_sync.py \
-            instabox_worker/scraper.py \
-            instabox_worker/tag_sweep.py \
-            instabox_worker/thumbnail_sweep.py \
-            instabox_worker/title_cleaner.py \
-            instabox_worker/unified_pipeline.py
+          # Compiles all root modules (incl. automation_loops.py, link_healer.py) + instabox_worker/*.py + scripts/
+          python - <<'PY'
+          import py_compile
+          from pathlib import Path
+          files = (
+              sorted(Path(".").glob("*.py"))
+              + sorted(Path("instabox_worker").glob("*.py"))
+              + [Path("scripts/generate_og_png.py")]
+          )
+          for f in files:
+              py_compile.compile(str(f), doraise=True)
+          print(f"py_compile OK: {len(files)} files")
+          PY
 
       - name: Check JS syntax (edge functions + site scripts)
         run: |
@@ -84,9 +53,12 @@ jobs:
           node --check "site/app.js"
           node --check "site/sw.js"
 
+      - name: Run Node 20 edge function runtime tests
+        run: node tests/edge_runtime.test.mjs
+
       - name: Run stdlib unit test suites
         run: |
-          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch tests.test_pass29_growth_loops tests.test_pass30_audit_fixes tests.test_pass31_edge_cache_and_monitor tests.test_pass32_bulletproof_healer tests.test_pass33_autopilot tests.test_pass34_lychee_and_curlcffi tests.test_pass35_edge_relay_and_og tests.test_pass36_audit_fixes -v
+          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch tests.test_pass29_growth_loops tests.test_pass30_audit_fixes tests.test_pass31_edge_cache_and_monitor tests.test_pass32_bulletproof_healer tests.test_pass33_autopilot tests.test_pass34_lychee_and_curlcffi tests.test_pass35_edge_relay_and_og tests.test_pass36_audit_fixes tests.test_pass37_growth_and_reliability -v
 
       - name: Verify catalog, edge route, and event contract parity
         run: |

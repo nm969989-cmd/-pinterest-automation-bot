@@ -14,6 +14,18 @@ import sys
 import urllib.parse
 import requests
 
+try:
+    from curl_cffi import requests as _curl_requests  # type: ignore[import-not-found]
+except Exception:
+    _curl_requests = None
+
+
+def _http_get(url: str, **kwargs):
+    """Optional curl_cffi TLS-impersonated GET when installed, falling back to requests.get."""
+    if _curl_requests is not None and os.getenv("DISABLE_CURL_CFFI", "").strip().lower() not in ("1", "true", "yes"):
+        return _curl_requests.get(url, impersonate="chrome", **kwargs)
+    return requests.get(url, **kwargs)
+
 DEFAULT_BASE = "https://pinterest-automation-bot.onrender.com"
 FEED_CODE_RE = re.compile(r"/p/([A-Za-z0-9_.-]+)")
 DEALS_CODE_RE = re.compile(r"/r/([A-Za-z0-9_.-]+)")

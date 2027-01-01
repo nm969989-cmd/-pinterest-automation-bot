@@ -87,7 +87,7 @@ TRUSTED_REDIRECT_HOSTS: frozenset[str] = frozenset({
 
 _DP_CODE_RE = re.compile(r"^dp_[A-Z0-9]{10}$")
 _ROUTE_CODE_RE = re.compile(r"^[a-zA-Z0-9_-]{3,40}$")
-_KV_KEY_RE = re.compile(r"^(?:__(?:partner|store):[a-z0-9_-]{2,32}|[a-zA-Z0-9_-]{3,40})$")
+_KV_KEY_RE = re.compile(r"^(?:__(?:partner|store):[a-z0-9_-]{2,32}|__geo:(?:in|us|intl):[a-zA-Z0-9_-]{3,40}|[a-zA-Z0-9_-]{3,40})$")
 _TEE_WORD_RE = re.compile(r"\btee(?:s)?\b")
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 

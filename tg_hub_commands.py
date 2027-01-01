@@ -1018,9 +1018,11 @@ def make_watch_handlers():
         if len(args) >= 2:
             raw_t = str(args[1]).strip().lstrip("₹").replace(",", "")
             try:
+                import math as _math
                 t_val = float(raw_t)
-                if t_val > 0:
-                    target_inr = t_val
+                if not _math.isfinite(t_val) or t_val <= 0:
+                    raise ValueError("invalid")
+                target_inr = t_val
             except ValueError:
                 await update.message.reply_text("Target price must be a positive INR number.")
                 return
