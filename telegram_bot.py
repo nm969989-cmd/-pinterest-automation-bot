@@ -4002,6 +4002,15 @@ _alert_throttle_lock = threading.Lock()
 _last_click_alerts: dict[str, float] = {}
 _last_global_click_alert: float = 0.0
 
+def _smart_truncate(text: str, limit: int = 65) -> str:
+    """Truncate text cleanly at a word boundary without slicing mid-word."""
+    s = (text or "").strip()
+    if len(s) <= limit:
+        return s
+    cut = s[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:-")
+    return (cut if len(cut) >= limit // 2 else s[:limit]).rstrip() + "…"
+
+
 def notify_link_clicked(anime_name: str, title: str, today_count: int, source: str = "Pinterest", country: str = ""):
     """
     Sends a notification to Telegram when a visitor clicks an affiliate link.
@@ -4072,7 +4081,7 @@ def notify_link_clicked(anime_name: str, title: str, today_count: int, source: s
         f"{'─' * 28}\n"
         f"🎌 Anime : {anime_name or 'Anime'}\n"
         f"{loc_line}"
-        f"📝 Pin   : {title[:60]}\n"
+        f"📝 Pin   : {_smart_truncate(title, 65)}\n"
         f"🖱️ Clicks Today : {today_count}\n"
         f"Use /clicks to see all stats."
     )
@@ -4152,7 +4161,7 @@ def notify_bridge_view(
         f"{'─' * 28}\n"
         f"🎌 Anime : {anime_name or 'Anime'}\n"
         f"{loc_line}"
-        f"📝 Pin   : {title[:60]}\n"
+        f"📝 Pin   : {_smart_truncate(title, 65)}\n"
         f"👁️ Bridge Views Today : {views_today}\n"
         f"🖱️ Merchant Clicks Today : {clicks_today}\n"
         f"Use /clicks to see all stats."
@@ -4162,6 +4171,11 @@ def notify_bridge_view(
         try:
             await _app_ref.bot.send_message(chat_id=admin_id, text=text)
         except Exception as e:
+            if RetryAfter is not None and isinstance(e, RetryAfter):
+                wait_s = min(float(getattr(e, "retry_after", 1) or 1), 30.0)
+                logger.warning(f"[TG BOT] Bridge view notification rate-limited (RetryAfter {wait_s:.1f}s) — skipping")
+                await asyncio.sleep(wait_s)
+                return
             logger.warning(f"[TG BOT] Bridge view notification failed: {e}")
 
     try:

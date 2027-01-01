@@ -237,7 +237,7 @@ def run_autonomous_stock_healer(batch_size: int = 25) -> dict:
 
         time.sleep(0.4)
 
-    now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
     summary = {
         "timestamp_ist": now_ist.strftime("%d %b %Y, %I:%M %p"),
         "total_scanned": scanned,
@@ -291,13 +291,22 @@ def check_and_run_autonomous_healer_cycle(app_ref=None, loop_ref=None, admin_cha
             logger.info(f"[StockHealer] Autonomous cycle completed: {repaired}/{scanned} links healed.")
             try:
                 from telegram_bot import notify_admin
-                repaired_summary = "\n".join(
-                    [f"  • *{d['anime']}*: {d['title'][:30]}... ({d['reason']})" for d in results.get("repaired_details", [])[:5]]
-                )
+                detail_lines = []
+                for d in results.get("repaired_details", [])[:5]:
+                    code_str = str(d.get("code") or "unknown").replace("_", "\\_")
+                    anime_str = str(d.get("anime") or "Anime").replace("*", "").replace("_", " ")
+                    raw_title = str(d.get("title") or "Anime Product").strip().replace("*", "").replace("_", " ")
+                    if len(raw_title) > 48:
+                        raw_title = raw_title[:48].rsplit(" ", 1)[0] + "…"
+                    reason_str = str(d.get("reason") or "dead").replace("*", "").replace("_", " ")
+                    new_u = str(d.get("new_url") or "")
+                    dest_kind = "product" if "/dp/" in new_u else "search fallback"
+                    detail_lines.append(f"  • `{code_str}` *{anime_str}*: {raw_title} ({reason_str} → {dest_kind})")
+                repaired_summary = "\n".join(detail_lines)
                 notify_admin(
                     f"🔄 *Autonomous Stock Healer Cycle*\n"
                     f"Scanned: {scanned} links | Healed: *{repaired}* dead/out-of-stock links ✅\n\n"
-                    f"Repaired listings hot-swapped to in-stock Amazon products:\n{repaired_summary}"
+                    f"Repaired listings:\n{repaired_summary}"
                 )
             except Exception:
                 pass
@@ -348,7 +357,7 @@ def run_link_healing_audit(max_links: int = 50) -> dict:
         # Gentle delay between requests
         time.sleep(0.5)
 
-    now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
     
     # Calculate next 1st of month
     year = now_ist.year
@@ -405,7 +414,7 @@ def check_and_run_monthly_repair(app_ref, loop_ref, admin_chat_id: str):
     Checks if it is the 1st of the month (or >= 28 days have passed) and runs the monthly audit.
     """
     from database import get_metadata, set_metadata
-    now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+    now_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
     today_str = now_ist.strftime("%Y-%m-%d")
 
     last_run_str = get_metadata("last_monthly_link_audit_date", "")
