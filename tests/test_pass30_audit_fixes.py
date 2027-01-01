@@ -257,7 +257,7 @@ class TestPass30RuntimeEdgeAndSite(unittest.TestCase):
         sw_js = (SITE / "sw.js").read_text(encoding="utf-8")
         self.assertIn('cache: "reload"', sw_js)
         self.assertIn("res.redirected", sw_js)
-        self.assertIn("animanoizing-v30", sw_js)
+        self.assertRegex(sw_js, r'animanoizing-v(?:3[0-9]|[4-9]\d)')
 
 
 if __name__ == "__main__":

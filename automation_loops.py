@@ -1792,3 +1792,87 @@ def run_monthly_recon_csv(
         "ledger": ledger,
         "caption": caption,
     }
+
+
+
+def collect_change_snapshot(boot_id: str = "") -> dict[str, Any]:
+    """Build a compact non-PII platform state snapshot for change_monitor.py."""
+    snap: dict[str, Any] = {
+        "boot_id": str(boot_id or "").strip(),
+        "cf_kv_ready": bool(_cfg_or_env("CF_ACCOUNT_ID") and _cfg_or_env("CF_KV_NAMESPACE_ID") and _cfg_or_env("CF_API_TOKEN")),
+        "cf_d1_ready": bool(_cfg_or_env("CF_ACCOUNT_ID") and _cfg_or_env("CF_D1_DATABASE_ID") and _cfg_or_env("CF_API_TOKEN")),
+        "instabox_ready": bool(_cfg_or_env("INSTABOX_API_KEY") and _cfg_or_env("INSTABOX_MACHINE_ID")),
+        "auto_freeze": False,
+        "deals_total": 0,
+        "pending_candidates": 0,
+        "disabled_partners": [],
+        "restock_codes": [],
+        "low30d_codes": [],
+        "price_gaps_count": 0,
+        "not_found_404": 0,
+        "oos_non_test_reports": 0,
+    }
+    try:
+        flags = compute_live_flags()
+        snap["auto_freeze"] = bool(flags.get("auto_freeze"))
+        snap["disabled_partners"] = list(flags.get("disabled_partners") or [])
+        snap["restock_codes"] = list(flags.get("restock_codes") or [])
+        snap["low30d_codes"] = list(flags.get("low30d_codes") or [])
+        snap["price_gaps_count"] = len(flags.get("price_gaps") or [])
+    except Exception as exc:
+        logger.debug(f"[ChangeMonitor] live_flags snapshot failed: {exc}")
+    try:
+        from database import get_site_monitoring_stats, get_tracked_links_count, get_pending_candidates_count
+        mon = get_site_monitoring_stats(hours=24) or {}
+        snap["not_found_404"] = int(mon.get("not_found_404") or 0)
+        snap["oos_non_test_reports"] = int(mon.get("oos_non_test_reports") or 0)
+        snap["deals_total"] = int(get_tracked_links_count() or 0)
+        snap["pending_candidates"] = int(get_pending_candidates_count() or 0)
+    except Exception:
+        pass
+    return snap
+
+
+def run_change_monitor_loop(
+    boot_id: str = "",
+    notify_fn: Callable[[str], Any] | None = None,
+) -> dict[str, Any]:
+    """Run one smart change-monitor diff against bot_metadata and alert on critical flips."""
+    from change_monitor import run_change_monitor
+    from database import get_metadata, set_metadata
+
+    class _DbMeta:
+        def get(self, key: str, default: str = "") -> str:
+            return str(get_metadata(key, default) or default)
+
+        def set(self, key: str, value: str) -> None:
+            set_metadata(key, str(value))
+
+    snap = collect_change_snapshot(boot_id=boot_id)
+    return run_change_monitor(
+        store=_DbMeta(),
+        snapshot=snap,
+        notifier=lambda msg: _notify_safe(msg, notify_fn=notify_fn),
+    )
+
+
+def run_daily_change_summary_loop(
+    notify_fn: Callable[[str], Any] | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Flush accumulated daily change monitor events once per IST day."""
+    from change_monitor import flush_daily_change_summary
+    from database import get_metadata, set_metadata
+
+    class _DbMeta:
+        def get(self, key: str, default: str = "") -> str:
+            return str(get_metadata(key, default) or default)
+
+        def set(self, key: str, value: str) -> None:
+            set_metadata(key, str(value))
+
+    return flush_daily_change_summary(
+        store=_DbMeta(),
+        notifier=lambda msg: _notify_safe(msg, notify_fn=notify_fn),
+        force=force,
+    )

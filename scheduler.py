@@ -877,6 +877,26 @@ class PinScheduler:
                 set_metadata(dedup_key, "done")
             logger.info(f"[P29MonthlyRecon] month={res.get('month_ist')} sent={res.get('sent', False)}")
 
+        def _p31_change_monitor_job():
+            from automation_loops import run_change_monitor_loop
+            boot_id = str(getattr(self, "_process_boot_id", "") or "")
+            if not boot_id:
+                boot_id = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d%H%M%S")
+                self._process_boot_id = boot_id
+            res = run_change_monitor_loop(boot_id=boot_id)
+            logger.info(
+                f"[P31ChangeMonitor] critical={res.get('critical_count', 0)} "
+                f"info={res.get('info_count', 0)} sent={res.get('alert_sent', False)}"
+            )
+
+        def _p31_daily_change_summary_job():
+            from automation_loops import run_daily_change_summary_loop
+            res = run_daily_change_summary_loop()
+            logger.info(
+                f"[P31DailyChangeSummary] events={res.get('events_count', 0)} "
+                f"sent={res.get('sent', False)} skipped={res.get('skipped', False)}"
+            )
+
         specs = [
             LoopSpec(id="d1_drain", schedule_kind="hourly", hour_ist=None, minute_ist=0, weekday=None, fn=_d1_drain_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="pin_enrich", schedule_kind="interval_hours", interval_hours=6, hour_ist=0, minute_ist=0, weekday=None, fn=_pin_enrich_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED"),
@@ -892,6 +912,8 @@ class PinScheduler:
             LoopSpec(id="p29_weekly_top5", schedule_kind="weekly", hour_ist=9, minute_ist=0, weekday=6, fn=_p29_weekly_top5_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="p29_price_gap_digest", schedule_kind="daily", hour_ist=11, minute_ist=0, weekday=None, fn=_p29_price_gap_digest_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="p29_monthly_recon_csv", schedule_kind="daily", hour_ist=10, minute_ist=0, weekday=None, fn=_p29_monthly_recon_csv_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
+            LoopSpec(id="p31_change_monitor", schedule_kind="hourly", hour_ist=None, minute_ist=45, weekday=None, fn=_p31_change_monitor_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
+            LoopSpec(id="p31_daily_change_summary", schedule_kind="daily", hour_ist=21, minute_ist=30, weekday=None, fn=_p31_daily_change_summary_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
         ]
         for spec in specs:
             runner.register_loop(spec)

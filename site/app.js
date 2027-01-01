@@ -1553,7 +1553,7 @@
   }
 
   // Pass 28 + Pass 29: Non-blocking live flags hydration (5-min sessionStorage cache, zero console errors)
-  const LIVE_FLAGS_URL = 'https://pinterest-automation-bot.onrender.com/api/live_flags';
+  const LIVE_FLAGS_URL = '/api/live_flags';
   const LIVE_FLAGS_KEY = 'anim_live_flags_v1';
   const LIVE_FLAGS_TTL_MS = 5 * 60 * 1000;
   let lastLiveFlags = null;
