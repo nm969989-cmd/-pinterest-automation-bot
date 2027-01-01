@@ -86,8 +86,9 @@ def _render_hub_home() -> str:
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"🇮🇳 EarnKaro: <b>{ek_on}</b> · GrabCash: <b>{gc_on}</b> · ExtraPe: <b>{ep_on}</b> · Cuelinks: <b>{cl_on}</b>\n"
         f"🌍 Impact/Global: <b>{im_on}</b>\n"
-        f"💰 Logged India Total: <b>{_html.escape(tot_str)}</b>\n\n"
-        "Tap any button below:"
+        f"💰 Logged India Total: <b>{_html.escape(tot_str)}</b>\n"
+        "🤖 Auto-Pilot: <b>ON</b> (auto-enriches stubs &amp; processes safe deals every 2h)\n\n"
+        "Optional manual override buttons:"
     )
 
 

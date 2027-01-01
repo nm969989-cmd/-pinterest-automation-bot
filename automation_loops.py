@@ -1876,3 +1876,269 @@ def run_daily_change_summary_loop(
         notifier=lambda msg: _notify_safe(msg, notify_fn=notify_fn),
         force=force,
     )
+
+
+# ── Pass 33: Zero-Click Auto-Pilot (Auto-Seed Enrich + Auto-Process Candidates) ──
+
+_MAX_AUTO_CANDIDATES_PER_DAY = 3
+_STALE_CANDIDATE_DAYS = 14
+
+
+def auto_seed_enrich_queue(limit: int = 15) -> dict[str, Any]:
+    """
+    Scan tracked_links for unenriched dp_* stub rows and enqueue them into
+    enrich_queue automatically (no manual Telegram button tap required).
+    Skips EXCLUDED_LEGACY_CODES and codes already pending in enrich_queue.
+    """
+    lim = max(1, min(int(limit or 15), 50))
+    from database import (
+        _get_conn,
+        enqueue_pin_enrich,
+        is_unenriched_dp_row,
+        list_pending_enrich_codes,
+    )
+
+    try:
+        already_pending = {
+            str(r.get("code") or "").strip()
+            for r in (list_pending_enrich_codes(limit=200) or [])
+            if str(r.get("code") or "").strip()
+        }
+    except Exception:
+        already_pending = set()
+
+    excluded = set(EXCLUDED_LEGACY_CODES)
+    seeded: list[str] = []
+    scanned = 0
+    try:
+        with _get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT code, title, image_url, last_price
+                FROM tracked_links
+                WHERE code LIKE 'dp_%'
+                ORDER BY id DESC
+                LIMIT 200
+                """
+            ).fetchall()
+    except Exception as exc:
+        logger.warning(f"[AutoPilot] auto_seed_enrich_queue query failed: {exc}")
+        return {"ok": False, "error": str(exc)[:160], "seeded": 0, "codes": []}
+
+    for r in rows or []:
+        code = str(r[0] or "").strip()
+        if not code or code in excluded or code in already_pending:
+            continue
+        if not _DP_CODE_RE.fullmatch(code):
+            continue
+        scanned += 1
+        link_data = {
+            "title": str(r[1] or ""),
+            "image_url": str(r[2] or ""),
+            "last_price": r[3],
+        }
+        if not is_unenriched_dp_row(code, link_data):
+            continue
+        if enqueue_pin_enrich(code, reason="auto_seed"):
+            seeded.append(code)
+            already_pending.add(code)
+            if len(seeded) >= lim:
+                break
+
+    return {
+        "ok": True,
+        "scanned": scanned,
+        "seeded": len(seeded),
+        "codes": seeded,
+    }
+
+
+def _parse_utc_naive_ts(raw_ts: str) -> datetime.datetime | None:
+    text = str(raw_ts or "").strip()
+    if not text:
+        return None
+    norm = text.replace("T", " ").replace("Z", "")
+    if "+" in norm:
+        norm = norm.split("+", 1)[0].strip()
+    try:
+        return datetime.datetime.fromisoformat(norm[:19]).replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return None
+
+
+def _is_safe_new_candidate(cand: dict[str, Any]) -> tuple[bool, str]:
+    """Validate a non-replacement candidate against strict safety guardrails."""
+    code = str(cand.get("code") or "").strip()
+    if not code or not _DP_CODE_RE.fullmatch(code):
+        return False, "invalid_code"
+    if code in EXCLUDED_LEGACY_CODES:
+        return False, "excluded_legacy_code"
+    raw_url = str(cand.get("target_url") or "").strip()
+    low_url = raw_url.lower()
+    if not (
+        low_url.startswith("https://www.amazon.in/dp/")
+        or low_url.startswith("https://amazon.in/dp/")
+    ):
+        return False, "target_url_must_be_amazon_in_dp"
+    image_url = str(cand.get("image_url") or "").strip()
+    if not image_url.lower().startswith("https://m.media-amazon.com/"):
+        return False, "image_url_must_be_amazon_cdn"
+    currency = str(cand.get("price_currency") or "INR").strip().upper()
+    if currency != "INR":
+        return False, f"currency_not_inr:{currency}"
+    raw_price = cand.get("last_price")
+    if raw_price in (None, ""):
+        return False, "missing_last_price"
+    try:
+        price = float(raw_price)
+    except (TypeError, ValueError):
+        return False, "invalid_last_price"
+    if not (_MIN_AUTO_SWAP_PRICE_INR <= price <= _MAX_AUTO_SWAP_PRICE_INR):
+        return False, f"price_out_of_range:{price:.2f}"
+    return True, "ok"
+
+
+def _default_kv_push(code: str, url: str, merchant: str = "amazon_in") -> dict[str, Any]:
+    try:
+        from edge_sync import push_single_kv_route
+        return push_single_kv_route(code, url, merchant=merchant)
+    except Exception as exc:
+        logger.debug(f"[AutoPilot] KV push skipped for {code}: {exc}")
+        return {"ok": False, "error": str(exc)[:120]}
+
+
+def auto_process_pending_candidates(
+    limit: int = 10,
+    max_auto_per_day: int = _MAX_AUTO_CANDIDATES_PER_DAY,
+    stale_days: int = _STALE_CANDIDATE_DAYS,
+    push_kv_fn: Callable[[str, str, str], dict] | None = None,
+    notify_fn: Callable[[str], Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Zero-click processor for pending deal_candidates (no manual button taps needed):
+      - Respects auto_freeze == '1' and AUTO_OOS_SWAP_ENABLED.
+      - Replacement candidates (replaces_code set) run through auto_approve_safe_replacement().
+      - New deals passing all 5 guardrails (code, amazon.in/dp/, amazon CDN image, INR, ₹49-₹2,500)
+        are auto-approved up to max_auto_per_day per IST day and pushed to CF KV.
+      - Clearly invalid, excluded, or stale (> stale_days) candidates are auto-skipped.
+      - Sends one compact informational Telegram summary only when actions occur.
+    """
+    if _cfg_or_env("AUTO_OOS_SWAP_ENABLED", "true").lower() not in ("true", "1", "yes"):
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "auto_oos_swap_disabled",
+            "approved": 0,
+            "replaced": 0,
+            "auto_skipped": 0,
+            "deferred": 0,
+        }
+
+    from database import (
+        decide_deal_candidate,
+        get_metadata,
+        is_auto_frozen,
+        list_pending_candidates,
+        set_metadata,
+    )
+
+    if is_auto_frozen():
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "auto_freeze_active",
+            "approved": 0,
+            "replaced": 0,
+            "auto_skipped": 0,
+            "deferred": 0,
+        }
+
+    kv_fn = push_kv_fn if callable(push_kv_fn) else _default_kv_push
+    cap_key = f"auto_cands_{_today_ist_str()}"
+    try:
+        used_today = int((get_metadata(cap_key, "0") or "0").strip() or "0")
+    except ValueError:
+        used_today = 0
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    cands = list_pending_candidates(limit=max(1, min(int(limit or 10), 50))) or []
+
+    approved_codes: list[str] = []
+    replaced_codes: list[str] = []
+    skipped_items: list[tuple[str, str]] = []
+    deferred_codes: list[str] = []
+
+    for cand in cands:
+        code = str(cand.get("code") or "").strip()
+        replaces_code = str(cand.get("replaces_code") or "").strip()
+        if not code:
+            continue
+
+        created_dt = _parse_utc_naive_ts(str(cand.get("created_at") or ""))
+        if created_dt is not None and (now_utc - created_dt).total_seconds() > stale_days * 86400:
+            decide_deal_candidate(code, "skipped")
+            skipped_items.append((code, f"stale>{stale_days}d"))
+            continue
+
+        if replaces_code:
+            swap_res = auto_approve_safe_replacement(cand, push_kv_fn=kv_fn)
+            if swap_res.get("auto_swapped"):
+                decide_deal_candidate(code, "approved")
+                replaced_codes.append(f"{replaces_code}->{code}")
+            else:
+                reason = str(swap_res.get("reason") or "guardrail_failed")
+                if reason == "daily_auto_swap_cap_reached":
+                    deferred_codes.append(code)
+                else:
+                    decide_deal_candidate(code, "skipped")
+                    skipped_items.append((code, reason))
+            continue
+
+        ok, reason = _is_safe_new_candidate(cand)
+        if not ok:
+            decide_deal_candidate(code, "skipped")
+            skipped_items.append((code, reason))
+            continue
+
+        if used_today >= max(0, int(max_auto_per_day)):
+            deferred_codes.append(code)
+            continue
+
+        norm_url = _ensure_amazon_in_tag(str(cand.get("target_url") or ""), _AMZ_IN_TAG)
+        dec = decide_deal_candidate(code, "approved")
+        if dec.get("ok"):
+            used_today += 1
+            set_metadata(cap_key, str(used_today))
+            try:
+                kv_fn(code, norm_url, "amazon_in")
+            except Exception as exc:
+                logger.debug(f"[AutoPilot] KV push failed for new candidate {code}: {exc}")
+            approved_codes.append(code)
+        else:
+            deferred_codes.append(code)
+
+    total_actions = len(approved_codes) + len(replaced_codes) + len(skipped_items)
+    if total_actions > 0:
+        lines = ["🤖 Auto-Pilot Candidate Sweep"]
+        if replaced_codes:
+            lines.append(f"• Auto-replaced OOS: {', '.join(replaced_codes[:5])}")
+        if approved_codes:
+            lines.append(f"• Auto-published: {', '.join(approved_codes[:5])}")
+        if skipped_items:
+            skip_desc = ", ".join(f"{c} ({r})" for c, r in skipped_items[:5])
+            lines.append(f"• Auto-skipped: {skip_desc}")
+        if deferred_codes:
+            lines.append(f"• Queued for next cycle (daily cap): {len(deferred_codes)}")
+        _notify_safe("\n".join(lines), notify_fn=notify_fn)
+
+    return {
+        "ok": True,
+        "approved": len(approved_codes),
+        "replaced": len(replaced_codes),
+        "auto_skipped": len(skipped_items),
+        "deferred": len(deferred_codes),
+        "approved_codes": approved_codes,
+        "replaced_codes": replaced_codes,
+        "skipped_items": skipped_items,
+        "deferred_codes": deferred_codes,
+    }

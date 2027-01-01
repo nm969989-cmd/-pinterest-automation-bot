@@ -726,7 +726,14 @@ class PinScheduler:
                 logger.info(f"[D1Drain] ok={res.get('ok')} imported={res.get('imported', 0)}")
 
         def _pin_enrich_job():
+            from automation_loops import auto_seed_enrich_queue
             from database import list_pending_enrich_codes, mark_enrich_codes_done
+            try:
+                seed_res = auto_seed_enrich_queue(limit=15)
+                if seed_res.get("seeded"):
+                    logger.info(f"[PinEnrich] Auto-seeded {seed_res['seeded']} unenriched dp_* stub(s)")
+            except Exception as _se:
+                logger.debug(f"[PinEnrich] auto_seed skipped: {_se}")
             pending = list_pending_enrich_codes(limit=10)
             if not pending:
                 logger.debug("[PinEnrich] enrich_queue empty, skipping InstaBox wake")
@@ -817,13 +824,15 @@ class PinScheduler:
             logger.info(f"[DemandHarvester] queries={len(targets)} staged={total_staged}")
             if total_staged > 0:
                 try:
-                    from telegram_bot import notify_admin
-                    notify_admin(
-                        f"🔍 Weekly Demand Harvester staged {total_staged} deal candidate(s) "
-                        f"for: {', '.join(targets)}. Review in /hub → ✅ Review Deals."
+                    from automation_loops import auto_process_pending_candidates
+                    ap_res = auto_process_pending_candidates(limit=10)
+                    logger.info(
+                        f"[DemandHarvester] Auto-Pilot processed: approved={ap_res.get('approved', 0)} "
+                        f"replaced={ap_res.get('replaced', 0)} skipped={ap_res.get('auto_skipped', 0)} "
+                        f"deferred={ap_res.get('deferred', 0)}"
                     )
-                except Exception:
-                    pass
+                except Exception as _ae:
+                    logger.warning(f"[DemandHarvester] Auto-Pilot candidate sweep failed: {_ae}")
 
         def _backlink_health_job():
             from automation_loops import run_weekly_backlink_health
@@ -897,9 +906,20 @@ class PinScheduler:
                 f"sent={res.get('sent', False)} skipped={res.get('skipped', False)}"
             )
 
+        def _p33_auto_candidates_job():
+            from automation_loops import auto_process_pending_candidates
+            res = auto_process_pending_candidates(limit=10)
+            if res.get("approved") or res.get("replaced") or res.get("auto_skipped"):
+                logger.info(
+                    f"[P33AutoCandidates] approved={res.get('approved', 0)} "
+                    f"replaced={res.get('replaced', 0)} skipped={res.get('auto_skipped', 0)} "
+                    f"deferred={res.get('deferred', 0)}"
+                )
+
         specs = [
             LoopSpec(id="d1_drain", schedule_kind="hourly", hour_ist=None, minute_ist=0, weekday=None, fn=_d1_drain_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
-            LoopSpec(id="pin_enrich", schedule_kind="interval_hours", interval_hours=6, hour_ist=0, minute_ist=0, weekday=None, fn=_pin_enrich_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED"),
+            LoopSpec(id="pin_enrich", schedule_kind="interval_hours", interval_hours=2, hour_ist=0, minute_ist=0, weekday=None, fn=_pin_enrich_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
+            LoopSpec(id="p33_auto_candidates", schedule_kind="interval_hours", interval_hours=2, hour_ist=0, minute_ist=30, weekday=None, fn=_p33_auto_candidates_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
             LoopSpec(id="ib_patrol", schedule_kind="daily", hour_ist=3, minute_ist=30, weekday=None, fn=_ib_patrol_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="tag_audit", schedule_kind="daily", hour_ist=4, minute_ist=0, weekday=None, fn=_tag_audit_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
             LoopSpec(id="watchdog", schedule_kind="daily", hour_ist=8, minute_ist=0, weekday=None, fn=_watchdog_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
