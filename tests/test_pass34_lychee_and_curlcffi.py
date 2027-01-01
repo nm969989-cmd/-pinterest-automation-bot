@@ -34,7 +34,7 @@ class TestPass34LycheeAndCurlCffi(unittest.TestCase):
         text = wf_path.read_text(encoding="utf-8")
         self.assertIn("lycheeverse/lychee-action@v2", text)
         self.assertIn("--base-url https://animanoizing.pages.dev", text)
-        self.assertIn("'site/**/*.html'", text)
+        self.assertIn("schema\\.org", text)
         self.assertIn("amazon\\.(in|com)", text)
         self.assertIn("cron:", text)
 
