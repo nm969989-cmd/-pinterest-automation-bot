@@ -86,7 +86,7 @@ jobs:
 
       - name: Run stdlib unit test suites
         run: |
-          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch tests.test_pass29_growth_loops tests.test_pass30_audit_fixes tests.test_pass31_edge_cache_and_monitor tests.test_pass32_bulletproof_healer tests.test_pass33_autopilot tests.test_pass34_lychee_and_curlcffi tests.test_pass35_edge_relay_and_og -v
+          python -m unittest tests.test_static_hub_parity tests.test_pass24_upgrades tests.test_pass25_upgrades tests.test_pass26_motion tests.test_pass27_automation tests.test_pass28_loops_and_arch tests.test_pass29_growth_loops tests.test_pass30_audit_fixes tests.test_pass31_edge_cache_and_monitor tests.test_pass32_bulletproof_healer tests.test_pass33_autopilot tests.test_pass34_lychee_and_curlcffi tests.test_pass35_edge_relay_and_og tests.test_pass36_audit_fixes -v
 
       - name: Verify catalog, edge route, and event contract parity
         run: |

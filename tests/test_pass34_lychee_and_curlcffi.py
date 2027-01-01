@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+_INJECTED_REQ = False
 if "requests" not in sys.modules:
     _req_stub = types.ModuleType("requests")
     _exc_stub = types.ModuleType("requests.exceptions")
@@ -23,8 +24,15 @@ if "requests" not in sys.modules:
     _req_stub.head = lambda *a, **kw: None
     sys.modules["requests"] = _req_stub
     sys.modules["requests.exceptions"] = _exc_stub
+    _INJECTED_REQ = True
 
 import link_healer
+
+
+def tearDownModule() -> None:
+    if _INJECTED_REQ:
+        sys.modules.pop("requests.exceptions", None)
+        sys.modules.pop("requests", None)
 
 
 class TestPass34LycheeAndCurlCffi(unittest.TestCase):
@@ -38,8 +46,8 @@ class TestPass34LycheeAndCurlCffi(unittest.TestCase):
         self.assertIn("amazon\\.(in|com)", text)
         self.assertIn("cron:", text)
 
-    def test_instabox_requirements_includes_curl_cffi(self) -> None:
-        req = (ROOT / "instabox_worker" / "requirements.txt").read_text(encoding="utf-8")
+    def test_root_requirements_includes_curl_cffi(self) -> None:
+        req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
         self.assertIn("curl_cffi>=", req)
 
     def test_http_get_uses_curl_cffi_when_available_and_enabled(self) -> None:

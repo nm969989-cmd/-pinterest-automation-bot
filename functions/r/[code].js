@@ -194,6 +194,7 @@ const ROUTES = {
 
 const VALID_DP_CODE_RE = /^dp_[A-Z0-9]{10}$/;
 const VALID_KV_CODE_RE = /^[a-zA-Z0-9_-]{3,40}$/;
+const VALID_GEO_KV_KEY_RE = /^__geo:(?:in|us|intl):[a-zA-Z0-9_-]{3,40}$/;
 
 const PARTNER_ROUTES = {
   earnkaro: { url: "https://fktr.in/9VWVvVb", m: "earnkaro" },
@@ -224,7 +225,7 @@ function resolveSrc(reqUrl) {
 async function lookupKvRoute(env, code) {
   const kv = env && env.DEAL_ROUTES;
   if (!kv || typeof kv.get !== "function") return null;
-  if (!VALID_KV_CODE_RE.test(code)) return null;
+  if (!VALID_KV_CODE_RE.test(code) && !VALID_GEO_KV_KEY_RE.test(code)) return null;
   try {
     const raw = await kv.get(code);
     if (!raw || typeof raw !== "string") return null;
@@ -250,7 +251,7 @@ async function lookupKvRoute(env, code) {
   }
 }
 
-function scheduleRenderPing(context, code, merchant, src, country, isBot) {
+function scheduleRenderPing(context, code, merchant, src, country, isBot, visitorKey = "") {
   if (isBot) return;
   const reqHeaders = (context && context.request && context.request.headers) || null;
   const ua = reqHeaders ? String(reqHeaders.get("User-Agent") || "").slice(0, 300) : "";
@@ -275,7 +276,7 @@ function scheduleRenderPing(context, code, merchant, src, country, isBot) {
         encodeURIComponent(src);
       if (country) pingUrl += "&cc=" + encodeURIComponent(country);
       if (refHost) pingUrl += "&ref=" + encodeURIComponent(refHost);
-      const vk = await makeVisitorKey(ip);
+      const vk = visitorKey || (await makeVisitorKey(ip));
       if (vk) pingUrl += "&vk=" + encodeURIComponent(vk);
       const headers = {};
       if (ua) {
@@ -299,7 +300,7 @@ async function handleRedirect(context, isHead) {
   const bypassPartnerEdge = reqUrl.searchParams.get("override") === "1";
   const src = resolveSrc(reqUrl);
   const ua = context.request.headers.get("User-Agent") || "";
-  const isBot = BOT_UA_RE.test(ua);
+  const isBot = !ua.trim() || BOT_UA_RE.test(ua);
   const country = String((context.request.cf && context.request.cf.country) || "").trim().slice(0, 8);
   const geoRegion = resolveGeoRegion(country);
   const ip = String(context.request.headers.get("CF-Connecting-IP") || "");
@@ -329,7 +330,9 @@ async function handleRedirect(context, isHead) {
         (kvFallback && (kvFallback.m || "custom")) ||
         (safeStaticUrl ? fallbackStatic.m : partnerEntry.m);
       if (!isHead && code) {
-        scheduleRenderPing(context, code, fbMerchant, src, country, isBot);
+        if (!fallbackUrl.startsWith(RENDER_BASE)) {
+          scheduleRenderPing(context, code, fbMerchant, src, country, isBot, visitorKey);
+        }
         if (!isBot) {
           scheduleD1Event(context, {
             event_type: "redirect_click",
@@ -339,6 +342,7 @@ async function handleRedirect(context, isHead) {
             merchant: fbMerchant,
             src,
             country,
+            visitor_key: visitorKey,
           });
         }
       }
@@ -347,7 +351,7 @@ async function handleRedirect(context, isHead) {
       return new Response(null, { status: 302, headers });
     }
     if (!isHead && code) {
-      scheduleRenderPing(context, code, partnerEntry.m, src, country, isBot);
+      scheduleRenderPing(context, code, partnerEntry.m, src, country, isBot, visitorKey);
       if (!isBot) {
         scheduleD1Event(context, {
           event_type: "redirect_click",
@@ -357,6 +361,7 @@ async function handleRedirect(context, isHead) {
           merchant: partnerEntry.m,
           src,
           country,
+          visitor_key: visitorKey,
         });
       }
     }
@@ -372,7 +377,7 @@ async function handleRedirect(context, isHead) {
     const geoEntry = geoEntryRaw && !geoEntryRaw.error ? geoEntryRaw : null;
     if (geoEntry && geoEntry.url) {
       if (!isHead) {
-        scheduleRenderPing(context, code, geoEntry.m || "custom", src, country, isBot);
+        scheduleRenderPing(context, code, geoEntry.m || "custom", src, country, isBot, visitorKey);
         if (!isBot) {
           scheduleD1Event(context, {
             event_type: "redirect_click",
@@ -382,6 +387,7 @@ async function handleRedirect(context, isHead) {
             merchant: geoEntry.m || "custom",
             src,
             country,
+            visitor_key: visitorKey,
           });
         }
       }
@@ -397,7 +403,7 @@ async function handleRedirect(context, isHead) {
   const validKvEntry = kvEntry && !kvEntry.error ? kvEntry : null;
   if (validKvEntry && (!requestedMerchant || requestedMerchant === validKvEntry.m)) {
     if (!isHead) {
-      scheduleRenderPing(context, code, validKvEntry.m || "custom", src, country, isBot);
+      scheduleRenderPing(context, code, validKvEntry.m || "custom", src, country, isBot, visitorKey);
       if (!isBot) {
         scheduleD1Event(context, {
           event_type: "redirect_click",
@@ -407,6 +413,7 @@ async function handleRedirect(context, isHead) {
           merchant: validKvEntry.m || "custom",
           src,
           country,
+          visitor_key: visitorKey,
         });
       }
     }
@@ -419,10 +426,7 @@ async function handleRedirect(context, isHead) {
 
   // Fallback to Render for unknown codes or other merchant overrides (e.g. displate/cuelinks/extrape)
   if (!staticEntry || (requestedMerchant && requestedMerchant !== staticEntry.m)) {
-    if (!isHead && !staticEntry && !validKvEntry && !kvError && VALID_DP_CODE_RE.test(code) && !isBot) {
-      // Forward cleanly without &oos=1 so Render checks SQLite and records oos_report only when is_fallback_code is true
-      scheduleRenderPing(context, code, requestedMerchant || "amazon", src, country, isBot);
-    }
+    // Do NOT fire scheduleRenderPing when redirecting directly to RENDER_BASE (prevents double-counting)
     const headers = buildHeaders(kvError ? "fallback-kv-error" : "fallback", geoRegion, edgeVariant);
     headers.Location = RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || "");
     return new Response(null, { status: 302, headers });
@@ -430,7 +434,7 @@ async function handleRedirect(context, isHead) {
 
   // Non-blocking analytics & Telegram click alert ping to Render (skip on HEAD to avoid duplicate counts)
   if (!isHead) {
-    scheduleRenderPing(context, code, staticEntry.m, src, country, isBot);
+    scheduleRenderPing(context, code, staticEntry.m, src, country, isBot, visitorKey);
     if (!isBot) {
       scheduleD1Event(context, {
         event_type: "redirect_click",
@@ -440,6 +444,7 @@ async function handleRedirect(context, isHead) {
         merchant: staticEntry.m,
         src,
         country,
+        visitor_key: visitorKey,
       });
     }
   }

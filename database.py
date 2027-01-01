@@ -3533,8 +3533,32 @@ def list_pending_candidates(limit: int = 10) -> list[dict]:
     ]
 
 
-def decide_deal_candidate(code: str, status: str) -> dict:
-    """Approve or skip a deal candidate. Replaces old tracked_links row when replaces_code is set."""
+def get_tracked_links_count() -> int:
+    """Return total number of rows in tracked_links."""
+    try:
+        with _get_conn() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM tracked_links").fetchone()
+            return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+
+
+def get_pending_candidates_count() -> int:
+    """Return count of pending rows in deal_candidates."""
+    try:
+        with _get_conn() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM deal_candidates WHERE status = 'pending'"
+            ).fetchone()
+            return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+
+
+def decide_deal_candidate(code: str, status: str, update_tracked_link: bool = True) -> dict:
+    """Approve or skip a deal candidate. Ensures Amazon.in affiliate tag on approval.
+    Pass update_tracked_link=False when auto_approve_safe_replacement() already updated tracked_links.
+    """
     c = str(code or "").strip()
     st = str(status or "").strip().lower()
     if st not in ("approved", "skipped", "rejected"):
@@ -3544,8 +3568,16 @@ def decide_deal_candidate(code: str, status: str) -> dict:
         return {"ok": False, "error": "candidate not found"}
     replaces = str(cand.get("replaces_code") or "").strip()
     target_code = replaces or cand["code"]
+    safe_target_url = str(cand.get("target_url") or "")
+    if st == "approved" and safe_target_url:
+        try:
+            from catalog_policy import ensure_amazon_in_tag
+            if "amazon.in/" in safe_target_url.lower():
+                safe_target_url = ensure_amazon_in_tag(safe_target_url)
+        except Exception:
+            pass
     with _get_conn() as conn:
-        if st == "approved":
+        if st == "approved" and update_tracked_link:
             is_drop = 1 if (cand["drop_pct"] >= 10.0) else 0
             try:
                 conn.execute(
@@ -3569,7 +3601,7 @@ def decide_deal_candidate(code: str, status: str) -> dict:
                       rating_count = COALESCE(excluded.rating_count, tracked_links.rating_count)
                     """,
                     (
-                        target_code, cand["target_url"], cand["anime_name"], cand["title"],
+                        target_code, safe_target_url, cand["anime_name"], cand["title"],
                         cand["image_url"], cand["last_price"], cand["prev_price"],
                         cand["drop_pct"], is_drop, cand["price_currency"],
                         cand.get("rating"), cand.get("rating_count"),
@@ -3595,7 +3627,7 @@ def decide_deal_candidate(code: str, status: str) -> dict:
                           price_currency = excluded.price_currency
                         """,
                         (
-                            target_code, cand["target_url"], cand["anime_name"], cand["title"],
+                            target_code, safe_target_url, cand["anime_name"], cand["title"],
                             cand["image_url"], cand["last_price"], cand["prev_price"],
                             cand["drop_pct"], is_drop, cand["price_currency"],
                         ),
@@ -3607,7 +3639,7 @@ def decide_deal_candidate(code: str, status: str) -> dict:
                           (code, target_url, anime_name, title, image_url)
                         VALUES (?, ?, ?, ?, ?)
                         """,
-                        (target_code, cand["target_url"], cand["anime_name"], cand["title"], cand["image_url"]),
+                        (target_code, safe_target_url, cand["anime_name"], cand["title"], cand["image_url"]),
                     )
         conn.execute(
             "UPDATE deal_candidates SET status = ?, decided_at = CURRENT_TIMESTAMP WHERE code = ?",

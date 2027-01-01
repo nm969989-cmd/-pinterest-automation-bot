@@ -172,9 +172,10 @@ def make_hub_handlers(is_admin_fn):
             await update.message.reply_text(f"✅ Cleared saved {plat.capitalize()} profit.")
             return
         try:
+            import math as _math
             amt = float(raw)
-            if amt < 0:
-                raise ValueError("negative")
+            if not _math.isfinite(amt) or amt < 0:
+                raise ValueError("invalid")
         except ValueError:
             await update.message.reply_text("❌ Enter a valid non-negative ₹ amount.")
             return

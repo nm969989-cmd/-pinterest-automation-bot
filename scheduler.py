@@ -747,9 +747,10 @@ class PinScheduler:
             m_cnt = re.search(r"pin_enriched=(\d+)", stdout)
             enriched = int(m_cnt.group(1)) if m_cnt else 0
             captcha_hit = ("captcha_stopped=True" in stdout) or ("CAPTCHA" in stdout.upper())
-            logger.info(f"[PinEnrich] ok={res.get('ok')} enriched={enriched} captcha={captcha_hit}")
+            ok_flag = bool(res.get("ok"))
+            logger.info(f"[PinEnrich] ok={ok_flag} enriched={enriched} captcha={captcha_hit}")
             if enriched > 0:
-                if not captcha_hit:
+                if ok_flag and not captcha_hit and enriched >= len(pending):
                     try:
                         mark_enrich_codes_done([str(r.get("code") or "") for r in pending if r.get("code")])
                     except Exception:
@@ -759,6 +760,9 @@ class PinScheduler:
                     notify_admin(f"🔎 Auto-enriched {enriched} clicked pin link(s) from enrich_queue.")
                 except Exception:
                     pass
+            if not ok_flag or captcha_hit:
+                return {"ok": False, "enriched": enriched, "captcha": captcha_hit}
+            return {"ok": True, "enriched": enriched}
 
         def _ib_patrol_job():
             if not ib_ready:
@@ -812,16 +816,20 @@ class PinScheduler:
                 logger.debug("[DemandHarvester] no zero_result_queries with count >= 2")
                 return
             total_staged = 0
+            failed_queries = 0
             for q in targets:
                 try:
                     res = run_demand_finder(q, timeout_sec=90)
+                    if not res.get("ok"):
+                        failed_queries += 1
                     out = str(res.get("stdout") or "")
                     m_st = re.search(r"staged=(\d+)", out)
                     if m_st:
                         total_staged += int(m_st.group(1))
                 except Exception as _qe:
+                    failed_queries += 1
                     logger.warning(f"[DemandHarvester] Query '{q}' failed: {_qe}")
-            logger.info(f"[DemandHarvester] queries={len(targets)} staged={total_staged}")
+            logger.info(f"[DemandHarvester] queries={len(targets)} failed={failed_queries} staged={total_staged}")
             if total_staged > 0:
                 try:
                     from automation_loops import auto_process_pending_candidates
@@ -833,6 +841,9 @@ class PinScheduler:
                     )
                 except Exception as _ae:
                     logger.warning(f"[DemandHarvester] Auto-Pilot candidate sweep failed: {_ae}")
+            if targets and failed_queries >= len(targets):
+                return {"ok": False, "failed_queries": failed_queries}
+            return {"ok": True, "staged": total_staged}
 
         def _backlink_health_job():
             from automation_loops import run_weekly_backlink_health

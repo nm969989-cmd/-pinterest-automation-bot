@@ -43,7 +43,32 @@ export async function onRequestPost(context) {
   }
   let rawText = "";
   try {
-    rawText = await context.request.text();
+    const bodyStream = context.request.body;
+    if (bodyStream && typeof bodyStream.getReader === "function") {
+      const reader = bodyStream.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunkLen = value ? value.byteLength || value.length || 0 : 0;
+        totalBytes += chunkLen;
+        if (totalBytes > MAX_PAYLOAD_BYTES) {
+          try { await reader.cancel(); } catch (_) {}
+          return new Response(null, { status: 413, headers });
+        }
+        if (value) chunks.push(value);
+      }
+      const merged = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.byteLength || c.length || 0;
+      }
+      rawText = new TextDecoder().decode(merged);
+    } else {
+      rawText = await context.request.text();
+    }
   } catch (_) {
     return new Response(null, { status: 204, headers });
   }

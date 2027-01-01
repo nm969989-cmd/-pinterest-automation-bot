@@ -12,7 +12,7 @@ export const ALLOWED_EVENTS = new Set([
   "redirect_click",
 ]);
 
-export const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|facebookexternalhit|twitterbot|whatsapp|telegrambot|uptimerobot/i;
+export const BOT_UA_RE = /bot|crawler|spider|slurp|headless|lighthouse|bingpreview|facebookexternalhit|twitterbot|whatsapp|telegrambot|uptimerobot|curl|wget|python|go-http-client|axios|node-fetch|okhttp|pingdom|statuscake/i;
 export const ALLOWED_SRC_RE = /^[a-z]{2,8}$/;
 
 export const ALLOWED_REDIRECT_HOSTS = new Set([

@@ -32,6 +32,7 @@ import html
 import json
 import os
 import re
+import threading
 import time
 import urllib.parse
 from typing import Any, Callable
@@ -48,6 +49,7 @@ _MAX_AUTO_SWAPS_PER_DAY = 3
 _MAX_DROP_BROADCASTS_PER_DAY = 3
 _MIN_AUTO_SWAP_PRICE_INR = 49.0
 _MAX_AUTO_SWAP_PRICE_INR = 2500.0
+_DAILY_CAP_LOCK = threading.Lock()
 
 
 def _now_utc_naive_iso() -> str:
@@ -603,15 +605,19 @@ def auto_approve_safe_replacement(
     if not (_MIN_AUTO_SWAP_PRICE_INR <= price <= _MAX_AUTO_SWAP_PRICE_INR):
         return {"ok": False, "auto_swapped": False, "reason": f"price_out_of_range:{price:.2f}"}
 
-    from database import _get_conn, get_metadata, record_swap_audit, set_metadata
+    from database import _get_conn, get_metadata, is_auto_frozen, record_swap_audit, set_metadata
+
+    if is_auto_frozen():
+        return {"ok": False, "auto_swapped": False, "reason": "auto_freeze_active"}
 
     cap_key = f"auto_swaps_{_today_ist_str()}"
-    try:
-        used_today = int((get_metadata(cap_key, "0") or "0").strip() or "0")
-    except ValueError:
-        used_today = 0
-    if used_today >= _MAX_AUTO_SWAPS_PER_DAY:
-        return {"ok": False, "auto_swapped": False, "reason": "daily_auto_swap_cap_reached"}
+    with _DAILY_CAP_LOCK:
+        try:
+            used_today = int((get_metadata(cap_key, "0") or "0").strip() or "0")
+        except ValueError:
+            used_today = 0
+        if used_today >= _MAX_AUTO_SWAPS_PER_DAY:
+            return {"ok": False, "auto_swapped": False, "reason": "daily_auto_swap_cap_reached"}
 
     norm_url = _ensure_amazon_in_tag(raw_url, _AMZ_IN_TAG)
     new_title = str(payload.get("title") or "Anime Merch").strip()[:200]
@@ -1822,10 +1828,14 @@ def collect_change_snapshot(boot_id: str = "") -> dict[str, Any]:
     except Exception as exc:
         logger.debug(f"[ChangeMonitor] live_flags snapshot failed: {exc}")
     try:
-        from database import get_site_monitoring_stats, get_tracked_links_count, get_pending_candidates_count
+        from database import get_site_monitoring_stats
         mon = get_site_monitoring_stats(hours=24) or {}
         snap["not_found_404"] = int(mon.get("not_found_404") or 0)
         snap["oos_non_test_reports"] = int(mon.get("oos_non_test_reports") or 0)
+    except Exception:
+        pass
+    try:
+        from database import get_pending_candidates_count, get_tracked_links_count
         snap["deals_total"] = int(get_tracked_links_count() or 0)
         snap["pending_candidates"] = int(get_pending_candidates_count() or 0)
     except Exception:
@@ -1917,6 +1927,11 @@ def auto_seed_enrich_queue(limit: int = 15) -> dict[str, Any]:
                 SELECT code, title, image_url, last_price
                 FROM tracked_links
                 WHERE code LIKE 'dp_%'
+                  AND (
+                    LOWER(TRIM(COALESCE(title, ''))) IN ('', 'anime product', 'anime merchandise')
+                    OR image_url IS NULL OR TRIM(image_url) = ''
+                    OR last_price IS NULL OR last_price <= 0
+                  )
                 ORDER BY id DESC
                 LIMIT 200
                 """
@@ -2083,7 +2098,7 @@ def auto_process_pending_candidates(
         if replaces_code:
             swap_res = auto_approve_safe_replacement(cand, push_kv_fn=kv_fn)
             if swap_res.get("auto_swapped"):
-                decide_deal_candidate(code, "approved")
+                decide_deal_candidate(code, "approved", update_tracked_link=False)
                 replaced_codes.append(f"{replaces_code}->{code}")
             else:
                 reason = str(swap_res.get("reason") or "guardrail_failed")
@@ -2100,22 +2115,28 @@ def auto_process_pending_candidates(
             skipped_items.append((code, reason))
             continue
 
-        if used_today >= max(0, int(max_auto_per_day)):
-            deferred_codes.append(code)
-            continue
-
-        norm_url = _ensure_amazon_in_tag(str(cand.get("target_url") or ""), _AMZ_IN_TAG)
-        dec = decide_deal_candidate(code, "approved")
-        if dec.get("ok"):
-            used_today += 1
-            set_metadata(cap_key, str(used_today))
+        with _DAILY_CAP_LOCK:
             try:
-                kv_fn(code, norm_url, "amazon_in")
-            except Exception as exc:
-                logger.debug(f"[AutoPilot] KV push failed for new candidate {code}: {exc}")
-            approved_codes.append(code)
-        else:
-            deferred_codes.append(code)
+                used_today = int((get_metadata(cap_key, "0") or "0").strip() or "0")
+            except ValueError:
+                used_today = 0
+            if used_today >= max(0, int(max_auto_per_day)):
+                deferred_codes.append(code)
+                continue
+
+            norm_url = _ensure_amazon_in_tag(str(cand.get("target_url") or ""), _AMZ_IN_TAG)
+            dec = decide_deal_candidate(code, "approved")
+            if dec.get("ok"):
+                used_today += 1
+                set_metadata(cap_key, str(used_today))
+            else:
+                deferred_codes.append(code)
+                continue
+        try:
+            kv_fn(code, norm_url, "amazon_in")
+        except Exception as exc:
+            logger.debug(f"[AutoPilot] KV push failed for new candidate {code}: {exc}")
+        approved_codes.append(code)
 
     total_actions = len(approved_codes) + len(replaced_codes) + len(skipped_items)
     if total_actions > 0:

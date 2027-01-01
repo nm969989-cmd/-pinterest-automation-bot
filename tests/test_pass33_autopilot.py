@@ -13,9 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# Ensure test imports never fail on missing optional deps
-os.environ.setdefault("DATABASE_PATH", "")
-
 import automation_loops
 import database
 

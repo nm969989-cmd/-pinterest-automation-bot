@@ -215,6 +215,15 @@ def check_link_health(url: str, use_cache: bool = True) -> tuple[bool, str]:
         _HEALTH_CACHE[url] = (True, "Erroneous Watches category node 1350387031", now)
         return True, "Erroneous Watches category node 1350387031"
 
+    _timeout_excs = (requests.exceptions.Timeout,)
+    _conn_excs = (requests.exceptions.ConnectionError,)
+    if _curl_requests is not None and hasattr(_curl_requests, "exceptions"):
+        _c_exc = _curl_requests.exceptions
+        if hasattr(_c_exc, "Timeout"):
+            _timeout_excs = _timeout_excs + (_c_exc.Timeout,)
+        if hasattr(_c_exc, "ConnectionError"):
+            _conn_excs = _conn_excs + (_c_exc.ConnectionError,)
+
     try:
         # Fast streaming GET request with tight timeout (always closed via context manager)
         with _http_get(
@@ -257,9 +266,9 @@ def check_link_health(url: str, use_cache: bool = True) -> tuple[bool, str]:
             _HEALTH_CACHE[url] = (False, "Active & Healthy", now)
             return False, "Active & Healthy"
 
-    except requests.exceptions.Timeout:
+    except _timeout_excs:
         return False, "Request Timeout (Transient)"
-    except requests.exceptions.ConnectionError:
+    except _conn_excs:
         return False, "Connection Error (Transient)"
     except Exception as e:
         return False, f"Check skipped ({e})"
@@ -301,9 +310,11 @@ def repair_dead_link(
         try:
             from amazon_search import generate_amazon_link, clean_character_name
             character_name = ""
-            if title:
-                raw_char = title.split(" - ")[0].strip().split()[0] if " - " in title else title.strip().split()[0]
-                character_name = clean_character_name(raw_char, anime_name=anime_name)
+            if title and title.strip():
+                part = title.split(" - ")[0].strip() if " - " in title else title.strip()
+                words = part.split()
+                raw_char = words[0] if words else ""
+                character_name = clean_character_name(raw_char, anime_name=anime_name) if raw_char else ""
             fresh_url = generate_amazon_link(anime_name, character_name=character_name, title=title, wrap=False)
             if "amazon.in/" in (eff_original_url or "").lower() and "amazon.com/" in (fresh_url or "").lower():
                 fresh_url, merchant_key = _build_marketplace_fallback_url(eff_original_url, anime_name, title)
@@ -600,6 +611,7 @@ def check_and_run_autonomous_healer_cycle(app_ref=None, loop_ref=None, admin_cha
             logger.info(f"[StockHealer] Autonomous cycle completed: all {scanned} links healthy & in-stock.")
         return True
     except Exception as e:
+        set_metadata("last_stock_healer_run_time", str(now_ts))
         logger.error(f"[StockHealer] Autonomous healer cycle failed: {e}", exc_info=True)
         return False
 
@@ -627,8 +639,25 @@ def run_link_healing_audit(max_links: int = 50) -> dict:
         is_dead, reason = check_link_health(target_url, use_cache=False)
 
         if is_dead:
+            if _is_frozen():
+                logger.info(f"[LinkHealer] auto_freeze active — skipping monthly heal for '{code}'")
+                healthy_count += 1
+                continue
+            if _in_heal_cooldown(code):
+                logger.info(f"[LinkHealer] cooldown active — skipping monthly heal for '{code}'")
+                healthy_count += 1
+                continue
+            strikes = _record_heal_strike(code)
+            if strikes < HEAL_STRIKE_THRESHOLD:
+                logger.info(
+                    f"[LinkHealer] strike {strikes}/{HEAL_STRIKE_THRESHOLD} for '{code}' ({reason}) — awaiting confirm"
+                )
+                healthy_count += 1
+                continue
             repaired_count += 1
             new_url = repair_dead_link(code, anime_name, title)
+            _clear_heal_strikes(code)
+            _mark_heal_cooldown(code)
             repaired_details.append({
                 "anime": anime_name,
                 "title": title,
@@ -638,6 +667,8 @@ def run_link_healing_audit(max_links: int = 50) -> dict:
                 "new_url": new_url,
             })
         else:
+            if "Transient" not in reason and "skipped" not in reason.lower():
+                _clear_heal_strikes(code)
             healthy_count += 1
 
         # Gentle delay between requests
