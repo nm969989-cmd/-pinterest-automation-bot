@@ -6,6 +6,7 @@ repairs them with fresh working search/product links, and notifies admin in Tele
 """
 
 import html as _html
+import os
 import re as _re
 import time
 import urllib.parse as _urlparse
@@ -149,6 +150,45 @@ _HEALTH_CACHE: dict[str, tuple[bool, str, float]] = {}
 HEALTHY_CACHE_TTL = 6 * 3600  # 6 hours for healthy links
 DEAD_CACHE_TTL = 30 * 60      # 30 minutes for dead links
 
+try:
+    from curl_cffi import requests as _curl_requests  # type: ignore[import-not-found]
+except Exception:
+    _curl_requests = None
+
+
+def _http_get(
+    url: str,
+    headers: dict[str, str] | None = None,
+    timeout: int = 5,
+    allow_redirects: bool = True,
+    stream: bool = True,
+):
+    """
+    Optional TLS-impersonated GET via curl_cffi (Chrome fingerprint) when installed,
+    seamlessly falling back to standard requests.get().
+    Set DISABLE_CURL_CFFI=1 to force standard requests.
+    """
+    use_cffi = (
+        _curl_requests is not None
+        and os.getenv("DISABLE_CURL_CFFI", "").strip().lower() not in ("1", "true", "yes")
+    )
+    if use_cffi:
+        return _curl_requests.get(
+            url,
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=allow_redirects,
+            stream=stream,
+            impersonate="chrome",
+        )
+    return requests.get(
+        url,
+        headers=headers,
+        timeout=timeout,
+        allow_redirects=allow_redirects,
+        stream=stream,
+    )
+
 
 def check_link_health(url: str, use_cache: bool = True) -> tuple[bool, str]:
     """
@@ -177,7 +217,7 @@ def check_link_health(url: str, use_cache: bool = True) -> tuple[bool, str]:
 
     try:
         # Fast streaming GET request with tight timeout (always closed via context manager)
-        with requests.get(
+        with _http_get(
             url,
             headers=_CHECK_HEADERS,
             timeout=5,

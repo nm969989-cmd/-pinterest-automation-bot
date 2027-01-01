@@ -1,0 +1,47 @@
+name: Links Check
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "functions/**"
+      - ".github/workflows/links.yml"
+  push:
+    branches: [master]
+    paths:
+      - "site/**"
+      - ".github/workflows/links.yml"
+  schedule:
+    - cron: "0 6 * * 1" # Every Monday at 06:00 UTC (11:30 IST)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lychee:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check static site links with lychee
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --verbose
+            --no-progress
+            --max-retries 2
+            --timeout 15
+            --base-url https://animanoizing.pages.dev
+            --accept 200..=299,301,302,307,308,403,429
+            --exclude '^https?://(www\.)?amazon\.(in|com)/'
+            --exclude '^https?://amzn\.(to|in)/'
+            --exclude '^https?://(www\.)?flipkart\.com/'
+            --exclude '^https?://(www\.)?ajio\.com/'
+            --exclude '^https?://(www\.)?pinterest\.com/'
+            --exclude '^https?://(www\.)?instagram\.com/'
+            --exclude '^https?://t\.me/'
+            --exclude '^https?://fonts\.(googleapis|gstatic)\.com/'
+            'site/**/*.html'
+          fail: true
