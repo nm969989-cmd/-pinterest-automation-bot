@@ -912,8 +912,8 @@ def bridge_page(code):
             "wall-paint": "Framed Prints &amp; Posters",
         }
         amazon_cta = f"{base}/r/{encoded_code}?m=amazon_us" if base else target_amazon_url
-        amazon_btn_title = "Shop on Amazon ($)"
-        amazon_btn_sub = _cat_subs.get(_infer_merch_category(title), "Curated Anime Merchandise")
+        amazon_btn_title = "Shop on Amazon.com (US Shipping)"
+        amazon_btn_sub = f"Global Shipping · {_cat_subs.get(_infer_merch_category(title), 'Curated Anime Merchandise')}"
     safe_amazon_cta = _html.escape(amazon_cta, quote=True)
 
     from amazon_search import build_displate_url, build_aliexpress_involve_url
@@ -996,7 +996,7 @@ def bridge_page(code):
         <a class="merchant-row" href="{safe_ek_cta}" rel="sponsored noopener" target="_blank">
           <span class="m-badge" style="background:#10b981;color:#052e16;">EK</span>
           <span class="btn-text">
-            <span class="btn-title">Shop Anime Deals on Flipkart (₹)</span>
+            <span class="btn-title">Check Price on Flipkart (via EarnKaro)</span>
             <span class="btn-sub">India Shipping · COD, UPI &amp; Bank Offers</span>
           </span>
           <span class="m-chev">→</span>

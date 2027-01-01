@@ -1922,20 +1922,43 @@ def auto_seed_enrich_queue(limit: int = 15) -> dict[str, Any]:
     scanned = 0
     try:
         with _get_conn() as conn:
-            rows = conn.execute(
-                """
-                SELECT code, title, image_url, last_price
-                FROM tracked_links
-                WHERE code LIKE 'dp_%'
-                  AND (
-                    LOWER(TRIM(COALESCE(title, ''))) IN ('', 'anime product', 'anime merchandise')
-                    OR image_url IS NULL OR TRIM(image_url) = ''
-                    OR last_price IS NULL OR last_price <= 0
-                  )
-                ORDER BY id DESC
-                LIMIT 200
-                """
-            ).fetchall()
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT tl.code, tl.title, tl.image_url, tl.last_price,
+                           COALESCE(lc.cnt, 0) AS recent_clicks
+                    FROM tracked_links tl
+                    LEFT JOIN (
+                        SELECT code, COUNT(*) AS cnt
+                        FROM link_clicks
+                        WHERE clicked_at >= datetime('now', '-7 days')
+                        GROUP BY code
+                    ) lc ON lc.code = tl.code
+                    WHERE tl.code LIKE 'dp_%'
+                      AND (
+                        LOWER(TRIM(COALESCE(tl.title, ''))) IN ('', 'anime product', 'anime merchandise')
+                        OR tl.image_url IS NULL OR TRIM(tl.image_url) = ''
+                        OR tl.last_price IS NULL OR tl.last_price <= 0
+                      )
+                    ORDER BY recent_clicks DESC, tl.id DESC
+                    LIMIT 200
+                    """
+                ).fetchall()
+            except Exception:
+                rows = conn.execute(
+                    """
+                    SELECT code, title, image_url, last_price
+                    FROM tracked_links
+                    WHERE code LIKE 'dp_%'
+                      AND (
+                        LOWER(TRIM(COALESCE(title, ''))) IN ('', 'anime product', 'anime merchandise')
+                        OR image_url IS NULL OR TRIM(image_url) = ''
+                        OR last_price IS NULL OR last_price <= 0
+                      )
+                    ORDER BY id DESC
+                    LIMIT 200
+                    """
+                ).fetchall()
     except Exception as exc:
         logger.warning(f"[AutoPilot] auto_seed_enrich_queue query failed: {exc}")
         return {"ok": False, "error": str(exc)[:160], "seeded": 0, "codes": []}

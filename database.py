@@ -3180,6 +3180,7 @@ def get_top_clicked_series_and_categories(days: int = 7, limit: int = 6) -> dict
                 (f"-{d} days",),
             ).fetchall()
 
+            from catalog_policy import infer_anime_series as _cp_infer_series, infer_merch_category as _cp_infer_cat
             series_counts: dict[str, int] = {}
             cat_counts: dict[str, int] = {}
             total_clicks = 0
@@ -3189,7 +3190,16 @@ def get_top_clicked_series_and_categories(days: int = 7, limit: int = 6) -> dict
                     continue
                 total_clicks += 1
                 anime = str(anime_raw or "Anime").strip() or "Anime"
-                cat = _infer_merch_category(str(title_raw or ""), str(cat_raw or ""))
+                title_str = str(title_raw or "")
+                if anime.lower() in ("anime", "general", "unknown", ""):
+                    inferred_series = _cp_infer_series(title_str)
+                    if inferred_series:
+                        anime = inferred_series
+                cat = _infer_merch_category(title_str, str(cat_raw or ""))
+                if cat in ("", "other", "general"):
+                    cp_cat = _cp_infer_cat(title_str)
+                    if cp_cat and cp_cat != "under-999":
+                        cat = cp_cat
                 series_counts[anime] = series_counts.get(anime, 0) + 1
                 cat_counts[cat] = cat_counts.get(cat, 0) + 1
 

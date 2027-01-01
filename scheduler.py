@@ -927,12 +927,22 @@ class PinScheduler:
                     f"deferred={res.get('deferred', 0)}"
                 )
 
+        def _p38_geo_kv_sync_job():
+            from automation_loops import sync_top_geo_kv_routes
+            res = sync_top_geo_kv_routes(limit=25, regions=("us", "intl"))
+            logger.info(
+                f"[P38GeoKvSync] ok={res.get('ok')} pushed={res.get('pushed', 0)} "
+                f"skipped={res.get('skipped', False)} reason={res.get('reason', '')}"
+            )
+            return res
+
         specs = [
             LoopSpec(id="d1_drain", schedule_kind="hourly", hour_ist=None, minute_ist=0, weekday=None, fn=_d1_drain_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="pin_enrich", schedule_kind="interval_hours", interval_hours=2, hour_ist=0, minute_ist=0, weekday=None, fn=_pin_enrich_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
             LoopSpec(id="p33_auto_candidates", schedule_kind="interval_hours", interval_hours=2, hour_ist=0, minute_ist=30, weekday=None, fn=_p33_auto_candidates_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
             LoopSpec(id="ib_patrol", schedule_kind="daily", hour_ist=3, minute_ist=30, weekday=None, fn=_ib_patrol_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="tag_audit", schedule_kind="daily", hour_ist=4, minute_ist=0, weekday=None, fn=_tag_audit_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
+            LoopSpec(id="p38_geo_kv_sync", schedule_kind="daily", hour_ist=4, minute_ist=30, weekday=None, fn=_p38_geo_kv_sync_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
             LoopSpec(id="watchdog", schedule_kind="daily", hour_ist=8, minute_ist=0, weekday=None, fn=_watchdog_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED"),
             LoopSpec(id="drop_bcast", schedule_kind="daily", hour_ist=9, minute_ist=0, weekday=None, fn=_drop_bcast_job, needs_instabox=False, enabled_flag="AUTO_4PLATFORM_ENABLED", skip_when_frozen=True),
             LoopSpec(id="demand_harvester", schedule_kind="weekly", hour_ist=5, minute_ist=0, weekday=6, fn=_demand_harvester_job, needs_instabox=True, enabled_flag="AUTO_4PLATFORM_ENABLED"),

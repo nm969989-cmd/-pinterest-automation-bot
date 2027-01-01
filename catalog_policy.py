@@ -301,6 +301,45 @@ def ensure_amazon_in_tag(url: str, tag: str = TAG_IN) -> str:
         return raw
 
 
+_ANIME_SERIES_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Jujutsu Kaisen", ("jujutsu kaisen", "jjk", "gojo", "sukuna", "megumi", "yuji", "itadori", "nobara", "toji", "geto")),
+    ("One Piece", ("one piece", "luffy", "zoro", "sanji", "nami", "ace", "shanks", "chopper", "straw hat", "gear 5")),
+    ("Naruto", ("naruto", "sasuke", "itachi", "madara", "kakashi", "akatsuki", "sharingan", "uchiha", "minato", "obito", "hinata")),
+    ("Attack On Titan", ("attack on titan", "shingeki", "aot", "eren", "yeager", "levi", "mikasa", "armin")),
+    ("Demon Slayer", ("demon slayer", "kimetsu", "tanjiro", "nezuko", "zenitsu", "inosuke", "rengoku", "muzan")),
+    ("Solo Leveling", ("solo leveling", "sung jinwoo", "jin-woo", "igris", "shadow monarch")),
+    ("Chainsaw Man", ("chainsaw man", "denji", "makima", "pochita")),
+    ("Dragon Ball", ("dragon ball", "dbz", "goku", "vegeta", "gohan", "broly", "saiyan")),
+    ("Bleach", ("bleach", "ichigo", "aizen", "renji", "rukia", "bankai")),
+    ("My Hero Academia", ("my hero academia", "mha", "boku no hero", "deku", "midoriya", "bakugo", "todoroki", "all might")),
+    ("Hunter x Hunter", ("hunter x hunter", "hxh", "killua", "gon", "hisoka", "kurapika")),
+    ("Death Note", ("death note", "light yagami", "ryuk", "misa amane")),
+    ("Spy x Family", ("spy x family", "anya forger", "loid", "yor forger")),
+    ("Tokyo Revengers", ("tokyo revengers", "mikey", "draken", "takemichi")),
+    ("Blue Lock", ("blue lock", "isagi", "bachira", "rin itoshi", "nagi")),
+    ("Berserk", ("berserk", "guts", "griffith", "brand of sacrifice")),
+    ("Kaiju No. 8", ("kaiju no 8", "kaiju no. 8", "kafka hibino")),
+    ("Haikyuu", ("haikyuu", "hinata shoyo", "kageyama", "karasuno")),
+    ("JoJo's Bizarre Adventure", ("jojo", "jotaro", "dio brando")),
+    ("Evangelion", ("evangelion", "eva-01", "shinji", "asuka")),
+)
+
+
+def infer_anime_series(text: str) -> str:
+    """Infer canonical anime series name from a title/label, or '' if unknown."""
+    low = str(text or "").strip().lower()
+    if not low:
+        return ""
+    for series, keywords in _ANIME_SERIES_PATTERNS:
+        for kw in keywords:
+            if len(kw) <= 3:
+                if re.search(rf"\b{re.escape(kw)}\b", low):
+                    return series
+            elif kw in low:
+                return series
+    return ""
+
+
 def infer_merch_category(title: str) -> str:
     """Deterministically infer merch category slug from a product title."""
     t = str(title or "").strip().lower()
@@ -310,14 +349,16 @@ def infer_merch_category(title: str) -> str:
         return "hoodies"
     if any(k in t for k in ("keychain", "key chain", "key ring", "keyring", "bag charm")):
         return "keychains"
-    if any(k in t for k in ("desk mat", "mouse pad", "mousepad")):
+    if any(k in t for k in ("desk mat", "mouse pad", "mousepad", "lamp", "led light", "night light")):
         return "desk-setup"
     if any(k in t for k in ("sticker", "decal", "collage")):
         return "wall-stickers"
-    if any(k in t for k in ("framed", "wall art", "wall painting", "painting", "canvas", "poster")):
+    if any(k in t for k in ("framed", "wall art", "wall painting", "painting", "canvas", "poster", "split wall", "banner", "tapestry")):
         return "wall-paint"
-    if any(k in t for k in ("t-shirt", "tshirt", "dress", "cosplay", "cloak", "kimono", "shirt")) or _TEE_WORD_RE.search(t):
+    if any(k in t for k in ("t-shirt", "tshirt", "dress", "cosplay", "cloak", "kimono", "shirt", "jacket")) or _TEE_WORD_RE.search(t):
         return "dresses"
+    if any(k in t for k in ("figure", "figurine", "statue", "action figure", "plush", "bobblehead", "nendoroid")):
+        return "under-999"
     return "under-999"
 
 

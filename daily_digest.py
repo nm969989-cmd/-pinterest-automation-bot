@@ -32,6 +32,43 @@ _PLATFORMS = [
 
 
 
+def _smart_truncate(text: str, max_len: int = 56) -> str:
+    """Truncate on a word boundary and strip dangling punctuation before ellipsis."""
+    s = " ".join(str(text or "").split()).strip()
+    if len(s) <= max_len:
+        return s
+    cut = s[: max_len - 1].rsplit(" ", 1)[0].rstrip(" ,.;:(-/&")
+    if not cut:
+        cut = s[: max_len - 1].rstrip(" ,.;:(-/&")
+    return f"{cut}…"
+
+
+def _resolve_artwork_label(raw_name: str) -> str:
+    """Map raw Amazon image filenames (e.g. 71-r-Iy8l-L._AC_UL640_.jpg) to product titles."""
+    name = str(raw_name or "").strip()
+    if not name:
+        return ""
+    if not name.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+        return _smart_truncate(name, 48)
+    try:
+        from database import _get_conn
+        with _get_conn() as conn:
+            row = conn.execute(
+                "SELECT title, anime_name FROM tracked_links WHERE image_url LIKE ? LIMIT 1",
+                (f"%{name}%",),
+            ).fetchone()
+            if row:
+                title = str(row[0] or "").strip()
+                anime = str(row[1] or "").strip()
+                if title and title.lower() not in ("anime product", "anime merchandise"):
+                    return _smart_truncate(title, 48)
+                if anime and anime.lower() != "anime":
+                    return f"{anime} Artwork"
+    except Exception:
+        pass
+    return _smart_truncate(name, 30)
+
+
 def _get_ist_now() -> datetime.datetime:
     """Returns current datetime in Indian Standard Time (UTC + 5:30)."""
     return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
@@ -200,10 +237,11 @@ def build_daily_digest_message(date_str: str = None) -> str:
         if real_parts:
             est_rev_str = " | ".join(real_parts)
 
-        # Top Artwork
+        # Top Artwork (human-readable product title instead of raw .jpg filename)
         ti = c_stats.get("top_images", [])
         if ti and ti[0][0]:
-            top_image_str = f"{_html.escape(str(ti[0][0])[:30])} ({ti[0][3]} clicks)"
+            art_label = _resolve_artwork_label(str(ti[0][0]))
+            top_image_str = f"{_html.escape(art_label)} ({ti[0][3]} clicks)"
 
         if not top_anime_list and c_stats.get("top_anime"):
             c_name, c_cnt = c_stats["top_anime"][0]
@@ -363,8 +401,13 @@ def build_daily_digest_message(date_str: str = None) -> str:
         if top_prods:
             top_content_lines.append("  • <b>Top Clicked Products (7d):</b>")
             for tp in top_prods:
+                raw_t = str(tp.get("title") or "").strip()
+                if raw_t.lower() in ("", "anime product", "anime merchandise"):
+                    disp_t = "Anime Product (pending enrich)"
+                else:
+                    disp_t = _smart_truncate(raw_t, 56)
                 top_content_lines.append(
-                    f"    - <code>{_html.escape(tp['code'])}</code> {_html.escape(tp['title'])} (<b>{tp['clicks']}</b>)"
+                    f"    - <code>{_html.escape(tp['code'])}</code> {_html.escape(disp_t)} (<b>{tp['clicks']}</b>)"
                 )
     except Exception:
         pass
