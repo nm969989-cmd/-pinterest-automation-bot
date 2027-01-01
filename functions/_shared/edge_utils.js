@@ -166,3 +166,22 @@ export async function isPartnerDisabled(env, partnerName) {
   }
   return false;
 }
+
+export function resolveGeoRegion(country) {
+  const cc = String(country || "").trim().toUpperCase();
+  if (cc === "IN") return "in";
+  if (cc === "US") return "us";
+  return "intl";
+}
+
+export function pickEdgeVariant(code, visitorKey, variants = ["a", "b"]) {
+  const list = Array.isArray(variants) && variants.length > 0 ? variants : ["a"];
+  const seed = `${String(code || "")}|${String(visitorKey || "anon")}`;
+  // Fast deterministic FNV-1a 32-bit hash (cookieless, zero PII, zero crypto overhead)
+  let h = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return list[(h >>> 0) % list.length];
+}

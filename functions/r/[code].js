@@ -10,6 +10,8 @@ import {
   inferMerchantFromHost,
   isPartnerDisabled,
   makeVisitorKey,
+  pickEdgeVariant,
+  resolveGeoRegion,
   sanitizeMerchant,
   scheduleD1Event,
   validateRedirectUrl,
@@ -200,14 +202,17 @@ const PARTNER_ROUTES = {
   ajio: { url: "https://grbcsh.in/f3louxs", m: "ajio" },
 };
 
-function buildHeaders(routeSource) {
-  return {
+function buildHeaders(routeSource, geoRegion = "", variant = "") {
+  const headers = {
     "Cache-Control": "no-store",
     "X-Robots-Tag": "noindex, nofollow",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Route-Source": routeSource,
   };
+  if (geoRegion) headers["X-Geo-Region"] = geoRegion;
+  if (variant) headers["X-Edge-Variant"] = variant;
+  return headers;
 }
 
 function resolveSrc(reqUrl) {
@@ -296,6 +301,10 @@ async function handleRedirect(context, isHead) {
   const ua = context.request.headers.get("User-Agent") || "";
   const isBot = BOT_UA_RE.test(ua);
   const country = String((context.request.cf && context.request.cf.country) || "").trim().slice(0, 8);
+  const geoRegion = resolveGeoRegion(country);
+  const ip = String(context.request.headers.get("CF-Connecting-IP") || "");
+  const visitorKey = isBot ? "bot" : await makeVisitorKey(ip);
+  const edgeVariant = pickEdgeVariant(code, visitorKey, ["a", "b"]);
   const reqPath = reqUrl.pathname.slice(0, 160);
   const reqQuery = reqUrl.search.slice(0, 80);
 
@@ -333,7 +342,7 @@ async function handleRedirect(context, isHead) {
           });
         }
       }
-      const headers = buildHeaders("partner-fallback");
+      const headers = buildHeaders("partner-fallback", geoRegion, edgeVariant);
       headers.Location = fallbackUrl;
       return new Response(null, { status: 302, headers });
     }
@@ -351,9 +360,35 @@ async function handleRedirect(context, isHead) {
         });
       }
     }
-    const headers = buildHeaders("partner");
+    const headers = buildHeaders("partner", geoRegion, edgeVariant);
     headers.Location = partnerEntry.url;
     return new Response(null, { status: 302, headers });
+  }
+
+  // Optional geo-scoped Workers KV override (__geo:<region>:<code>) — validated against allowlist
+  if (!requestedMerchant && code && VALID_KV_CODE_RE.test(code)) {
+    const geoKvKey = `__geo:${geoRegion}:${code}`;
+    const geoEntryRaw = await lookupKvRoute(context.env, geoKvKey);
+    const geoEntry = geoEntryRaw && !geoEntryRaw.error ? geoEntryRaw : null;
+    if (geoEntry && geoEntry.url) {
+      if (!isHead) {
+        scheduleRenderPing(context, code, geoEntry.m || "custom", src, country, isBot);
+        if (!isBot) {
+          scheduleD1Event(context, {
+            event_type: "redirect_click",
+            path: reqPath,
+            query: reqQuery,
+            code,
+            merchant: geoEntry.m || "custom",
+            src,
+            country,
+          });
+        }
+      }
+      const headers = buildHeaders("kv-geo", geoRegion, edgeVariant);
+      headers.Location = geoEntry.url;
+      return new Response(null, { status: 302, headers });
+    }
   }
 
   // Workers KV override lookup (before static ROUTES)
@@ -375,7 +410,7 @@ async function handleRedirect(context, isHead) {
         });
       }
     }
-    const headers = buildHeaders("kv");
+    const headers = buildHeaders("kv", geoRegion, edgeVariant);
     headers.Location = validKvEntry.url;
     return new Response(null, { status: 302, headers });
   }
@@ -388,7 +423,7 @@ async function handleRedirect(context, isHead) {
       // Forward cleanly without &oos=1 so Render checks SQLite and records oos_report only when is_fallback_code is true
       scheduleRenderPing(context, code, requestedMerchant || "amazon", src, country, isBot);
     }
-    const headers = buildHeaders(kvError ? "fallback-kv-error" : "fallback");
+    const headers = buildHeaders(kvError ? "fallback-kv-error" : "fallback", geoRegion, edgeVariant);
     headers.Location = RENDER_BASE + encodeURIComponent(code) + (reqUrl.search || "");
     return new Response(null, { status: 302, headers });
   }
@@ -409,7 +444,7 @@ async function handleRedirect(context, isHead) {
     }
   }
 
-  const headers = buildHeaders("static");
+  const headers = buildHeaders("static", geoRegion, edgeVariant);
   headers.Location = staticEntry.url;
   return new Response(null, { status: 302, headers });
 }
