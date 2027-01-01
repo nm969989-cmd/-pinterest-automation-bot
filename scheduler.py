@@ -1532,8 +1532,19 @@ class PinScheduler:
                 if today_posted >= _get_max_posts():
                     logger.info("[Scheduler] Daily limit reached. Skipping slot.")
                     global _last_daily_limit_notice_day
-                    if _last_daily_limit_notice_day != today_ist:
+                    _persisted_dl_day = ""
+                    try:
+                        from database import get_metadata as _get_dl_meta
+                        _persisted_dl_day = str(_get_dl_meta("last_daily_limit_notice_ist_date", "") or "")
+                    except Exception:
+                        pass
+                    if _last_daily_limit_notice_day != today_ist and _persisted_dl_day != today_ist:
                         _last_daily_limit_notice_day = today_ist
+                        try:
+                            from database import set_metadata as _set_dl_meta
+                            _set_dl_meta("last_daily_limit_notice_ist_date", today_ist)
+                        except Exception:
+                            pass
                         try:
                             from telegram_bot import notify_admin
                             notify_admin(
