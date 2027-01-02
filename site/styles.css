@@ -310,6 +310,42 @@ header.nav {
   white-space: nowrap;
 }
 
+/* ── Pass 52: Force Dark Frosted Hero Spotlight (Fixes White Box + Cache v32) ── */
+.spotlight {
+  border-radius: 24px !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--hairline-top), 0 24px 60px rgba(0, 0, 0, 0.42) !important;
+  transition: transform 240ms var(--ease-editorial), border-color 220ms var(--ease-editorial), box-shadow 240ms var(--ease-editorial);
+}
+.spotlight:hover {
+  transform: translateY(-3px);
+  border-color: rgba(129, 140, 248, 0.5) !important;
+}
+.spotlight-media.thumb-studio {
+  background: linear-gradient(160deg, rgba(30, 27, 75, 0.42), rgba(17, 17, 20, 0.92)) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 20px !important;
+}
+.spotlight-media .thumb-pedestal {
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45);
+  transition: transform 280ms var(--ease-editorial);
+}
+.spotlight:hover .thumb-pedestal {
+  transform: translateY(-4px) scale(1.015);
+}
+.spotlight-body {
+  background: transparent !important;
+}
+.hero-stats .stat-pill:empty {
+  display: none !important;
+}
+
 /* ── Pass 51: Figma Community (Planto) Editorial Glass & Corner-Bracket System ── */
 .editorial-heading {
   position: relative;
