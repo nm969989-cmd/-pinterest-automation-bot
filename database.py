@@ -3173,8 +3173,7 @@ def get_top_clicked_series_and_categories(days: int = 7, limit: int = 6) -> dict
                        {ua_expr} AS user_agent
                 FROM link_clicks lc
                 {join_sql}
-                WHERE datetime(lc.clicked_at, '+5 hours', '+30 minutes')
-                      >= datetime('now', '+5 hours', '+30 minutes', ?)
+                WHERE lc.clicked_at >= datetime('now', ?)
                   {bot_sql}
                 """,
                 (f"-{d} days",),

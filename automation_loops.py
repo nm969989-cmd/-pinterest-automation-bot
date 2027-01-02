@@ -1992,7 +1992,10 @@ def auto_seed_enrich_queue(limit: int = 15) -> dict[str, Any]:
                 if not isinstance(oos_row, (list, tuple)) or len(oos_row) < 2:
                     continue
                 oos_code = str(oos_row[0] or "").strip()
-                oos_cnt = int(oos_row[1] or 0)
+                try:
+                    oos_cnt = int(oos_row[1] or 0)
+                except (TypeError, ValueError):
+                    continue
                 if oos_cnt < 2 or not oos_code or oos_code in excluded or oos_code in already_pending:
                     continue
                 if not _DP_CODE_RE.fullmatch(oos_code):
@@ -2002,8 +2005,8 @@ def auto_seed_enrich_queue(limit: int = 15) -> dict[str, Any]:
                     already_pending.add(oos_code)
                     if len(seeded) >= lim:
                         break
-        except Exception:
-            pass
+        except Exception as _oos_exc:
+            logger.debug(f"[AutoPilot] high_oos_24h seed skipped: {_oos_exc}")
 
     return {
         "ok": True,
@@ -2219,11 +2222,15 @@ def _build_us_amazon_url(item: dict[str, Any]) -> tuple[str, str]:
     Returns (url, kind) where kind is 'dp' or 'search'.
     """
     raw_us = str(item.get("us_url") or "").strip()
-    if "amazon.com/dp/" in raw_us.lower():
-        if "tag=" not in raw_us.lower():
-            sep = "&" if "?" in raw_us else "?"
-            raw_us = f"{raw_us}{sep}tag=animeasthet-20"
-        return raw_us, "dp"
+    if raw_us:
+        try:
+            parsed = urllib.parse.urlsplit(raw_us)
+            host = (parsed.hostname or "").lower()
+            if (host == "amazon.com" or host.endswith(".amazon.com")) and "/dp/" in parsed.path.lower():
+                from edge_sync import _ensure_amazon_us_tag
+                return _ensure_amazon_us_tag(raw_us, "animeasthet-20"), "dp"
+        except Exception:
+            pass
     anime = str(item.get("anime") or item.get("anime_name") or "anime").strip()
     title = str(item.get("title") or "").strip()
     q_words = [w for w in f"{anime} {title}".split() if len(w) > 1][:6]
@@ -2286,6 +2293,9 @@ def sync_top_geo_kv_routes(
                 search_count += 1
         elif isinstance(res, dict) and res.get("skipped"):
             return {"ok": False, "skipped": True, "reason": str(res.get("reason") or "skipped"), "pushed": pushed}
+        elif isinstance(res, dict) and str(res.get("error") or res.get("reason") or "") == "daily_kv_cap_reached":
+            errors.append(f"{reg}:{code}:daily_kv_cap_reached")
+            break
         else:
             errors.append(f"{reg}:{code}:{res.get('error') if isinstance(res, dict) else 'err'}")
 

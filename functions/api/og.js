@@ -21,20 +21,26 @@ function cleanText(raw, maxLen, fallback = "") {
 }
 
 function wrapTitle(title, maxCharsPerLine = 34, maxLines = 2) {
-  const words = title.split(" ");
+  const words = title.split(" ").filter(Boolean);
   const lines = [];
   let cur = "";
-  for (const w of words) {
+  let truncated = false;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
     const next = cur ? `${cur} ${w}` : w;
     if (next.length <= maxCharsPerLine || !cur) {
       cur = next;
-    } else {
+    } else if (lines.length < maxLines - 1) {
       lines.push(cur);
       cur = w;
-      if (lines.length >= maxLines - 1) break;
+    } else {
+      truncated = true;
+      break;
     }
   }
-  if (cur && lines.length < maxLines) lines.push(cur);
+  if (cur) {
+    lines.push(truncated ? `${cur.slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd()}…` : cur);
+  }
   return lines;
 }
 
@@ -46,7 +52,8 @@ function renderCardSvg({ title, series, category, price }) {
         `<text x="80" y="${265 + idx * 72}" fill="#f5f5ff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="56" font-weight="800" letter-spacing="-1">${escapeXml(line)}</text>`
     )
     .join("");
-  const badgeText = [series, category].filter(Boolean).join(" · ") || "CURATED ANIME FINDS";
+  const rawBadge = [series, category].filter(Boolean).join(" · ") || "CURATED ANIME FINDS";
+  const badgeText = cleanText(rawBadge, 36, "CURATED ANIME FINDS");
   const priceBlock = price
     ? `<rect x="80" y="455" rx="14" width="240" height="72" fill="#7c5cff"/><text x="200" y="502" text-anchor="middle" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="36" font-weight="800">&#8377;${escapeXml(price)}</text>`
     : `<rect x="80" y="455" rx="14" width="280" height="72" fill="#1e1c30" stroke="#7c5cff" stroke-width="2"/><text x="220" y="500" text-anchor="middle" fill="#d8d4ff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="26" font-weight="700">VIEW LIVE DEALS</text>`;

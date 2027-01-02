@@ -73,6 +73,7 @@ export function validateRedirectUrl(rawUrl) {
   }
   if (parsed.protocol !== "https:") return null;
   if (parsed.username || parsed.password) return null;
+  if (parsed.port) return null;
   const host = parsed.hostname.toLowerCase();
   if (!host) return null;
   for (const allowed of ALLOWED_REDIRECT_HOSTS) {
@@ -191,7 +192,7 @@ export function formatVariantQuery(reqQuery, variant) {
   const q = String(reqQuery || "").trim();
   if (!cleanVar) return q.slice(0, 80);
   if (/(?:^|[?&])v=/.test(q)) return q.slice(0, 80);
-  const sep = q ? (q.startsWith("?") ? "&" : "?") : "?";
-  const prefix = q ? q : "";
-  return `${prefix}${sep}v=${cleanVar}`.slice(0, 80);
+  const suffix = (q ? (q.startsWith("?") ? "&" : "?") : "?") + "v=" + cleanVar;
+  const maxBase = Math.max(0, 80 - suffix.length);
+  return `${q.slice(0, maxBase)}${suffix}`;
 }

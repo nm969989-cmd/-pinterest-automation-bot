@@ -285,7 +285,18 @@ function scheduleRenderPing(context, code, merchant, src, country, isBot, visito
         headers["User-Agent"] = ua;
         headers["X-Visitor-UA"] = ua;
       }
-      await fetch(pingUrl, { method: "GET", redirect: "manual", headers });
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+      try {
+        await fetch(pingUrl, {
+          method: "GET",
+          redirect: "manual",
+          headers,
+          signal: controller ? controller.signal : undefined,
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     } catch (_) {
       // Non-fatal: never block edge redirects
     }
@@ -321,8 +332,12 @@ async function handleRedirect(context, isHead) {
   if (partnerEntry) {
     const partnerDisabled = await isPartnerDisabled(context.env, partnerEntry.m);
     if (partnerDisabled) {
-      const kvFallbackRaw = await lookupKvRoute(context.env, code);
-      const kvFallback = kvFallbackRaw && !kvFallbackRaw.error ? kvFallbackRaw : null;
+      const geoFbRaw = code && VALID_KV_CODE_RE.test(code)
+        ? await lookupKvRoute(context.env, `__geo:${geoRegion}:${code}`)
+        : null;
+      const geoFb = geoFbRaw && !geoFbRaw.error ? geoFbRaw : null;
+      const kvFallbackRaw = geoFb ? null : await lookupKvRoute(context.env, code);
+      const kvFallback = geoFb || (kvFallbackRaw && !kvFallbackRaw.error ? kvFallbackRaw : null);
       const fallbackStatic = Object.prototype.hasOwnProperty.call(ROUTES, code) ? ROUTES[code] : null;
       const safeStaticUrl = fallbackStatic ? validateRedirectUrl(fallbackStatic.url) : null;
       const fallbackUrl =

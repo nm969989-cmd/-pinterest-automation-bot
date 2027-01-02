@@ -879,7 +879,7 @@ def bridge_page(code):
     safe_img_url = _html.escape(image_url, quote=True) if image_url and image_url.startswith(("http://", "https://")) else ""
 
     target_is_amazon_in = "amazon.in/" in (target_amazon_url or "").lower()
-    target_is_direct_us_dp = bool(_extract_amazon_asin(target_amazon_url)) and not target_is_amazon_in
+    target_is_direct_us_dp = bool(_extract_amazon_asin(target_amazon_url)) and "amazon.com/" in (target_amazon_url or "").lower()
     amazon_in_similar_html = ""
     if is_india and target_is_direct_us_dp:
         # Real product ASIN is on Amazon.com (US) — make primary button open the EXACT product page,
@@ -899,7 +899,7 @@ def bridge_page(code):
           </span>
           <span class="m-chev">→</span>
         </a>"""
-    elif is_india or target_is_amazon_in:
+    elif is_india:
         amazon_cta = f"{base}/r/{encoded_code}?m=amazon_in" if base else target_amazon_url
         amazon_btn_title = "Buy on Amazon India (₹)"
         amazon_btn_sub = "UPI, COD &amp; Bank Offers Available"

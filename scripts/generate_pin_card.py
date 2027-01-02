@@ -23,16 +23,20 @@ def _wrap_lines(text: str, max_chars: int = 20, max_lines: int = 3) -> list[str]
         return ["Anime Merch Pick"]
     lines: list[str] = []
     cur = ""
+    truncated = False
     for w in words:
         nxt = f"{cur} {w}".strip()
         if len(nxt) <= max_chars or not cur:
             cur = nxt
-        else:
+        elif len(lines) < max_lines - 1:
             lines.append(cur)
             cur = w
-            if len(lines) >= max_lines - 1:
-                break
-    if cur and len(lines) < max_lines:
+        else:
+            truncated = True
+            break
+    if cur:
+        if truncated:
+            cur = cur[: max(1, max_chars - 1)].rstrip(" ,.;:(-/&") + "…"
         lines.append(cur)
     return lines
 

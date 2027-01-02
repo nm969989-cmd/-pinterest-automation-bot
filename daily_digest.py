@@ -34,6 +34,10 @@ _PLATFORMS = [
 
 def _smart_truncate(text: str, max_len: int = 56) -> str:
     """Truncate on a word boundary and strip dangling punctuation before ellipsis."""
+    if max_len <= 0:
+        return ""
+    if max_len == 1:
+        return "…"
     s = " ".join(str(text or "").split()).strip()
     if len(s) <= max_len:
         return s
@@ -48,14 +52,16 @@ def _resolve_artwork_label(raw_name: str) -> str:
     name = str(raw_name or "").strip()
     if not name:
         return ""
-    if not name.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+    low_clean = name.split("?", 1)[0].lower()
+    if not low_clean.endswith((".jpg", ".jpeg", ".png", ".webp")):
         return _smart_truncate(name, 48)
     try:
         from database import _get_conn
+        esc_name = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with _get_conn() as conn:
             row = conn.execute(
-                "SELECT title, anime_name FROM tracked_links WHERE image_url LIKE ? LIMIT 1",
-                (f"%{name}%",),
+                "SELECT title, anime_name FROM tracked_links WHERE image_url LIKE ? ESCAPE '\\' LIMIT 1",
+                (f"%{esc_name}%",),
             ).fetchone()
             if row:
                 title = str(row[0] or "").strip()
@@ -64,8 +70,8 @@ def _resolve_artwork_label(raw_name: str) -> str:
                     return _smart_truncate(title, 48)
                 if anime and anime.lower() != "anime":
                     return f"{anime} Artwork"
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug(f"[DailyDigest] artwork label resolve skipped: {exc}")
     return _smart_truncate(name, 30)
 
 

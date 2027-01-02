@@ -934,6 +934,12 @@ class PinScheduler:
                 f"[P38GeoKvSync] ok={res.get('ok')} pushed={res.get('pushed', 0)} "
                 f"skipped={res.get('skipped', False)} reason={res.get('reason', '')}"
             )
+            if not res.get("ok") and not res.get("skipped"):
+                try:
+                    from telegram_bot import notify_admin
+                    notify_admin(f"⚠️ Geo-KV Sync failed: {str(res.get('errors') or res.get('reason') or 'unknown')[:400]}")
+                except Exception:
+                    pass
             return res
 
         specs = [
@@ -1403,6 +1409,13 @@ class PinScheduler:
                                     )
                             except Exception as _he:
                                 logger.warning(f"[InstaBox UnifiedPipeline] Failed: {_he}")
+                                if get_metadata("last_static_hub_build_alert_date", "") != _day:
+                                    set_metadata("last_static_hub_build_alert_date", _day)
+                                    try:
+                                        from telegram_bot import notify_admin
+                                        notify_admin(f"⚠️ Daily Unified Pipeline exception ({_day}):\n{str(_he)[:600]}")
+                                    except Exception:
+                                        pass
                             finally:
                                 SHARED_INSTABOX_MUTEX.release()
 

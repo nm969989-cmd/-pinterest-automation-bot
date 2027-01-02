@@ -10,6 +10,7 @@ Every post generates:
 """
 
 import os
+import threading
 import time
 import requests
 from logger import get_logger
@@ -28,12 +29,16 @@ _HEADERS = {
 
 _MAX_RETRIES = 3
 _RETRY_DELAYS = [0, 4, 12]
-_LAST_ERROR = ""
+_ERR_LOCAL = threading.local()
+
+
+def _set_last_error(msg: str) -> None:
+    _ERR_LOCAL.last_error = str(msg or "")
 
 
 def get_last_imghippo_error() -> str:
-    """Return the last recorded Imghippo upload error string (empty if last upload succeeded)."""
-    return _LAST_ERROR
+    """Return the last recorded Imghippo upload error for the current thread (empty if last upload succeeded)."""
+    return str(getattr(_ERR_LOCAL, "last_error", "") or "")
 
 
 def _get_api_key() -> str:
@@ -87,6 +92,7 @@ def post_to_imghippo(image_path: str,
     Returns the direct image URL (e.g. 'https://i.imghippo.com/files/xyz.jpg') on success,
     or None on failure.
     """
+    _set_last_error("")
     from config import IMGHIPPO_ENABLED
     if not IMGHIPPO_ENABLED:
         logger.debug("[Imghippo] IMGHIPPO_ENABLED is False — skipping.")
@@ -148,6 +154,7 @@ def post_to_imghippo(image_path: str,
                             img_data = {}
                         file_url = img_data.get("url") or img_data.get("view_url")
                         if file_url:
+                            _set_last_error("")
                             logger.info(f"[Imghippo] Upload successful -> {file_url}")
                             return file_url
                         # Success reported but the expected URL is absent. Record the
@@ -165,6 +172,7 @@ def post_to_imghippo(image_path: str,
                             f"raw={res.text[:300]}"
                         )
                 except Exception as json_err:
+                    last_error = f"JSON parse error: {json_err}"
                     logger.warning(f"[Imghippo] JSON parse error: {json_err} (raw: {res.text[:200]})")
             else:
                 logger.warning(f"[Imghippo] Upload returned HTTP {res.status_code}: {res.text[:300]}")
@@ -172,7 +180,7 @@ def post_to_imghippo(image_path: str,
                 # If invalid API key (HTTP 401), abort immediately and trip circuit breaker
                 if res.status_code == 401 or "api key" in res.text.lower():
                     reason = "HTTP 401: Invalid or missing Imghippo API Key"
-                    globals()["_LAST_ERROR"] = reason
+                    _set_last_error(reason)
                     logger.error(f"[Imghippo] {reason}. Aborting retries.")
                     try:
                         from circuit_breaker import trip_breaker
@@ -200,7 +208,7 @@ def post_to_imghippo(image_path: str,
                         f"HTTP 402: Free tier quota exhausted "
                         f"(plan_credits={plan_credits}, remaining={remaining})"
                     )
-                    globals()["_LAST_ERROR"] = reason
+                    _set_last_error(reason)
                     logger.error(f"[Imghippo] {reason}. Aborting retries.")
 
                     # Use a long cooldown — free plan gives 0 credits permanently,
@@ -238,6 +246,6 @@ def post_to_imghippo(image_path: str,
             logger.error(f"[Imghippo] Attempt {attempt}/{_MAX_RETRIES} unexpected error: {e}")
             last_error = str(e)
 
-    globals()["_LAST_ERROR"] = str(last_error or "Unknown upload failure")
+    _set_last_error(str(last_error or "Unknown upload failure"))
     logger.error(f"[Imghippo] All upload attempts failed. Last error: {last_error}")
     return None

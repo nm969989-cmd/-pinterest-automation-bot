@@ -5,13 +5,16 @@ on:
     - cron: "30 5 * * 1" # Every Monday at 05:30 UTC (11:00 IST)
   workflow_dispatch:
 
-permissions:
-  contents: write
+concurrency:
+  group: og-refresh
+  cancel-in-progress: true
 
 jobs:
   refresh-og:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -21,7 +24,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install Pillow
-        run: pip install --quiet "Pillow>=10.4.0"
+        run: pip install --quiet "Pillow==10.4.0"
 
       - name: Regenerate weekly-top-5 PNG share card
         run: python scripts/generate_og_png.py

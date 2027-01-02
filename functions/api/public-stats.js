@@ -30,19 +30,19 @@ export async function onRequestGet(context) {
     "X-Pages-Cache": "MISS",
   };
 
+  let timer = null;
   try {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
     const upstream = await fetch(RENDER_STATUS_URL, {
       method: "GET",
       headers: { Accept: "application/json" },
       signal: controller ? controller.signal : undefined,
     });
-    if (timer) clearTimeout(timer);
 
     if (!upstream.ok) {
       return new Response(
-        JSON.stringify({ ok: false, deals_total: 42, checked_daily: true }),
+        JSON.stringify({ ok: false, deals_total: null, pending_oos_24h: null, checked_daily: true }),
         { status: 200, headers: { ...baseHeaders, "Cache-Control": "public, max-age=60" } }
       );
     }
@@ -66,8 +66,10 @@ export async function onRequestGet(context) {
     return response;
   } catch (_) {
     return new Response(
-      JSON.stringify({ ok: false, deals_total: 42, checked_daily: true }),
+      JSON.stringify({ ok: false, deals_total: null, pending_oos_24h: null, checked_daily: true }),
       { status: 200, headers: { ...baseHeaders, "Cache-Control": "public, max-age=60" } }
     );
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

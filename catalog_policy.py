@@ -302,6 +302,7 @@ def ensure_amazon_in_tag(url: str, tag: str = TAG_IN) -> str:
 
 
 _ANIME_SERIES_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Haikyuu", ("haikyuu", "hinata shoyo", "kageyama", "karasuno")),
     ("Jujutsu Kaisen", ("jujutsu kaisen", "jjk", "gojo", "sukuna", "megumi", "yuji", "itadori", "nobara", "toji", "geto")),
     ("One Piece", ("one piece", "luffy", "zoro", "sanji", "nami", "ace", "shanks", "chopper", "straw hat", "gear 5")),
     ("Naruto", ("naruto", "sasuke", "itachi", "madara", "kakashi", "akatsuki", "sharingan", "uchiha", "minato", "obito", "hinata")),
@@ -319,7 +320,6 @@ _ANIME_SERIES_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Blue Lock", ("blue lock", "isagi", "bachira", "rin itoshi", "nagi")),
     ("Berserk", ("berserk", "guts", "griffith", "brand of sacrifice")),
     ("Kaiju No. 8", ("kaiju no 8", "kaiju no. 8", "kafka hibino")),
-    ("Haikyuu", ("haikyuu", "hinata shoyo", "kageyama", "karasuno")),
     ("JoJo's Bizarre Adventure", ("jojo", "jotaro", "dio brando")),
     ("Evangelion", ("evangelion", "eva-01", "shinji", "asuka")),
 )
@@ -332,10 +332,10 @@ def infer_anime_series(text: str) -> str:
         return ""
     for series, keywords in _ANIME_SERIES_PATTERNS:
         for kw in keywords:
-            if len(kw) <= 3:
-                if re.search(rf"\b{re.escape(kw)}\b", low):
+            if " " in kw:
+                if kw in low:
                     return series
-            elif kw in low:
+            elif re.search(rf"\b{re.escape(kw)}\b", low):
                 return series
     return ""
 

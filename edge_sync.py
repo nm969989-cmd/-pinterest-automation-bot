@@ -797,14 +797,18 @@ def audit_redirect_hops(
 
 
 def _ensure_amazon_us_tag(url: str, tag: str = "animeasthet-20") -> str:
-    """Ensure an amazon.com URL carries tag=animeasthet-20 (without altering non-amazon.com URLs)."""
+    """Ensure an amazon.com URL carries tag=animeasthet-20 using parsed hostname checks."""
     raw = str(url or "").strip()
-    if not raw or "amazon.com/" not in raw.lower():
+    if not raw:
         return raw
+    eff_tag = str(tag or "animeasthet-20").strip() or "animeasthet-20"
     try:
         parsed = urllib.parse.urlsplit(raw)
+        host = (parsed.hostname or "").lower()
+        if not (host == "amazon.com" or host.endswith(".amazon.com")):
+            return raw
         params = [(k, v) for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=False) if k.lower() != "tag"]
-        params.append(("tag", tag))
+        params.append(("tag", eff_tag))
         return urllib.parse.urlunsplit((
             parsed.scheme or "https",
             parsed.netloc,
@@ -826,13 +830,9 @@ def push_geo_kv_route(
     now_utc: datetime.datetime | None = None,
 ) -> dict[str, Any]:
     """
-    Push a geo-scoped Cloudflare KV override (__geo:<region>:<code>).
-    Enforces:
-      - region in ("in", "us", "intl")
-      - valid route code (matches VALID_KV_CODE_RE)
-      - trusted redirect URL (HTTPS + allowlist)
-      - affiliate tag preservation (amazon.com -> animeasthet-20, amazon.in -> animeasthet06-21)
-      - existing _KV_WRITE_LOCK and daily write cap
+    Push a geo-scoped Cloudflare KV override (__geo:<region>:<code>) via push_kv_diffs()
+    so it reuses _CloudflareKVRestAdapter, diff dedup, 2s/key throttle, _KV_WRITE_LOCK,
+    and the 250/day KV write cap.
     """
     reg = str(region or "").strip().lower()
     if reg not in ("in", "us", "intl"):
@@ -842,9 +842,13 @@ def push_geo_kv_route(
         return {"ok": False, "error": f"invalid_code:{clean_code}"}
 
     raw_url = str(target_url or "").strip()
-    if "amazon.in/" in raw_url.lower():
+    try:
+        host = (urllib.parse.urlsplit(raw_url).hostname or "").lower()
+    except Exception:
+        host = ""
+    if host == "amazon.in" or host.endswith(".amazon.in"):
         norm_url = ensure_amazon_in_tag(raw_url, TAG_IN)
-    elif "amazon.com/" in raw_url.lower():
+    elif host == "amazon.com" or host.endswith(".amazon.com"):
         norm_url = _ensure_amazon_us_tag(raw_url, "animeasthet-20")
     else:
         norm_url = raw_url
@@ -856,36 +860,19 @@ def push_geo_kv_route(
     if not is_valid_kv_key(geo_key):
         return {"ok": False, "error": f"invalid_geo_key:{geo_key}"}
 
-    store = metadata_store or _DbMetadataStore()
     eff_merchant = str(merchant or ("amazon_in" if reg == "in" else "amazon_us")).strip()[:32]
-    payload_val = json.dumps({"url": norm_url, "m": eff_merchant}, separators=(",", ":"))
-    entry = {"key": geo_key, "value": payload_val}
-
-    adapter = kv_adapter
-    if adapter is None:
-        acct = _cfg_or_env("CF_ACCOUNT_ID")
-        ns_id = _cfg_or_env("CF_KV_NAMESPACE_ID")
-        token = _cfg_or_env("CF_API_TOKEN")
-        if not (acct and ns_id and token):
-            return {"ok": False, "skipped": True, "reason": "kv_not_configured", "key": geo_key}
-        adapter = _RestKVAdapter(acct, ns_id, token)
-
-    with _KV_WRITE_LOCK:
-        day_str = (_utc_now(now_utc) + _IST_OFFSET).strftime("%Y-%m-%d")
-        cap_key = f"kv_writes_{day_str}"
-        try:
-            used = int(str(store.get(cap_key, "0") or "0").strip() or "0")
-        except ValueError:
-            used = 0
-        if used >= DEFAULT_MAX_DAILY_KV_WRITES:
-            return {"ok": False, "error": "daily_kv_cap_reached", "key": geo_key}
-        res = adapter.put_bulk([entry])
-        if res.get("ok"):
-            store.set(cap_key, str(used + 1))
-        return {
-            "ok": bool(res.get("ok")),
-            "key": geo_key,
-            "url": norm_url,
-            "region": reg,
-            "error": str(res.get("error") or ""),
-        }
+    res = push_kv_diffs(
+        {geo_key: {"url": norm_url, "m": eff_merchant}},
+        kv_adapter=kv_adapter,
+        metadata_store=metadata_store,
+        now_utc=now_utc,
+    )
+    return {
+        "ok": bool(res.get("ok")),
+        "skipped": bool(res.get("skipped")),
+        "key": geo_key,
+        "url": norm_url,
+        "region": reg,
+        "reason": str(res.get("reason") or ""),
+        "error": str(res.get("error") or res.get("reason") or ""),
+    }

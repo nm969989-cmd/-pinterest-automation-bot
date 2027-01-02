@@ -35,7 +35,7 @@ jobs:
             --max-retries 2
             --timeout 15
             --base-url https://animanoizing.pages.dev
-            --accept 200..=299,301,302,307,308,403,429,503
+            --accept 200..=299,301,302,307,308,429
             --exclude '^https?://schema\.org'
             --exclude '^https?://wa\.me/'
             --exclude '^https?://(www\.)?amazon\.(in|com)/'

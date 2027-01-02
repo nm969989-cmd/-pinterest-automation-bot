@@ -83,7 +83,7 @@ export async function onRequestPost(context) {
   }
 
   const ua = context.request.headers.get("User-Agent") || "";
-  if (BOT_UA_RE.test(ua)) {
+  if (!ua.trim() || BOT_UA_RE.test(ua)) {
     return new Response(null, { status: 204, headers });
   }
   const eventType = String((body && body.event_type) || "").trim().toLowerCase();

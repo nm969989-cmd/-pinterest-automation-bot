@@ -9,6 +9,7 @@ import {
 } from "../functions/_shared/edge_utils.js";
 import { onRequestGet as ogGet } from "../functions/api/og.js";
 import { onRequestPost as eventPost } from "../functions/api/event.js";
+import { onRequestGet as publicStatsGet } from "../functions/api/public-stats.js";
 import { onRequestGet as redirectGet } from "../functions/r/[code].js";
 
 function makeContext(url, opts = {}) {
@@ -48,6 +49,7 @@ assert.equal(formatVariantQuery("?src=pin&v=a", "b"), "?src=pin&v=a");
 assert.equal(validateRedirectUrl("https://www.amazon.in/dp/B0G3PDDZ7P?tag=animeasthet06-21"), "https://www.amazon.in/dp/B0G3PDDZ7P?tag=animeasthet06-21");
 assert.equal(validateRedirectUrl("https://evil.example.com/phish"), null);
 assert.equal(validateRedirectUrl("http://www.amazon.in/dp/B0G3PDDZ7P"), null);
+assert.equal(validateRedirectUrl("https://www.amazon.in:8443/dp/B0G3PDDZ7P"), null);
 
 assert.equal(BOT_UA_RE.test("curl/8.5.0"), true);
 assert.equal(BOT_UA_RE.test("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"), false);
@@ -63,6 +65,38 @@ const ogBody = await ogRes.text();
 assert.ok(!ogBody.includes("<script>"), "og.js must XML-escape <script>");
 assert.ok(ogBody.includes("&lt;script&gt;"), "og.js must emit escaped tag");
 assert.ok(ogBody.includes("VIEW LIVE DEALS"), "og.js must omit invalid price");
+
+// 2b. /api/og wraps multi-word titles onto line 2 without dropping words
+const ogLong = await ogGet(
+  makeContext("https://animanoizing.pages.dev/api/og?title=Gojo%20Satoru%20Oversized%20Cotton%20Anime%20Hoodie%20Black%20Edition&price=699")
+);
+const ogLongBody = await ogLong.text();
+assert.ok(ogLongBody.includes("Cotton"), "og.js must keep words on line 2");
+
+// 3b. /api/event treats empty User-Agent as bot (204)
+const evBot = await eventPost({
+  request: new Request("https://animanoizing.pages.dev/api/event", {
+    method: "POST",
+    headers: { "User-Agent": "" },
+    body: JSON.stringify({ event_type: "pageview", path: "/" }),
+  }),
+  env: {},
+  waitUntil() {},
+});
+assert.equal(evBot.status, 204);
+
+// 3c. /api/public-stats returns null deals_total (never fabricated 42) on upstream error
+const origFetch = globalThis.fetch;
+globalThis.fetch = async () => new Response("err", { status: 500 });
+try {
+  const psRes = await publicStatsGet(makeContext("https://animanoizing.pages.dev/api/public-stats"));
+  assert.equal(psRes.status, 200);
+  const psJson = await psRes.json();
+  assert.equal(psJson.ok, false);
+  assert.equal(psJson.deals_total, null);
+} finally {
+  globalThis.fetch = origFetch;
+}
 
 // 3. /api/event streaming 413 guard (no Content-Length header)
 const bigChunk = new TextEncoder().encode("x".repeat(5000));
