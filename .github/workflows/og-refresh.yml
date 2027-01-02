@@ -1,0 +1,39 @@
+name: Refresh OG PNG Cards
+
+on:
+  schedule:
+    - cron: "30 5 * * 1" # Every Monday at 05:30 UTC (11:00 IST)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-og:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow
+        run: pip install --quiet "Pillow>=10.4.0"
+
+      - name: Regenerate weekly-top-5 PNG share card
+        run: python scripts/generate_og_png.py
+
+      - name: Commit updated PNG if changed
+        run: |
+          if [ -n "$(git status --porcelain site/og/weekly-top-5.png)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add site/og/weekly-top-5.png
+            git commit -m "chore: refresh weekly-top-5 OG PNG card"
+            git push
+          else
+            echo "OG PNG unchanged — skipping commit."
+          fi

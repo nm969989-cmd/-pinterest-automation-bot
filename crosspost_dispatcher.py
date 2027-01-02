@@ -265,13 +265,16 @@ def _post_imghippo(filename, title, anime_name, link, public_img_url, original_i
     if not _check_breaker("imghippo", results):
         return results.get("imghippo_ok"), results.get("imghippo_url", "")
     try:
-        from imghippo_uploader import post_to_imghippo
+        from imghippo_uploader import get_last_imghippo_error, post_to_imghippo
         from database import mark_imghippo_posted, is_imghippo_posted
         if not is_imghippo_posted(filename):
             hip_url = post_to_imghippo(image_path=image_path, title=title, anime_name=anime_name, affiliate_url=link)
             if hip_url:
                 mark_imghippo_posted(filename, post_url=hip_url, title=title, image_url=public_img_url or original_image_url)
                 return True, hip_url
+            err_detail = (get_last_imghippo_error() or "").strip()
+            if err_detail:
+                logger.warning(f"[Crosspost] Imghippo failed for {filename}: {err_detail}")
             return False, "https://www.imghippo.com/dashboard"
         return True, "https://www.imghippo.com/dashboard"
     except Exception as e:
