@@ -1983,6 +1983,28 @@ def auto_seed_enrich_queue(limit: int = 15) -> dict[str, Any]:
             if len(seeded) >= lim:
                 break
 
+    # Pass 41: Also auto-prioritize high-OOS dp_* codes (>= 2 non-test oos_report hits in 24h)
+    if len(seeded) < lim:
+        try:
+            from database import get_site_monitoring_stats
+            mon = get_site_monitoring_stats(hours=24) or {}
+            for oos_row in (mon.get("top_oos_codes") or []):
+                if not isinstance(oos_row, (list, tuple)) or len(oos_row) < 2:
+                    continue
+                oos_code = str(oos_row[0] or "").strip()
+                oos_cnt = int(oos_row[1] or 0)
+                if oos_cnt < 2 or not oos_code or oos_code in excluded or oos_code in already_pending:
+                    continue
+                if not _DP_CODE_RE.fullmatch(oos_code):
+                    continue
+                if enqueue_pin_enrich(oos_code, reason="high_oos_24h"):
+                    seeded.append(oos_code)
+                    already_pending.add(oos_code)
+                    if len(seeded) >= lim:
+                        break
+        except Exception:
+            pass
+
     return {
         "ok": True,
         "scanned": scanned,
