@@ -144,7 +144,7 @@ class TestStaticHubParity(unittest.TestCase):
 
     def test_404_loads_app_js_and_skips_oos_report(self):
         txt = (SITE / "404.html").read_text(encoding="utf-8")
-        self.assertIn("app.js?v=obsidian33", txt)
+        self.assertIn("app.js?v=obsidian34", txt)
         self.assertNotIn("oos_report", txt)
 
     def test_collector_noindex_and_excluded_from_sitemap(self):
@@ -174,22 +174,22 @@ class TestStaticHubParity(unittest.TestCase):
             self.assertTrue(exists, f"Missing deals/{slug} page")
             self.assertIn(f"/deals/{slug}", sitemap, f"Missing /deals/{slug} in sitemap.xml")
 
-    def test_all_pages_use_obsidian33_assets_and_sw_v31(self):
+    def test_all_pages_use_obsidian34_assets_and_sw_v31(self):
         sw_txt = (SITE / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('CACHE_NAME = "animanoizing-v33"', sw_txt)
-        self.assertIn("/styles.css?v=obsidian33", sw_txt)
-        self.assertIn("/app.js?v=obsidian33", sw_txt)
+        self.assertIn('CACHE_NAME = "animanoizing-v34"', sw_txt)
+        self.assertIn("/styles.css?v=obsidian34", sw_txt)
+        self.assertIn("/app.js?v=obsidian34", sw_txt)
 
         html_files = sorted(SITE.rglob("*.html"))
         self.assertGreaterEqual(len(html_files), 33)
         for path in html_files:
             rel = path.relative_to(SITE).as_posix()
             txt = path.read_text(encoding="utf-8")
-            self.assertIn("styles.css?v=obsidian33", txt, f"Missing styles.css?v=obsidian33 in {rel}")
-            self.assertIn("app.js?v=obsidian33", txt, f"Missing app.js?v=obsidian33 in {rel}")
+            self.assertIn("styles.css?v=obsidian34", txt, f"Missing styles.css?v=obsidian34 in {rel}")
+            self.assertIn("app.js?v=obsidian34", txt, f"Missing app.js?v=obsidian34 in {rel}")
             self.assertIn('rel="apple-touch-icon" href="/apple-touch-icon.png"', txt, f"Missing apple-touch-icon in {rel}")
-            stale_css = re.findall(r"styles\.css\?v=(?!obsidian33[\"'\s&])[^\s\"'>]+", txt)
-            stale_js = re.findall(r"app\.js\?v=(?!obsidian33[\"'\s&])[^\s\"'>]+", txt)
+            stale_css = re.findall(r"styles\.css\?v=(?!obsidian34[\"'\s&])[^\s\"'>]+", txt)
+            stale_js = re.findall(r"app\.js\?v=(?!obsidian34[\"'\s&])[^\s\"'>]+", txt)
             self.assertEqual(stale_css, [], f"Stale CSS version in {rel}: {stale_css}")
             self.assertEqual(stale_js, [], f"Stale JS version in {rel}: {stale_js}")
 

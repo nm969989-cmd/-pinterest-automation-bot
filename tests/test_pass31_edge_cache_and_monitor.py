@@ -105,12 +105,12 @@ class TestPass31EdgeCacheAndMonitor(unittest.TestCase):
         self.assertNotIn('STYLES_CSS = """', bsh_txt)
         self.assertNotIn('INTERACTIVE_JS = """', bsh_txt)
         self.assertLess(len(bsh_txt.splitlines()), 2600)
-        self.assertIn("obsidian33", bsh_txt)
-        self.assertIn("animanoizing-v33", bsh_txt)
+        self.assertIn("obsidian34", bsh_txt)
+        self.assertIn("animanoizing-v34", bsh_txt)
 
         sw_txt = (SITE / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('CACHE_NAME = "animanoizing-v33"', sw_txt)
-        self.assertIn("/styles.css?v=obsidian33", sw_txt)
+        self.assertIn('CACHE_NAME = "animanoizing-v34"', sw_txt)
+        self.assertIn("/styles.css?v=obsidian34", sw_txt)
 
         sched_txt = (ROOT / "scheduler.py").read_text(encoding="utf-8")
         self.assertIn("p31_change_monitor", sched_txt)
@@ -120,7 +120,7 @@ class TestPass31EdgeCacheAndMonitor(unittest.TestCase):
         self.assertEqual(len(html_files), 33)
         for p in html_files:
             txt = p.read_text(encoding="utf-8")
-            self.assertIn("obsidian33", txt, f"Missing obsidian33 in {p}")
+            self.assertIn("obsidian34", txt, f"Missing obsidian34 in {p}")
             self.assertNotIn('class="disclosure-bar"', txt)
 
 
