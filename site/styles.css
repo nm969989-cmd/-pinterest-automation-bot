@@ -270,6 +270,45 @@ header.nav {
     box-shadow: 0 14px 36px rgba(99, 102, 241, 0.14);
   }
 }
+
+/* ── Pass 50: Editorial Craft & Tactile Micro-Motion (Anti-AI-Slop) ──────── */
+:root {
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --hairline-top: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.deal-card-lift {
+  box-shadow: var(--hairline-top);
+  transition: transform 220ms var(--ease-editorial), border-color 180ms var(--ease-editorial), box-shadow 220ms var(--ease-editorial);
+}
+.deal-card-lift:active {
+  transform: scale(0.985);
+  transition-duration: 90ms;
+}
+
+.btn,
+.cta,
+.pin-it-btn {
+  transition: transform 140ms var(--ease-editorial), border-color 180ms var(--ease-editorial), background-color 180ms var(--ease-editorial);
+}
+.btn:active,
+.cta:active,
+.pin-it-btn:active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+
+.stat-pill,
+.price,
+.drop-pct,
+.num-roll {
+  font-variant-numeric: tabular-nums;
+}
+
+.trust-footer-strip span {
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
 .stat-pill {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 12px; border-radius: var(--radius);
