@@ -1177,7 +1177,7 @@ def _page_shell(
     </aside>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian32'}" defer></script>
+  <script src="/app.js?v={css_href.split('?v=')[-1] if '?v=' in css_href else 'obsidian33'}" defer></script>
 {cf_beacon_tag}</body>
 </html>
 """
@@ -1338,7 +1338,7 @@ def build_top5_seo_spec(
     click_map: dict | None = None,
     render_base: str = DEFAULT_BASE,
     site_base: str = DEFAULT_SITE_BASE,
-    css_ver: str = "obsidian32",
+    css_ver: str = "obsidian33",
     updated_label: str = "",
     deals_count: int = 0,
     gallery_count: int = 0,
@@ -1696,7 +1696,7 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
     if not (site_dir / "styles.css").is_file():
         raise FileNotFoundError(f"Missing required stylesheet: {site_dir / 'styles.css'}")
     (site_dir / "_headers").write_text(CF_HEADERS.strip() + "\n", encoding="utf-8")
-    css_ver = "obsidian32"
+    css_ver = "obsidian33"
 
     sample_og = next((str(x.get("image_url")) for x in home_items if str(x.get("image_url") or "").startswith(("http://", "https://"))), "")
     spotlight_html = _render_spotlight(home_items[0], r_base, nav_prefix="") if home_items else ""
@@ -2059,12 +2059,12 @@ def build_static_hub(out_dir: str = "", render_base: str = "", site_base: str = 
         encoding="utf-8",
     )
 
-    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian32 assets if already newer on disk
+    # Keep external app.js, sw.js & styles.css synced — preserve hand-crafted obsidian33 assets if already newer on disk
     if not (site_dir / "app.js").is_file():
         raise FileNotFoundError(f"Missing required script: {site_dir / 'app.js'}")
     (site_dir / "sw.js").write_text(
-        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v32)\n'
-        f'const CACHE_NAME = "animanoizing-v32";\n'
+        f'// Animanoizing Deals — Lightweight Offline PWA Service Worker (v33)\n'
+        f'const CACHE_NAME = "animanoizing-v33";\n'
         f'const PRECACHE_URLS = ["/","/index.html","/404.html","/styles.css?v={css_ver}","/app.js?v={css_ver}","/icon.svg","/icon-192.png","/apple-touch-icon.png","/manifest.json"];\n'
         'self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>Promise.all(PRECACHE_URLS.map(u=>c.add(new Request(u,{cache:"reload"})).catch(()=>{})))).then(()=>self.skipWaiting())));\n'
         'self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\n'

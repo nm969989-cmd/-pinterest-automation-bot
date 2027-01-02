@@ -199,8 +199,8 @@ header.nav {
   color: var(--text);
 }
 .hero-title span {
-  background: linear-gradient(135deg, #c7d2fe 0%, #a78bfa 55%, #6ee7b7 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
+  color: #e4e4e7;
+  font-weight: 700;
 }
 .hero-sub {
   margin: 0; color: var(--muted); font-size: 0.98rem; max-width: 560px;
@@ -330,11 +330,25 @@ header.nav {
   padding: 20px !important;
 }
 .spotlight-media .thumb-pedestal {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 16px;
-  padding: 10px;
-  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45);
+  padding: 12px;
+  box-shadow: 0 22px 42px rgba(0, 0, 0, 0.55);
   transition: transform 280ms var(--ease-editorial);
+}
+.spotlight-media .thumb-pedestal img {
+  border-radius: 12px;
+}
+.spotlight .cta {
+  background: transparent !important;
+  border: 1.5px solid rgba(244, 244, 245, 0.65) !important;
+  color: #f4f4f5 !important;
+  box-shadow: none !important;
+}
+.spotlight .cta:hover {
+  background: rgba(244, 244, 245, 0.1) !important;
+  border-color: #f4f4f5 !important;
 }
 .spotlight:hover .thumb-pedestal {
   transform: translateY(-4px) scale(1.015);
@@ -560,9 +574,9 @@ header.nav {
   padding: 10px;
 }
 .spotlight-media.thumb-studio {
-  background: #eef0f3;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(17, 17, 20, 0.88));
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 12px;
+  padding: 18px;
 }
 .spotlight-media img {
   max-width: 100%; max-height: 100%; width: auto; height: auto;
@@ -665,9 +679,9 @@ header.nav {
 }
 .thumb-pedestal {
   width: 100%; height: 100%;
-  background: #eef0f3;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 14px;
   padding: 12px;
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
@@ -1008,8 +1022,9 @@ header.nav {
   padding: 12px;
 }
 .modal-media.thumb-studio {
-  background: #eef0f3;
-  padding: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 14px;
 }
 .modal-media img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 8px; }
 .modal-body {

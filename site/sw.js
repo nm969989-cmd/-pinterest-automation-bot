@@ -1,13 +1,13 @@
-// Animanoizing Deals — Lightweight Offline PWA Service Worker (v32)
+// Animanoizing Deals — Lightweight Offline PWA Service Worker (v33)
 // Cache-first for static assets; network-first for HTML; strictly bypasses /r/ and /api/.
 
-const CACHE_NAME = "animanoizing-v32";
+const CACHE_NAME = "animanoizing-v33";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
   "/404.html",
-  "/styles.css?v=obsidian32",
-  "/app.js?v=obsidian32",
+  "/styles.css?v=obsidian33",
+  "/app.js?v=obsidian33",
   "/icon.svg",
   "/icon-192.png",
   "/apple-touch-icon.png",
