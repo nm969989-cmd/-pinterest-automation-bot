@@ -67,7 +67,6 @@ export async function onRequestGet(context) {
       headers: { Accept: "application/json" },
       signal: controller ? controller.signal : undefined,
     });
-    if (timer) clearTimeout(timer);
 
     if (upstream && upstream.status === 200) {
       const rawText = await upstream.text();
@@ -77,7 +76,7 @@ export async function onRequestGet(context) {
       } catch (_) {
         parsed = null;
       }
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.ok !== false) {
         const response = buildJsonResponse(rawText, 200, "MISS", {
           "Cache-Control": `public, max-age=${CACHE_TTL_SEC}, stale-while-revalidate=${STALE_WHILE_REVALIDATE_SEC}`,
         });
@@ -91,6 +90,8 @@ export async function onRequestGet(context) {
       }
     }
   } catch (_) {
+    // Non-fatal: fall through to safe fallback
+  } finally {
     if (timer) clearTimeout(timer);
   }
 

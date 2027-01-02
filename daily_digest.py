@@ -364,16 +364,16 @@ def build_daily_digest_message(date_str: str = None) -> str:
         from database import get_site_monitoring_stats
         mon = get_site_monitoring_stats(24)
         top_oos = mon.get("top_oos_codes") or []
-        if mon.get("pageviews", 0) > 0 or mon.get("searches", 0) > 0 or mon.get("buy_clicks", 0) > 0 or mon.get("edge_redirect_clicks", 0) > 0 or top_oos:
+        edge_d1_24h = int(mon.get("edge_redirect_clicks") or 0)
+        if mon.get("pageviews", 0) > 0 or mon.get("searches", 0) > 0 or mon.get("buy_clicks", 0) > 0 or edge_d1_24h > 0 or top_oos:
             funnel_lines.append(
                 f"  • 🌐 Website (24h): <b>{mon.get('pageviews', 0)}</b> views · "
                 f"<b>{mon.get('unique_visitors', 0)}</b> visitors · "
                 f"<b>{mon.get('searches', 0)}</b> searches · "
                 f"<b>{mon.get('buy_clicks', 0)}</b> buy clicks"
             )
-            edge_d1_24h = int(mon.get("edge_redirect_clicks") or 0)
             if edge_d1_24h > 0:
-                funnel_lines.append(f"  • ⚡ Cloudflare D1 Edge Clicks (24h): <b>{edge_d1_24h}</b> <i>(restart-proof)</i>")
+                funnel_lines.append(f"  • ⚡ Edge Redirect Clicks (24h, D1-synced): <b>{edge_d1_24h}</b>")
             if mon.get("zero_result_queries"):
                 ztxt = ", ".join(f"{_html.escape(q)} ({c})" for q, c in mon["zero_result_queries"][:3])
                 funnel_lines.append(f"  • 🔍 0-Result Searches: <i>{ztxt}</i>")

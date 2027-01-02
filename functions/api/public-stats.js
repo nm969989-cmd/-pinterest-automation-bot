@@ -48,10 +48,15 @@ export async function onRequestGet(context) {
     }
 
     const data = await upstream.json();
+    const rawDeals = data && typeof data === "object" ? Number(data.deals_total) : NaN;
+    const rawOos =
+      data && typeof data === "object" && data.monitoring_24h
+        ? Number(data.monitoring_24h.oos_non_test_reports)
+        : NaN;
     const payload = {
       ok: true,
-      deals_total: Number(data.deals_total || 0),
-      pending_oos_24h: Number((data.monitoring_24h && data.monitoring_24h.oos_non_test_reports) || 0),
+      deals_total: Number.isFinite(rawDeals) && rawDeals >= 0 ? Math.round(rawDeals) : 0,
+      pending_oos_24h: Number.isFinite(rawOos) && rawOos >= 0 ? Math.round(rawOos) : 0,
       checked_daily: true,
     };
 

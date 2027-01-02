@@ -39,7 +39,8 @@ function wrapTitle(title, maxCharsPerLine = 34, maxLines = 2) {
     }
   }
   if (cur) {
-    lines.push(truncated ? `${cur.slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd()}…` : cur);
+    const safeCur = cur.length > maxCharsPerLine ? `${cur.slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd()}…` : cur;
+    lines.push(truncated ? `${safeCur.replace(/…$/, "").slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd()}…` : safeCur);
   }
   return lines;
 }

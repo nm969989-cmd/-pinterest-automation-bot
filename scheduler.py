@@ -1602,16 +1602,16 @@ class PinScheduler:
                     except Exception:
                         pass
                     if _last_daily_limit_notice_day != today_ist and _persisted_dl_day != today_ist:
-                        _last_daily_limit_notice_day = today_ist
-                        try:
-                            from database import set_metadata as _set_dl_meta
-                            _set_dl_meta("last_daily_limit_notice_ist_date", today_ist)
-                        except Exception:
-                            pass
                         # Suppress noisy duplicate notice right after a fresh Render deploy/restart
                         if (time.time() - _PROCESS_START_TS) < 600:
                             logger.info("[Scheduler] Suppressing Daily Limit notice during startup window (<10m uptime).")
                         else:
+                            _last_daily_limit_notice_day = today_ist
+                            try:
+                                from database import set_metadata as _set_dl_meta
+                                _set_dl_meta("last_daily_limit_notice_ist_date", today_ist)
+                            except Exception:
+                                pass
                             try:
                                 from telegram_bot import notify_admin
                                 notify_admin(

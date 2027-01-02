@@ -18,7 +18,7 @@ class TestPass44EdgeGeoAndDigest(unittest.TestCase):
     def test_daily_digest_includes_restart_proof_d1_edge_clicks(self) -> None:
         src = (ROOT / "daily_digest.py").read_text(encoding="utf-8")
         self.assertIn("edge_redirect_clicks", src)
-        self.assertIn("Cloudflare D1 Edge Clicks (24h)", src)
+        self.assertIn("Edge Redirect Clicks (24h, D1-synced)", src)
 
     def test_scheduler_suppresses_daily_limit_notice_during_startup(self) -> None:
         src = (ROOT / "scheduler.py").read_text(encoding="utf-8")
