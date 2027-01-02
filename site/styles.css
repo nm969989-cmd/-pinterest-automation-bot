@@ -209,6 +209,67 @@ header.nav {
   display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px;
 }
 .stat-pill[hidden] { display: none; }
+
+/* ── Pass 48: Conversion & Stitch Obsidian Motion Upgrades (D4–D10) ───────── */
+.pin-it-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f4f4f5;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), background 0.18s var(--ease);
+}
+.pin-it-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(244, 63, 94, 0.55);
+  background: rgba(244, 63, 94, 0.18);
+}
+
+.series-accent-jjk { box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.28); }
+.series-accent-ds  { box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.28); }
+.series-accent-aot { box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.28); }
+.series-accent-op  { box-shadow: inset 0 0 0 1px rgba(251, 146, 60, 0.28); }
+
+@keyframes obsSkeletonShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.09) 50%, rgba(255,255,255,0.03) 75%);
+  background-size: 200% 100%;
+  animation: obsSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+.trust-footer-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .deal-card-lift {
+    transition: transform 0.22s var(--ease), border-color 0.22s var(--ease), box-shadow 0.22s var(--ease);
+  }
+  .deal-card-lift:hover {
+    transform: translateY(-3px);
+    border-color: var(--border-bright);
+    box-shadow: 0 14px 36px rgba(99, 102, 241, 0.14);
+  }
+}
 .stat-pill {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 12px; border-radius: var(--radius);

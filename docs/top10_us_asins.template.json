@@ -1,0 +1,35 @@
+{
+  "_comment": "Replace REPLACE_WITH_VERIFIED_US_ASIN with REAL, manually verified in-stock amazon.com ASINs only. Never guess or reuse India-only ASINs.",
+  "overrides": [
+    {
+      "code": "dp_B0HBBJMMK8",
+      "title": "JJK Gojo Satoru Keychain Set",
+      "us_asin": "REPLACE_WITH_VERIFIED_US_ASIN"
+    },
+    {
+      "code": "dp_B0C3H8LDQR",
+      "title": "Attack on Titan Hoodie",
+      "us_asin": "REPLACE_WITH_VERIFIED_US_ASIN"
+    },
+    {
+      "code": "dp_B0CY47CGV5",
+      "title": "Eren Yeager Attack on Titan Hoodie",
+      "us_asin": "REPLACE_WITH_VERIFIED_US_ASIN"
+    },
+    {
+      "code": "dp_B0G3PDDZ7P",
+      "title": "Demon Slayer Tanjiro Hoodie",
+      "us_asin": "REPLACE_WITH_VERIFIED_US_ASIN"
+    },
+    {
+      "code": "dp_B0F9MHD74P",
+      "title": "Jujutsu Kaisen Waterproof Vinyl Stickers",
+      "us_asin": "REPLACE_WITH_VERIFIED_US_ASIN"
+    },
+    {
+      "code": "dp_B0GWMQ1Z29",
+      "title": "One Piece Anime Gaming Mouse Pad Desk Mat",
+      "us_asin": "REPLACE_WITH_VERIFIED_US_ASIN"
+    }
+  ]
+}
