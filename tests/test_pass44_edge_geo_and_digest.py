@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class TestPass44EdgeGeoAndDigest(unittest.TestCase):
     def test_redirect_js_instant_us_fallback_with_tag(self) -> None:
         src = (ROOT / "functions" / "r" / "[code].js").read_text(encoding="utf-8")
-        self.assertIn("static-geo-us", src)
+        self.assertIn("static-geo-us-search", src)
         self.assertIn("tag=animeasthet-20", src)
         self.assertIn("!requestedMerchant", src)
 

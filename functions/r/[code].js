@@ -25,170 +25,212 @@ const ROUTES = {
   "dp_B0G3PDDZ7P": {
     url: "https://www.amazon.in/dp/B0G3PDDZ7P?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Demon Slayer Tanjiro hoodie",
   },
   "dp_B0C3H8LDQR": {
     url: "https://www.amazon.in/dp/B0C3H8LDQR?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Attack on Titan hoodie",
   },
   "dp_B0C3H9LHY6": {
     url: "https://www.amazon.in/dp/B0C3H9LHY6?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Attack on Titan Armored Titan hoodie",
   },
   "dp_B0F6KR6NDR": {
     url: "https://www.amazon.in/dp/B0F6KR6NDR?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "oversized anime black t-shirt streetwear",
   },
   "dp_B0GM6JFNGX": {
     url: "https://www.amazon.in/dp/B0GM6JFNGX?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece Roronoa Zoro oversized t-shirt",
   },
   "dp_B0CQNZBTRQ": {
     url: "https://www.amazon.in/dp/B0CQNZBTRQ?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto Akatsuki Itachi cloak cosplay",
   },
   "dp_B0HJNLV2ZB": {
     url: "https://www.amazon.in/dp/B0HJNLV2ZB?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "anime wall collage poster kit",
   },
   "dp_B07F8QY2KR": {
     url: "https://www.amazon.in/dp/B07F8QY2KR?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece Luffy vinyl wall decal sticker",
   },
   "dp_B0H28R411M": {
     url: "https://www.amazon.in/dp/B0H28R411M?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "framed Japanese anime landscape wall art",
   },
   "dp_B0HMY7S9N8": {
     url: "https://www.amazon.in/dp/B0HMY7S9N8?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece Luffy Zoro Sanji wall art poster",
   },
   "dp_B0HC827K6L": {
     url: "https://www.amazon.in/dp/B0HC827K6L?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece Jolly Roger metal keychain",
   },
   "dp_B0D87Q2K4P": {
     url: "https://www.amazon.in/dp/B0D87Q2K4P?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen Gojo Satoru metal keychain",
   },
   "dp_B0G267R6G6": {
     url: "https://www.amazon.in/dp/B0G267R6G6?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Demon Slayer Giyu Tomioka keychain",
   },
   "dp_B0G8Z2XG18": {
     url: "https://www.amazon.in/dp/B0G8Z2XG18?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen Megumi Fushiguro keychain",
   },
   "dp_B0HBBJMMK8": {
     url: "https://www.amazon.in/dp/B0HBBJMMK8?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen Gojo Satoru keychain set",
   },
   "dp_B0HKK2HMVV": {
     url: "https://www.amazon.in/dp/B0HKK2HMVV?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Demon Slayer Tanjiro keychain",
   },
   "dp_B0CY47CGV5": {
     url: "https://www.amazon.in/dp/B0CY47CGV5?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Eren Yeager Attack on Titan hoodie",
   },
   "dp_B0CGVCYMD6": {
     url: "https://www.amazon.in/dp/B0CGVCYMD6?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto Itachi cotton hoodie",
   },
   "dp_B0C86463H9": {
     url: "https://www.amazon.in/dp/B0C86463H9?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto Itachi Uchiha black hoodie",
   },
   "dp_B0C3XBM3TF": {
     url: "https://www.amazon.in/dp/B0C3XBM3TF?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "anime hoodie Naruto Gojo Goku",
   },
   "dp_B0FQBH3WP1": {
     url: "https://www.amazon.in/dp/B0FQBH3WP1?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto Itachi Uchiha classic black hoodie",
   },
   "dp_B0FCMWMX6T": {
     url: "https://www.amazon.in/dp/B0FCMWMX6T?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto oversized graphic t-shirt",
   },
   "dp_B0F315GFF5": {
     url: "https://www.amazon.in/dp/B0F315GFF5?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen Gojo Satoru black t-shirt",
   },
   "dp_B0C1WT3GRK": {
     url: "https://www.amazon.in/dp/B0C1WT3GRK?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen Gojo Satoru oversized t-shirt",
   },
   "dp_B0CW11VGG2": {
     url: "https://www.amazon.in/dp/B0CW11VGG2?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Demon Slayer Tanjiro oversized t-shirt",
   },
   "dp_B0C1WVGBWV": {
     url: "https://www.amazon.in/dp/B0C1WVGBWV?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto Madara Uchiha oversized t-shirt",
   },
   "dp_B0F9MHD74P": {
     url: "https://www.amazon.in/dp/B0F9MHD74P?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen waterproof vinyl stickers",
   },
   "dp_B0BQJJYB2V": {
     url: "https://www.amazon.in/dp/B0BQJJYB2V?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen manga wall posters pack",
   },
   "dp_B0FJ5KRC4V": {
     url: "https://www.amazon.in/dp/B0FJ5KRC4V?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Demon Slayer Tanjiro manga wall posters",
   },
   "dp_B09NCHMDTN": {
     url: "https://www.amazon.in/dp/B09NCHMDTN?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen wall poster",
   },
   "dp_B0BNNHPHMR": {
     url: "https://www.amazon.in/dp/B0BNNHPHMR?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen manga wall collage kit",
   },
   "dp_B0D4F27R8S": {
     url: "https://www.amazon.in/dp/B0D4F27R8S?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Demon Slayer framed wall poster set",
   },
   "dp_B09MLSN6ZW": {
     url: "https://www.amazon.in/dp/B09MLSN6ZW?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen wall posters pack",
   },
   "dp_B0C4FXK1R6": {
     url: "https://www.amazon.in/dp/B0C4FXK1R6?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto Jiraiya framed wall poster",
   },
   "dp_B0C9Y2P5GB": {
     url: "https://www.amazon.in/dp/B0C9Y2P5GB?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen Gojo Satoru framed poster",
   },
   "dp_B0C9JM9PBV": {
     url: "https://www.amazon.in/dp/B0C9JM9PBV?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Jujutsu Kaisen Gojo black framed poster",
   },
   "dp_B0GWMQ1Z29": {
     url: "https://www.amazon.in/dp/B0GWMQ1Z29?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece anime gaming mouse pad desk mat",
   },
   "dp_B0GWJ86NC3": {
     url: "https://www.amazon.in/dp/B0GWJ86NC3?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "Naruto anime gaming mouse pad desk mat",
   },
   "dp_B0H2Z34WC9": {
     url: "https://www.amazon.in/dp/B0H2Z34WC9?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece extended gaming mouse pad",
   },
   "dp_B0G3M7ZD9K": {
     url: "https://www.amazon.in/dp/B0G3M7ZD9K?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece large gaming mouse pad anti-slip",
   },
   "dp_B0H36WWXXM": {
     url: "https://www.amazon.in/dp/B0H36WWXXM?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece extended gaming desk mat",
   },
   "dp_B0CYPSJWB5": {
     url: "https://www.amazon.in/dp/B0CYPSJWB5?tag=animeasthet06-21&linkCode=ogi&th=1&psc=1",
     m: "amazon_in",
+    q: "One Piece Luffy extended gaming mouse pad",
   },
 };
 // ROUTES_END
@@ -452,12 +494,15 @@ async function handleRedirect(context, isHead) {
 
   // Instant edge geo-routing strictly for confirmed US visitors (cf.country === "US") when no __geo: KV
   // override exists and caller did not request an explicit merchant (?m=amazon_in stays India).
+  // India ASINs (e.g. DUDEME, PRINTNET, local keychains) 404 on amazon.com, so route US visitors to a
+  // clean, tagged Amazon US search page with review-rank sorting instead of a blind /dp/<IN_ASIN>.
   const isGlobalGeo = geoRegion === "us" && Boolean(country) && !requestedMerchant && staticEntry.m === "amazon_in" && VALID_DP_CODE_RE.test(code);
   const targetMerchant = isGlobalGeo ? "amazon_us" : staticEntry.m;
+  const usQuery = (staticEntry.q || "").trim() || "anime merch";
   const targetUrl = isGlobalGeo
-    ? `https://www.amazon.com/dp/${code.slice(3)}?tag=animeasthet-20&linkCode=ogi&th=1&psc=1`
+    ? `https://www.amazon.com/s?k=${encodeURIComponent(usQuery)}&tag=animeasthet-20&s=review-rank`
     : staticEntry.url;
-  const routeSrc = isGlobalGeo ? "static-geo-us" : "static";
+  const routeSrc = isGlobalGeo ? "static-geo-us-search" : "static";
 
   // Non-blocking analytics & Telegram click alert ping to Render (skip on HEAD to avoid duplicate counts)
   if (!isHead) {

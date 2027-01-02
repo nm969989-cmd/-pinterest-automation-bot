@@ -160,11 +160,11 @@ const rUsStatic = await redirectGet(
   })
 );
 assert.equal(rUsStatic.status, 302);
-assert.equal(rUsStatic.headers.get("X-Route-Source"), "static-geo-us");
+assert.equal(rUsStatic.headers.get("X-Route-Source"), "static-geo-us-search");
 assert.equal(rUsStatic.headers.get("X-Geo-Region"), "us");
 assert.equal(
   rUsStatic.headers.get("Location"),
-  "https://www.amazon.com/dp/B0G3PDDZ7P?tag=animeasthet-20&linkCode=ogi&th=1&psc=1"
+  "https://www.amazon.com/s?k=Demon%20Slayer%20Tanjiro%20hoodie&tag=animeasthet-20&s=review-rank"
 );
 
 console.log("edge_runtime.test.mjs: ALL PASS");

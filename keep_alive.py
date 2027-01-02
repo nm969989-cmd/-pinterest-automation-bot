@@ -657,13 +657,13 @@ def redirect_link(code):
             regional_url = f"https://{amz_domain}/s?k={encoded}&tag={amz_tag}&s=review-rank"
             return redirect(regional_url, code=302)
         else:
-            # Amazon US / Global in $ USD — ALWAYS preserve /dp/<ASIN> and enforce US tag (fixes tag leakage!)
+            # Amazon US / Global in $ USD — preserve /dp/<ASIN> ONLY when dest already belongs to amazon.com.
+            # Foreign storefront ASINs (e.g. amazon.in products like DUDEME) frequently 404 on amazon.com,
+            # so route those to a clean tagged US search URL with review-rank sorting instead.
             if is_same_storefront and dest_asin:
                 return redirect(f"https://www.amazon.com/dp/{dest_asin}?tag={amz_tag}&linkCode=ogi&th=1&psc=1", code=302)
             if is_same_storefront:
                 return redirect(_normalize_amazon_tag(dest, "www.amazon.com", amz_tag), code=302)
-            if dest_asin:
-                return redirect(f"https://www.amazon.com/dp/{dest_asin}?tag={amz_tag}&linkCode=ogi&th=1&psc=1", code=302)
             clean_q = _build_clean_amazon_search_query(anime_name, title)
             encoded = _up.quote_plus(clean_q)
             return redirect(f"https://www.amazon.com/s?k={encoded}&tag={amz_tag}&s=review-rank", code=302)
