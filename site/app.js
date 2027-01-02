@@ -2050,6 +2050,46 @@
     } catch (e) {}
   }
 
+  function initPass49StitchMotion() {
+    const cards = Array.from(document.querySelectorAll('.card, .bento-card, .gift-card, .combo-card'));
+    cards.forEach((card) => {
+      card.classList.add('deal-card-lift');
+      const txt = String(card.textContent || '').toLowerCase();
+      if (/\b(jujutsu kaisen|jjk|gojo|sukuna|megumi)\b/.test(txt)) {
+        card.classList.add('series-accent-jjk');
+      } else if (/\b(demon slayer|tanjiro|nezuko|giyu|zenitsu)\b/.test(txt)) {
+        card.classList.add('series-accent-ds');
+      } else if (/\b(attack on titan|aot|eren|levi)\b/.test(txt)) {
+        card.classList.add('series-accent-aot');
+      } else if (/\b(one piece|luffy|zoro|sanji)\b/.test(txt)) {
+        card.classList.add('series-accent-op');
+      }
+
+      if (card.classList.contains('card') && !card.querySelector('.pin-it-btn')) {
+        const titleEl = card.querySelector('h3, h2, .card-title');
+        const imgEl = card.querySelector('img');
+        const desc = titleEl ? String(titleEl.textContent || '').trim().slice(0, 180) : document.title;
+        const rawSrc = imgEl ? (imgEl.getAttribute('src') || imgEl.getAttribute('data-src') || '') : '';
+        const mediaUrl = rawSrc && rawSrc.startsWith('http') ? rawSrc : (window.location.origin + '/og/weekly-top-5-pin.png');
+        const pinHref =
+          'https://www.pinterest.com/pin/create/button/?url=' +
+          encodeURIComponent(window.location.href) +
+          '&media=' + encodeURIComponent(mediaUrl) +
+          '&description=' + encodeURIComponent(desc);
+        const actions = card.querySelector('.card-actions, .actions, .card-foot') || card;
+        const a = document.createElement('a');
+        a.className = 'pin-it-btn';
+        a.href = pinHref;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer nofollow';
+        a.setAttribute('aria-label', 'Save to Pinterest');
+        a.textContent = '📌 Pin It';
+        actions.appendChild(a);
+      }
+    });
+  }
+
   initLiveFlags();
   initPublicStatsPill();
+  initPass49StitchMotion();
 })();
