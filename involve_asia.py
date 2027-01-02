@@ -49,7 +49,11 @@ def get_shopee_country_offer(country_code: str = "", explicit_merchant: str = ""
     cc = (country_code or "").strip().upper()
     em = (explicit_merchant or "").strip().lower()
     if em.startswith("shopee_") and len(em) == 9:
-        cc = em[-2:].upper()
+        em_cc = em[-2:].upper()
+        if cc and cc != em_cc:
+            # Never misroute a known non-matching country (e.g. US/JP) to Shopee SG/MY/PH/ID
+            return "", "", ""
+        cc = em_cc
 
     if cc not in SHOPEE_COUNTRY_META:
         return "", "", ""

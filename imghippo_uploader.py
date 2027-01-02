@@ -28,6 +28,12 @@ _HEADERS = {
 
 _MAX_RETRIES = 3
 _RETRY_DELAYS = [0, 4, 12]
+_LAST_ERROR = ""
+
+
+def get_last_imghippo_error() -> str:
+    """Return the last recorded Imghippo upload error string (empty if last upload succeeded)."""
+    return _LAST_ERROR
 
 
 def _get_api_key() -> str:
@@ -166,6 +172,7 @@ def post_to_imghippo(image_path: str,
                 # If invalid API key (HTTP 401), abort immediately and trip circuit breaker
                 if res.status_code == 401 or "api key" in res.text.lower():
                     reason = "HTTP 401: Invalid or missing Imghippo API Key"
+                    globals()["_LAST_ERROR"] = reason
                     logger.error(f"[Imghippo] {reason}. Aborting retries.")
                     try:
                         from circuit_breaker import trip_breaker
@@ -193,6 +200,7 @@ def post_to_imghippo(image_path: str,
                         f"HTTP 402: Free tier quota exhausted "
                         f"(plan_credits={plan_credits}, remaining={remaining})"
                     )
+                    globals()["_LAST_ERROR"] = reason
                     logger.error(f"[Imghippo] {reason}. Aborting retries.")
 
                     # Use a long cooldown — free plan gives 0 credits permanently,
@@ -230,5 +238,6 @@ def post_to_imghippo(image_path: str,
             logger.error(f"[Imghippo] Attempt {attempt}/{_MAX_RETRIES} unexpected error: {e}")
             last_error = str(e)
 
+    globals()["_LAST_ERROR"] = str(last_error or "Unknown upload failure")
     logger.error(f"[Imghippo] All upload attempts failed. Last error: {last_error}")
     return None

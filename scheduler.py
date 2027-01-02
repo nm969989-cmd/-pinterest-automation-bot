@@ -1389,9 +1389,17 @@ class PinScheduler:
                                         logger.info(f"[InstaBox UnifiedPipeline] {_day} OK")
                                 elif get_metadata("last_static_hub_build_alert_date", "") != _day:
                                     set_metadata("last_static_hub_build_alert_date", _day)
+                                    detail = (
+                                        str(res.get("stdout") or "").strip()
+                                        or str(res.get("stderr") or "").strip()
+                                        or str(res.get("error") or "").strip()
+                                        or f"exit_code={res.get('exit_code', 'unknown')}"
+                                    )
+                                    if res.get("exit_code") is not None and "exit_code=" not in detail:
+                                        detail = f"exit_code={res.get('exit_code')}\n{detail}"
                                     notify_admin(
                                         f"⚠️ Daily Unified Pipeline failed ({_day}):\n"
-                                        f"{(res.get('stdout') or res.get('error') or '')[:800]}"
+                                        f"{detail[:800]}"
                                     )
                             except Exception as _he:
                                 logger.warning(f"[InstaBox UnifiedPipeline] Failed: {_he}")

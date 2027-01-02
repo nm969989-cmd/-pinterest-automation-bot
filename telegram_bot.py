@@ -1968,12 +1968,21 @@ async def _send_daily_morning_schedule(chat_id: str):
             pass
 
         upcoming_lines = []
+        try:
+            from catalog_policy import infer_anime_series as _infer_series
+        except Exception:
+            _infer_series = lambda _t: ""
         for i, p in enumerate(upcoming):
             p_type = "NEW" if p["priority"] == 1 else "BACKLOG"
             time_label = slot_times[i] if i < len(slot_times) else f"{p['scheduled_date']} ({p_type})"
+            disp_anime = str(p.get("anime_name") or "").strip()
+            if not disp_anime or disp_anime.lower() in ("anime", "general", "unknown"):
+                inferred = _infer_series(str(p.get("title") or ""))
+                if inferred:
+                    disp_anime = inferred
             upcoming_lines.append(
                 f"{i+1}. 🌸 {p['title']}\n"
-                f"   🎌 Anime: {p['anime_name']}\n"
+                f"   🎌 Anime: {disp_anime or 'Anime'}\n"
                 f"   ⏰ Scheduled: {time_label}"
             )
         upcoming_text = "\n\n".join(upcoming_lines) if upcoming_lines else "None queued yet."
