@@ -26,17 +26,38 @@ jobs:
       - name: Install Pillow
         run: pip install --quiet "Pillow==10.4.0"
 
-      - name: Regenerate weekly-top-5 PNG share card
-        run: python scripts/generate_og_png.py
-
-      - name: Commit updated PNG if changed
+      - name: Regenerate weekly-top-5 PNG share card and 1000x1500 pin card
         run: |
-          if [ -n "$(git status --porcelain site/og/weekly-top-5.png)" ]; then
+          python scripts/generate_og_png.py
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          from scripts.generate_pin_card import generate_pin_card_png
+          pin_path = generate_pin_card_png(
+              Path("site/og/weekly-top-5-pin.png"),
+              "Weekly Top 5 Anime Merch Deals",
+              series="India Picks",
+              subtitle="Verified In-Stock Anime Finds",
+          )
+          for p, dims in [
+              (Path("site/og/weekly-top-5.png"), (1200, 630)),
+              (pin_path, (1000, 1500)),
+          ]:
+              with Image.open(p) as im:
+                  assert im.size == dims, f"{p} size {im.size} != {dims}"
+                  extrema = im.convert("RGB").getextrema()
+                  assert any((hi - lo) > 40 for lo, hi in extrema), f"{p} looks blank: {extrema}"
+          print("PNG verification OK (non-blank, exact dimensions)")
+          PY
+
+      - name: Commit updated PNGs if changed
+        run: |
+          if [ -n "$(git status --porcelain site/og/)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add site/og/weekly-top-5.png
-            git commit -m "chore: refresh weekly-top-5 OG PNG card"
+            git add site/og/weekly-top-5.png site/og/weekly-top-5-pin.png
+            git commit -m "chore: refresh weekly-top-5 OG and Pin PNG cards"
             git push
           else
-            echo "OG PNG unchanged — skipping commit."
+            echo "OG PNGs unchanged — skipping commit."
           fi

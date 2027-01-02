@@ -2033,5 +2033,23 @@
     } catch (e) {}
   }
 
+  function initPublicStatsPill() {
+    const pill = document.getElementById('livePublicStatsPill');
+    if (!pill || !window.fetch) return;
+    try {
+      fetch('/api/public-stats', { method: 'GET', credentials: 'omit' })
+        .then(res => (res && res.ok) ? res.json() : null)
+        .then(data => {
+          if (!data || data.ok !== true) return;
+          const total = Number(data.deals_total);
+          if (!Number.isFinite(total) || total <= 0) return;
+          pill.textContent = '✓ ' + Math.round(total) + ' verified finds · checked daily';
+          pill.hidden = false;
+        })
+        .catch(() => {});
+    } catch (e) {}
+  }
+
   initLiveFlags();
+  initPublicStatsPill();
 })();
