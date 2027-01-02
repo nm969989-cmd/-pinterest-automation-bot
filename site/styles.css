@@ -309,6 +309,140 @@ header.nav {
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
+
+/* ── Pass 51: Figma Community (Planto) Editorial Glass & Corner-Bracket System ── */
+.editorial-heading {
+  position: relative;
+  display: inline-block;
+  padding: 8px 26px;
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+.editorial-heading::before,
+.editorial-heading::after {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: rgba(244, 244, 245, 0.42);
+  border-style: solid;
+  pointer-events: none;
+  transition: border-color 220ms var(--ease-editorial), transform 220ms var(--ease-editorial);
+}
+.editorial-heading::before {
+  top: 0;
+  left: 0;
+  border-width: 2px 0 0 2px;
+  border-top-left-radius: 8px;
+}
+.editorial-heading::after {
+  bottom: 0;
+  right: 0;
+  border-width: 0 2px 2px 0;
+  border-bottom-right-radius: 8px;
+}
+.editorial-heading:hover::before,
+.editorial-heading:hover::after {
+  border-color: rgba(129, 140, 248, 0.85);
+}
+
+.glass-spotlight {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px, 340px) 1fr;
+  gap: 32px;
+  align-items: center;
+  padding: 28px 34px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--hairline-top), 0 24px 60px rgba(0, 0, 0, 0.36);
+  transition: transform 240ms var(--ease-editorial), border-color 220ms var(--ease-editorial);
+}
+.glass-spotlight.is-reversed {
+  grid-template-columns: 1fr minmax(220px, 340px);
+}
+.glass-spotlight.is-reversed .glass-spotlight-media {
+  order: 2;
+}
+.glass-spotlight-media {
+  position: relative;
+  margin-top: -54px;
+  filter: drop-shadow(0 22px 34px rgba(0, 0, 0, 0.52));
+  transition: transform 320ms var(--ease-editorial);
+}
+.glass-spotlight:hover .glass-spotlight-media {
+  transform: translateY(-6px);
+}
+.glass-outline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 24px;
+  border-radius: 10px;
+  background: transparent;
+  border: 1.5px solid rgba(244, 244, 245, 0.58);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease-editorial), border-color 180ms var(--ease-editorial), transform 120ms var(--ease-editorial);
+}
+.glass-outline-btn:hover {
+  background: rgba(244, 244, 245, 0.1);
+  border-color: rgba(244, 244, 245, 0.92);
+}
+.glass-outline-btn:active {
+  transform: scale(0.97);
+}
+.glass-icon-square {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: transparent;
+  border: 1.5px solid rgba(244, 244, 245, 0.36);
+  color: var(--text);
+  transition: border-color 180ms var(--ease-editorial), background-color 180ms var(--ease-editorial), transform 120ms var(--ease-editorial);
+}
+.glass-icon-square:hover {
+  border-color: rgba(129, 140, 248, 0.85);
+  background: rgba(99, 102, 241, 0.14);
+}
+.glass-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.glass-dots .gdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(244, 244, 245, 0.34);
+  transition: width 220ms var(--ease-editorial), background-color 220ms var(--ease-editorial);
+}
+.glass-dots .gdot.active {
+  width: 18px;
+  background: rgba(244, 244, 245, 0.94);
+}
+@media (max-width: 768px) {
+  .glass-spotlight,
+  .glass-spotlight.is-reversed {
+    grid-template-columns: 1fr;
+    padding: 20px;
+  }
+  .glass-spotlight.is-reversed .glass-spotlight-media {
+    order: 0;
+  }
+  .glass-spotlight-media {
+    margin-top: -28px;
+  }
+}
 .stat-pill {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 12px; border-radius: var(--radius);

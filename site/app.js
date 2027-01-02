@@ -2089,7 +2089,17 @@
     });
   }
 
+  function initPass51EditorialBrackets() {
+    const headings = Array.from(document.querySelectorAll('main section > h2, .section-head > h2'));
+    headings.forEach((h) => {
+      if (!h.classList.contains('editorial-heading') && h.textContent && h.textContent.trim().length > 2) {
+        h.classList.add('editorial-heading');
+      }
+    });
+  }
+
   initLiveFlags();
   initPublicStatsPill();
   initPass49StitchMotion();
+  initPass51EditorialBrackets();
 })();
