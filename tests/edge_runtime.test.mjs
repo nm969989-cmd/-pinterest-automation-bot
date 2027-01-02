@@ -150,4 +150,21 @@ assert.equal(rMiss.status, 302);
 assert.equal(rMiss.headers.get("X-Route-Source"), "fallback");
 assert.equal(rMiss.headers.get("X-Geo-Region"), "in");
 
+// 5. /r/[code] instant US geo fallback when no __geo: KV override exists
+const rUsStatic = await redirectGet(
+  makeContext("https://animanoizing.pages.dev/r/dp_B0G3PDDZ7P", {
+    params: { code: "dp_B0G3PDDZ7P" },
+    cf: { country: "US" },
+    headers: { "User-Agent": "" },
+    env: {},
+  })
+);
+assert.equal(rUsStatic.status, 302);
+assert.equal(rUsStatic.headers.get("X-Route-Source"), "static-geo-us");
+assert.equal(rUsStatic.headers.get("X-Geo-Region"), "us");
+assert.equal(
+  rUsStatic.headers.get("Location"),
+  "https://www.amazon.com/dp/B0G3PDDZ7P?tag=animeasthet-20&linkCode=ogi&th=1&psc=1"
+);
+
 console.log("edge_runtime.test.mjs: ALL PASS");

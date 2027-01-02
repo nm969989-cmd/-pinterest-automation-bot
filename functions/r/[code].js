@@ -450,16 +450,25 @@ async function handleRedirect(context, isHead) {
     return new Response(null, { status: 302, headers });
   }
 
+  // Instant edge geo-routing for US/international visitors when no __geo: KV override matched yet
+  // Only applies when caller did not request an explicit merchant (?m=amazon_in stays India).
+  const isGlobalGeo = geoRegion !== "in" && !requestedMerchant && staticEntry.m === "amazon_in" && VALID_DP_CODE_RE.test(code);
+  const targetMerchant = isGlobalGeo ? "amazon_us" : staticEntry.m;
+  const targetUrl = isGlobalGeo
+    ? `https://www.amazon.com/dp/${code.slice(3)}?tag=animeasthet-20&linkCode=ogi&th=1&psc=1`
+    : staticEntry.url;
+  const routeSrc = isGlobalGeo ? "static-geo-us" : "static";
+
   // Non-blocking analytics & Telegram click alert ping to Render (skip on HEAD to avoid duplicate counts)
   if (!isHead) {
-    scheduleRenderPing(context, code, staticEntry.m, src, country, isBot, visitorKey, edgeVariant);
+    scheduleRenderPing(context, code, targetMerchant, src, country, isBot, visitorKey, edgeVariant);
     if (!isBot) {
       scheduleD1Event(context, {
         event_type: "redirect_click",
         path: reqPath,
         query: variantQuery,
         code,
-        merchant: staticEntry.m,
+        merchant: targetMerchant,
         src,
         country,
         visitor_key: visitorKey,
@@ -467,8 +476,8 @@ async function handleRedirect(context, isHead) {
     }
   }
 
-  const headers = buildHeaders("static", geoRegion, edgeVariant);
-  headers.Location = staticEntry.url;
+  const headers = buildHeaders(routeSrc, geoRegion, edgeVariant);
+  headers.Location = targetUrl;
   return new Response(null, { status: 302, headers });
 }
 

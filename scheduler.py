@@ -35,6 +35,7 @@ def _get_max_posts() -> int:
 
 _last_empty_queue_alert_ts = 0.0
 _last_daily_limit_notice_day = ""
+_PROCESS_START_TS = time.time()
 
 
 def __getattr__(name: str):
@@ -1607,15 +1608,19 @@ class PinScheduler:
                             _set_dl_meta("last_daily_limit_notice_ist_date", today_ist)
                         except Exception:
                             pass
-                        try:
-                            from telegram_bot import notify_admin
-                            notify_admin(
-                                f"ℹ️ *Daily Limit Reached*\n"
-                                f"📊 Posted: {today_posted}/{_get_max_posts()} pins today.\n"
-                                f"⏳ Posting will automatically resume tomorrow morning at ~09:00 AM IST."
-                            )
-                        except Exception as _notify_err:
-                            logger.warning(f"[Scheduler] Failed to send daily limit notice: {_notify_err}")
+                        # Suppress noisy duplicate notice right after a fresh Render deploy/restart
+                        if (time.time() - _PROCESS_START_TS) < 600:
+                            logger.info("[Scheduler] Suppressing Daily Limit notice during startup window (<10m uptime).")
+                        else:
+                            try:
+                                from telegram_bot import notify_admin
+                                notify_admin(
+                                    f"ℹ️ *Daily Limit Reached*\n"
+                                    f"📊 Posted: {today_posted}/{_get_max_posts()} pins today.\n"
+                                    f"⏳ Posting will automatically resume tomorrow morning at ~09:00 AM IST."
+                                )
+                            except Exception as _notify_err:
+                                logger.warning(f"[Scheduler] Failed to send daily limit notice: {_notify_err}")
                 else:
                     # Try DB queue first (priority: new > backlog)
                     pin = get_next_queued_pin(today_ist)
