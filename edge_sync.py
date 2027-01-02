@@ -340,6 +340,24 @@ def push_kv_diffs(
                 "used_today": used_today,
             }
 
+        try:
+            from quota_guard import check_quota, record_usage
+            q_state = check_quota("cloudflare", "kv_writes", projected=len(to_write), metadata_store=meta, now_utc=now_dt)
+            if not q_state.get("allow_critical", True):
+                return {
+                    "ok": False,
+                    "skipped": True,
+                    "reason": "quota_hard_stop_95pct",
+                    "pushed": 0,
+                    "skipped_unchanged": skipped_unchanged,
+                    "throttled": throttled,
+                    "capped": len(to_write),
+                    "invalid": invalid,
+                    "used_today": used_today,
+                }
+        except Exception:
+            record_usage = None  # type: ignore[assignment]
+
         res = adapter.put_bulk(to_write)
         if not res.get("ok"):
             return {
@@ -360,6 +378,11 @@ def push_kv_diffs(
             meta.set(f"kv_ts:{key}", f"{now_ts:.3f}")
         new_used = used_today + len(to_write)
         meta.set(cap_key, str(new_used))
+        if record_usage is not None:
+            try:
+                record_usage("cloudflare", "kv_writes", amount=float(len(to_write)), metadata_store=meta, now_utc=now_dt)
+            except Exception:
+                pass
 
         return {
             "ok": True,

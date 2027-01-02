@@ -15,6 +15,33 @@ logging.getLogger('werkzeug').setLevel(logging.ERROR)
 app   = Flask(__name__)
 _start_time = datetime.datetime.now(datetime.timezone.utc)
 
+# Pass 47: Batched Render 5 GB/mo outbound bandwidth meter (flushes every 60s to quota_guard)
+_BW_LOCK = threading.Lock()
+_BW_PENDING_BYTES = 0
+_BW_LAST_FLUSH_TS = 0.0
+
+
+@app.after_request
+def _track_render_outbound_bytes(response):
+    global _BW_PENDING_BYTES, _BW_LAST_FLUSH_TS
+    try:
+        cl = response.calculate_content_length()
+        if cl and cl > 0:
+            now_ts = time.monotonic()
+            flush_mb = 0.0
+            with _BW_LOCK:
+                _BW_PENDING_BYTES += int(cl)
+                if (now_ts - _BW_LAST_FLUSH_TS) >= 60.0 and _BW_PENDING_BYTES > 0:
+                    flush_mb = _BW_PENDING_BYTES / (1024.0 * 1024.0)
+                    _BW_PENDING_BYTES = 0
+                    _BW_LAST_FLUSH_TS = now_ts
+            if flush_mb > 0.0:
+                from quota_guard import record_usage
+                record_usage("render", "bandwidth_mb", amount=flush_mb)
+    except Exception:
+        pass
+    return response
+
 _IP_CLICK_CACHE: dict[tuple[str, str], float] = {}
 _IP_CLICK_LOCK = threading.Lock()
 

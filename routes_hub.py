@@ -315,6 +315,13 @@ def api_platform_status():
         "cat_in_links_count": ek_cat_cnt,
     }
 
+    try:
+        from crash_protection import get_memory_mb
+        from quota_guard import get_quota_summary
+        free_tier_quotas = get_quota_summary(render_memory_mb=float(get_memory_mb() or 0.0))
+    except Exception:
+        free_tier_quotas = {}
+
     return jsonify({
         "ok": True,
         "deals_total": deals_total,
@@ -325,6 +332,7 @@ def api_platform_status():
         "monitoring_24h": monitoring_24h,
         "top_series_7d": top_series_7d,
         "setup_ready_flags": setup_ready_flags,
+        "free_tier_quotas": free_tier_quotas,
     }), 200
 
 

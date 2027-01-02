@@ -149,7 +149,7 @@ def _start_watchdog():
 # Memory thresholds for graduated response (Render free tier = 512MB hard kill)
 _MEM_GC_THRESHOLD        = 380   # MB — light GC pass
 _MEM_AGGRESSIVE_THRESHOLD = 430  # MB — aggressive cleanup + GC
-_MEM_RESTART_THRESHOLD   = 475   # MB — controlled self-restart (saves state before Render OOM kills us)
+_MEM_RESTART_THRESHOLD   = 460   # MB — controlled self-restart at ~90% of 512MB (before 95% = 486.4MB / OOM kill)
 
 
 def _emergency_restart():

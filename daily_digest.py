@@ -452,12 +452,29 @@ def build_daily_digest_message(date_str: str = None) -> str:
             )
         lines.append("  <i>Tip: rename weak titles or add /setanime_in deep links.</i>")
 
+    quota_line = ""
+    try:
+        from quota_guard import get_quota_summary
+        qs = get_quota_summary(render_memory_mb=mem_mb)
+        cf_kv_pct = qs["platforms"]["cloudflare"]["kv_writes"]["pct"]
+        rn_bw_pct = qs["platforms"]["render"]["bandwidth_mb"]["pct"]
+        ib_eg_pct = qs["platforms"]["instabox"]["egress_mb"]["pct"]
+        alerts = qs.get("alerts") or []
+        badge = "🟢" if not alerts else ("🔴" if any("hard_stop" in a for a in alerts) else "🟡")
+        quota_line = f"  • Free-Tier Budget (90/95% cap): Render BW {rn_bw_pct}% · CF KV {cf_kv_pct}% · InstaBox {ib_eg_pct}% {badge}"
+    except Exception:
+        quota_line = ""
+
     lines.extend([
         "",
         "🛡️ <b>Render Free-Tier Health</b>",
         f"  • RAM: <b>{mem_mb} MB</b> / 512 MB ({mem_pct}%) {mem_status}",
         f"  • Ephemeral Disk: <b>{disk_mb} MB</b>",
         f"  • Platform Breakers: <b>{breaker_text}</b>",
+    ])
+    if quota_line:
+        lines.append(quota_line)
+    lines.extend([
         "",
         "💡 <i>Use /queue to inspect pending pins or /revenue for earnings.</i>",
     ])
